@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MLOps SRE playground</title>
+<meta name="claude:search" content="An on-call simulator for an ML model serving system: a fraud-scoring API on a GPU cluster with a feature store, training pipeline and model registry. Start an incident, from GPU out-of-memory crashes and data drift to harder ones like thermal throttling, retry storms, a query of death or a misleading canary. Read metrics and logs, run kubectl, nvidia-smi and traces, revert changes and pull runbook levers, then get a graded postmortem. Like a game day.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#04140d);--ink:light-dark(#0a0a0a,#e8f3ed);--mute:light-dark(#4b4b4b,#9db5a8);--em:light-dark(#00a86b,#0c4b34);--pk:light-dark(#ffd6e0,#3a1822);--hot:light-dark(#c8102e,#ff7a93);--pan:light-dark(#fff,#06190f);--rule:light-dark(#0a0a0a,#2f5a46);--soft:light-dark(#f2f2f0,#0a2519);--bar:light-dark(#0a0a0a,#e8f3ed)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,-apple-system,sans-serif;overflow-x:clip}
+:root{--gut:max(16px,calc((100vw - 1240px)/2))}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:8px 14px;border:2px solid var(--rule);background:var(--pan);border-radius:0;cursor:pointer;font-weight:600}
+button:hover{background:var(--soft)}
+button[aria-pressed=true]{background:var(--bar);color:var(--bg)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+select,input{min-height:44px;padding:8px 10px;border:2px solid var(--rule);background:var(--pan);border-radius:0}
+h1,h2,h3{margin:0;line-height:1.05}
+h1{font-size:clamp(24px,3vw,32px);font-weight:800}
+h2{font-size:20px;font-weight:800;margin-bottom:12px}
+h3{font-size:15px;font-weight:800;margin-bottom:8px}
+
+header{background:#0a0a0a;color:#fff;padding:12px var(--gut);display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}
+header .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
+header button,header select{background:#0a0a0a;color:#fff;border-color:#fff}
+header button:hover{background:#222}
+header button[aria-pressed=true]{background:#fff;color:#0a0a0a}
+#clock{font-variant-numeric:tabular-nums;font-weight:600;min-width:6.5em}
+.seg{display:flex}.seg button{margin-left:-2px;padding:8px 10px}.seg button:first-child{margin-left:0}
+
+#pager{background:var(--pk);padding:14px var(--gut);border-bottom:2px solid var(--rule);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+#pager .msg{flex:1 1 420px;font-size:17px}
+#pager .msg b{font-weight:800}
+#pager .hint{flex-basis:100%;font-size:15px;padding:8px 12px;background:var(--pan);border:2px solid var(--rule)}
+.live{color:var(--hot);font-weight:800}
+
+.top{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);border-bottom:2px solid var(--rule)}
+.sys{background:var(--em);padding:20px 20px 20px var(--gut);color:light-dark(#04140d,#e8f3ed)}
+.slo{background:var(--pk);padding:20px var(--gut) 20px 20px;border-left:2px solid var(--rule)}
+@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}.sys{padding:16px}.slo{padding:16px;border-left:0;border-top:2px solid var(--rule)}}
+
+.flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin-bottom:16px}
+.hop{background:var(--pan);color:var(--ink);border:2px solid var(--rule);padding:8px 10px;position:relative}
+.hop+.hop::before{content:"";position:absolute;left:-22px;top:50%;width:20px;border-top:2px solid var(--rule)}
+.hop small{display:block;color:var(--mute);font-size:13px}
+.hop strong{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+.hop.warn{background:var(--pk)}
+.nodes{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:10px}
+.node{border:2px solid var(--rule);background:light-dark(#e6f6ee,#082e20);color:var(--ink);padding:8px}
+.node.sick{background:repeating-linear-gradient(135deg,var(--pk) 0 8px,var(--pan) 8px 16px)}
+.node.prov,.node.cord{border-style:dashed;background:transparent;color:inherit}
+.node header{all:unset;display:flex;justify-content:space-between;gap:6px;font-size:13px;font-weight:600;margin-bottom:6px}
+.node header span{color:var(--mute)}
+.node.sick header span{color:var(--hot);font-weight:800}
+.slots{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pod{background:var(--pan);border:2px solid var(--rule);padding:4px 6px;font-size:13px;line-height:1.3;min-height:62px}
+.pod i{font-style:normal;display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pod .m{height:6px;background:var(--soft);margin-top:4px;border:1px solid var(--rule)}
+.pod .m b{display:block;height:100%;background:var(--bar)}
+.pod.crash{background:var(--hot);color:#fff;border-color:var(--hot)}
+.pod.crash .m{background:#fff3}.pod.crash .m b{background:#fff}
+.pod.bad{background:#0a0a0a;color:var(--pk)}
+.pod.start{border-style:dashed}
+.pod.free{border-style:dashed;opacity:.45;display:flex;align-items:center;justify-content:center}
+.pod .hi{color:var(--hot);font-weight:800}
+.pod.crash .hi{color:#fff}
+.pipe{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+.pipe .tag{background:var(--pan);color:var(--ink);border:2px solid var(--rule);padding:4px 8px}
+.pipe .tag.on{background:var(--bar);color:var(--bg)}
+.pipe .tag.bad{background:var(--hot);color:#fff;border-color:var(--hot)}
+.tray{margin-top:10px;font-size:14px;font-weight:600}
+
+.big{font-size:clamp(40px,6vw,52px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.meter{height:14px;border:2px solid var(--rule);background:var(--pan);margin:10px 0 4px}
+.meter b{display:block;height:100%;background:var(--bar)}
+.meter.low b{background:var(--hot)}
+.sub{font-size:14px;color:var(--mute)}
+.figs{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:16px 0;border-top:2px solid var(--rule)}
+.figs div{padding:8px 0;border-bottom:1px solid var(--rule)}
+.figs div:nth-child(odd){padding-right:10px}
+.figs b{display:block;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
+.figs .x b{color:var(--hot)}
+.figs span{font-size:13px;color:var(--mute)}
+#alerts{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#alerts li{padding:6px 10px;border:2px solid var(--rule);background:var(--pan);font-size:14px}
+#alerts li.crit{background:var(--hot);color:#fff;border-color:var(--hot);font-weight:600}
+#alerts li.ok{border-style:dashed;color:var(--mute)}
+
+.mid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);border-bottom:2px solid var(--rule)}
+.mid>section{padding:20px}
+.mid>section:first-child{padding-left:var(--gut);border-right:2px solid var(--rule)}
+.mid>section:last-child{padding-right:var(--gut)}
+@media(max-width:900px){.mid{grid-template-columns:minmax(0,1fr)}.mid>section{padding:16px!important}.mid>section:first-child{border-right:0;border-bottom:2px solid var(--rule)}}
+.grp{margin-bottom:18px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row .n{font-size:22px;font-weight:800;min-width:2.2em;text-align:center;font-variant-numeric:tabular-nums}
+.note{font-size:13px;color:var(--mute);margin-top:6px}
+.charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+.ch{border-top:2px solid var(--rule);padding-top:6px}
+.ch .h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:14px}
+.ch .v{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
+.ch .v.x{color:var(--hot)}
+.ch svg{display:block;width:100%;height:64px;margin-top:2px}
+
+.bot{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+.bot>section{padding:20px}
+.bot>section:first-child{padding-left:var(--gut);border-right:2px solid var(--rule)}
+.bot>section:last-child{padding-right:var(--gut);background:var(--soft)}
+@media(max-width:900px){.bot{grid-template-columns:minmax(0,1fr)}.bot>section{padding:16px!important}.bot>section:first-child{border-right:0}}
+#logs{list-style:none;margin:10px 0 0;padding:0;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;max-height:420px;overflow:auto;border:2px solid var(--rule);background:var(--pan)}
+#logs li{padding:3px 8px;border-bottom:1px solid var(--soft);overflow-wrap:anywhere}
+#logs time{color:var(--mute);margin-right:8px}
+#logs b{margin-right:6px}
+#logs .warn{background:light-dark(#fff4f6,#2a1219)}
+#logs .err{background:var(--pk)}
+#logs .err b{color:var(--hot)}
+#acts{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14px}
+#acts li{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--rule);padding:4px 0}
+.chip{font-size:13px;font-weight:700;padding:1px 6px;border:2px solid var(--rule);white-space:nowrap;align-self:start}
+.chip.fix{background:var(--em);color:#04140d;border-color:var(--em)}
+.chip.help{background:var(--pk);color:#0a0a0a}
+.chip.harm{background:var(--hot);color:#fff;border-color:var(--hot)}
+.inv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);border-bottom:2px solid var(--rule)}
+.inv>section{padding:20px}
+.inv>section:first-child{padding-left:var(--gut);border-right:2px solid var(--rule);background:var(--pk)}
+.inv>section:last-child{padding-right:var(--gut)}
+@media(max-width:900px){.inv{grid-template-columns:minmax(0,1fr)}.inv>section{padding:16px!important}.inv>section:first-child{border-right:0;border-bottom:2px solid var(--rule)}}
+#chg{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+#chg li{display:flex;gap:10px;justify-content:space-between;align-items:center;background:var(--pan);border:2px solid var(--rule);padding:6px 6px 6px 10px;font-size:14px;line-height:1.35}
+#chg li.rev{opacity:.55}
+#chg button{flex:none;min-height:40px;padding:6px 10px}
+#tools button{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;font-weight:400}
+#out{margin:8px 0 0;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:#0a0a0a;color:#d8f5e6;border:2px solid var(--rule);padding:10px 12px;min-height:180px;max-height:380px;overflow:auto;white-space:pre}
+.chip.look{border-style:dashed;font-weight:600}
+footer{padding:14px var(--gut);font-size:13px;color:var(--mute);border-top:2px solid var(--rule)}
+
+#pm{position:fixed;inset:0;background:#0009;display:none;align-items:center;justify-content:center;padding:16px;z-index:9}
+#pm.on{display:flex}
+#pm .card{background:var(--bg);border:2px solid var(--rule);max-width:760px;width:100%;max-height:90vh;overflow:auto}
+#pm .hd{background:var(--em);color:#04140d;padding:18px 20px;display:flex;gap:16px;align-items:center;justify-content:space-between}
+#pm .grade{font-size:64px;font-weight:800;line-height:1}
+#pm .bd{padding:18px 20px}
+#pm .k{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+#pm .k b{display:block;font-size:24px;font-weight:800}
+#pm .k span{font-size:13px;color:var(--mute)}
+@media(max-width:560px){#pm .k{grid-template-columns:1fr 1fr}}
+#pm p{margin:4px 0 14px;max-width:68ch}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>MLOps SRE playground</h1>
+  <div class="ctl">
+    <label for="scen" class="sub" style="color:#ccc">Scenario</label>
+    <select id="scen">
+      <option value="">Quiet shift (no incident)</option>
+      <optgroup label="Basic">
+      <option value="spike">Checkout surge</option>
+      <option value="oom">Morning config push</option>
+      <option value="xid">Intermittent 5xx</option>
+      <option value="drift">Catch-rate drop</option>
+      <option value="canary">Merchant complaints</option>
+      <option value="leak">Restarting pods</option>
+      <option value="brown">Slow but idle</option>
+      <option value="stale">Quality slide</option>
+      </optgroup>
+      <optgroup label="Hard: needs debugging">
+      <option value="hot">Tail latency</option>
+      <option value="retry">It won't come back</option>
+      <option value="poison">Rolling crashes</option>
+      <option value="skew">Europe only</option>
+      <option value="fakecanary">Failed canary</option>
+      <option value="combo">Scaling makes it worse</option>
+      </optgroup>
+    </select>
+    <button id="go">Start</button>
+    <button id="rand">Surprise me</button>
+    <div class="seg" role="group" aria-label="Speed">
+      <button id="sp0" title="Pause">Pause</button><button id="sp1">1×</button><button id="sp3">3×</button><button id="sp10">10×</button>
+    </div>
+    <span id="clock">09:00</span>
+  </div>
+</header>
+
+<div id="pager"><div class="msg">Loading the cluster…</div></div>
+
+<div class="top">
+  <section class="sys" aria-label="System">
+    <div class="flow" id="flow"></div>
+    <div class="nodes" id="nodes"></div>
+    <div class="tray" id="tray"></div>
+    <div class="pipe" id="pipe"></div>
+  </section>
+  <section class="slo" aria-label="Service level objectives">
+    <h3>Error budget left this month</h3>
+    <div class="big" id="budget">–</div>
+    <div class="meter" id="bmeter"><b></b></div>
+    <div class="sub">99.9% of requests succeed in under 300 ms · 43.2 bad minutes per 30 days</div>
+    <div class="figs" id="figs"></div>
+    <h3>Alerts</h3>
+    <ul id="alerts"></ul>
+  </section>
+</div>
+
+<div class="mid">
+  <section aria-label="Runbook levers">
+    <h2>Runbook levers</h2>
+    <div class="grp"><h3>Serving</h3>
+      <div class="row"><button id="down" aria-label="Remove replica">−</button><span class="n" id="rep">6</span><button id="up" aria-label="Add replica">+</button><span class="sub">replicas (1 A100 each, max 16)</span></div>
+      <div class="row" style="margin-top:8px"><span class="sub">Batch size</span><div class="seg" id="batch"><button data-b="8">8</button><button data-b="16">16</button><button data-b="32">32</button><button data-b="64">64</button></div></div>
+      <div class="row" style="margin-top:8px"><button id="restart">Rolling restart</button><button id="shed" aria-pressed="false">Load shedding</button><button id="rbud" aria-pressed="false">Gateway retry budget</button></div>
+    </div>
+    <div class="grp"><h3>Release</h3>
+      <div class="row"><button id="rollback">Roll back</button><button id="promote">Promote canary</button></div>
+      <div class="note" id="relnote"></div>
+    </div>
+    <div class="grp"><h3>Cluster</h3>
+      <div class="row"><select id="node" aria-label="Node"></select><button id="drain">Cordon &amp; drain</button><button id="uncordon">Uncordon</button></div>
+    </div>
+    <div class="grp"><h3>Data and features</h3>
+      <div class="row"><button id="cache" aria-pressed="false">Local feature cache</button><button id="impute" aria-pressed="false">Impute bad features</button><button id="etl">Revert feature ETL</button></div>
+    </div>
+    <div class="grp"><h3>Training</h3>
+      <div class="row"><button id="creds">Rotate data-lake credentials</button><button id="retrain">Retrain now</button></div>
+      <div class="note" id="trainnote"></div>
+    </div>
+  </section>
+  <section aria-label="Metrics">
+    <h2>Golden signals and model health</h2>
+    <div class="charts" id="charts"></div>
+  </section>
+</div>
+
+<div class="inv">
+  <section aria-label="Recent changes">
+    <h2>Recent changes</h2>
+    <p class="note" style="margin-top:-6px">Everything shipped in the last few days. A revert takes effect at once unless the log says otherwise.</p>
+    <ul id="chg"></ul>
+  </section>
+  <section aria-label="Investigate">
+    <h2>Investigate</h2>
+    <div class="row" id="tools"></div>
+    <div class="row" style="justify-content:space-between;margin-top:10px"><span class="sub" id="outh">Run a command to see its output here. Output is a snapshot of that minute.</span><button id="copy">Copy</button></div>
+    <pre id="out"></pre>
+  </section>
+</div>
+
+<div class="bot">
+  <section aria-label="Logs">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">Logs</h2><input id="logq" type="search" placeholder="Filter, e.g. OOM or node-3" aria-label="Filter logs"></div>
+    <ul id="logs"></ul>
+  </section>
+  <section aria-label="Your response">
+    <h2>Your response</h2>
+    <ul id="acts"><li class="sub">Actions you take during an incident show up here, then get judged in the postmortem.</li></ul>
+  </section>
+</div>
+<footer>Simulated service, traffic and logs; GPU prices are about list price for a 2×A100 node. One tick is one minute of cluster time.</footer>
+
+<div id="pm" role="dialog" aria-modal="true" aria-labelledby="pmt"><div class="card" id="pmc"></div></div>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const BUDGET=43.2,MAXN=8,HIST=150,NODE_HR=7.35;
+const cap=b=>16*b**0.7, baseL=b=>35+2.2*b, memOf=p=>22+0.35*p.b+p.leak;
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const clock=t=>{const m=540+t,d=Math.floor(m/1440);return (d?`+${d}d `:'')+String(Math.floor(m%1440/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+let S;
+
+function log(S,src,lvl,msg){S.log.push({t:S.t,src,lvl,msg});if(S.log.length>400)S.log.shift();}
+function pname(S){S.seq++;return 'score-'+((S.seq*2654435761)>>>0).toString(36).slice(-5);}
+function newPod(S,node,st){return {id:pname(S),node,st,tm:st==='start'?5:0,ver:S.ver,b:S.batch,leak:0,rs:0,roll:0,nx:null,up:0,tr:0};}
+function onNode(S,i){return S.pods.filter(p=>p.node===i);}
+function freeNode(S){for(let i=0;i<S.nodes.length;i++){const n=S.nodes[i];if(n.prov>0||n.cord)continue;if(onNode(S,i).length<2)return i;}return -1;}
+
+function fresh(){
+  const S={t:0,speed:1,scen:null,hidden:false,sAt:0,stable:0,pm:null,u0:0,
+    target:6,batch:16,seq:7,
+    nodes:[0,1,2,3].map(i=>({id:'gpu-node-'+(i+1),ok:true,cord:false,prov:0,idle:0,slow:1})),
+    pods:[],reg:{v40:{auc:.928},v41:{auc:.931}},ver:'v41',prev:'v40',nv:42,canary:null,
+    shed:false,cache:false,impute:false,etl:false,brown:0,brownT:0,creds:false,
+    fresh:9,pen:0,train:null,spike:1,spikeTo:1,used:12.1,
+    hist:{rps:[],p99:[],err:[],mem:[],psi:[],auc:[]},bads:[],m:{},log:[],acts:[],hints:0,shown:0,harms:0,peak:0,
+    changes:BASE_CHG.map(c=>({...c,rev:false})),crashes:[],retry:0,amp:1,retryCap:false,backoff:false,sdkT:0,poison:false,skew:false};
+  for(let i=0;i<6;i++)S.pods.push(newPod(S,Math.floor(i/2),'ok'));
+  log(S,'k8s','info','deployment/fraud-score: 6/6 replicas ready (fraud-score:v41)');
+  return S;
+}
+
+const BASE_CHG=[{id:'dash',ago:300,who:'observability',what:'New Grafana dashboard: fraud-score overview'},{id:'ca',ago:1500,who:'platform',what:'cluster-autoscaler 1.30 → 1.31'}];
+const fmtAgo=m=>m<60?m+' min':m<1440?Math.round(m/60)+' h':Math.round(m/1440)+' d';
+const pen=S=>(S.etl?(S.impute?.022:.085)*(S.reg[S.ver].corrupt?.4:1):0)+Math.max(0,S.fresh-30)*.0006+S.pen+(S.cache?.006:0);
+function crash(S,p,c){p.rs++;p.tr=(p.tr||0)+1;p.st='crash';p.up=0;p.tm=Math.min(40,3*2**Math.min(p.rs,4));
+  log(S,'model-server','err',`${p.id}: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate ${c.alloc.toFixed(1)} GiB (39.59 GiB total, ${Math.min(39.5,22+0.35*p.b+p.leak).toFixed(1)} GiB allocated)`);
+  log(S,'k8s','warn',`pod/${p.id} OOMKilled, restart ${p.tr}${p.rs>1?', CrashLoopBackOff '+p.tm+'m':''}`);
+  S.crashes.push({t:S.t,pod:p.id,node:p.node>=0?S.nodes[p.node].id:'-',ver:p.ver,req:c.req||'r-'+Math.random().toString(36).slice(2,7),client:c.client,body:c.body,note:c.note});if(S.crashes.length>30)S.crashes.shift();}
+function abortCanary(S){log(S,'deploy','info',`Canary ${S.canary.ver} aborted; 100% on ${S.ver}`);S.canary=null;}
+function doRollback(S){if(S.canary){abortCanary(S);return;}const v=S.prev;S.prev=S.ver;S.ver=v;rolling(S,{ver:v});log(S,'deploy','info',`Rolling back to fraud-score:${v}`);}
+
+function rolling(S,nx){
+  let k=0;
+  for(const p of S.pods){
+    if(p.st==='pend'){Object.assign(p,nx);continue;}
+    p.nx={...nx};p.roll=1+2*k++;
+  }
+}
+
+/* ---------- scenarios ---------- */
+const SC={
+ spike:{name:'Checkout surge',
+  page:'fraud-score p99 latency over 300 ms and climbing. Checkout team says payments are timing out.',
+  setup(S){S.spikeTo=2.5;log(S,'marketing','info','Campaign "Holiday flash sale" email sent to 4.1M customers');},
+  tick(S,e){if(e%6===2){const q=Math.round(Math.max(0,S.m.rps-S.m.capG)*3+S.m.rps*.1);log(S,'gateway',S.m.bad>.01?'err':'warn',`upstream queue depth ${q}, ${(S.m.err*100).toFixed(1)}% 504 Gateway Timeout`);}
+    if(e%9===5)log(S,'model-server','info',`GPU util ${Math.min(100,Math.round(S.m.u*100))}% across ${S.m.good} replicas, batch fill ${S.batch}/${S.batch}`);},
+  fixed:S=>S.spike>2.35,
+  hints:['Compare request rate with capacity. One replica at batch 16 handles roughly 110 req/s before queues build.','Turn on load shedding to protect the rest, add replicas (the cluster adds GPU nodes in about 12 minutes), then turn shedding off.'],
+  root:'A flash-sale email tripled checkout traffic. Serving was pinned at 6 replicas with no autoscaling headroom, so queues grew until requests timed out.',
+  ideal:'Shed low-priority traffic at once, scale out to 14–16 replicas while new GPU nodes come up, then switch shedding off. Follow-ups: autoscale on queue depth, pre-scale for marketing sends.',
+  v:{up:'fix',shedOn:'help',batch32:'help',down:'harm',restart:'harm',batch64:'harm',batch8:'harm'}},
+ oom:{name:'Morning config push',
+  page:'fraud-score 5xx spiking right after the 09:30 config push. Pods keep restarting.',
+  chg:[{id:'cfg',ago:4,who:'ml-serving',what:'serving-config@a91f: max_batch_size 16 → 64 (PR #2231)'}],
+  rv:{cfg:S=>{S.batch=16;rolling(S,{b:16});log(S,'config-sync','info','reverted serving-config to @7c02 (max_batch_size 16); rolling update');}},
+  setup(S){log(S,'config-sync','info','applied serving-config@a91f: max_batch_size 16 → 64 (PR #2231 "boost throughput")');S.batch=64;S.pods.forEach((p,i)=>{p.b=64;if(i<4){p.st='crash';p.rs=1+i%2;p.tm=2+i;}});},
+  fixed:S=>S.pods.every(p=>p.b<=32&&!(p.nx&&p.nx.b>32)),
+  hints:['Look at GPU memory per pod and the OOMKilled lines. What changed at 09:30?','Set the batch size back to 16 or 32. More replicas only means more crashing pods.'],
+  root:'A config change raised max batch size to 64. Activations for 64 requests plus 22 GB of weights need about 44 GB, more than an A100 40GB has, so every pod ran out of GPU memory on its first full batch.',
+  ideal:'Revert the batch size (16 or 32 both fit), let the rolling update replace the crash-looping pods. Follow-ups: load-test config changes on one canary pod, alert on CUDA OOM.',
+  v:{'rev:cfg':'fix',batch16:'fix',batch32:'fix',batch8:'fix',up:'noop',restart:'noop',batch64:'harm',down:'harm'}},
+ xid:{name:'Intermittent 5xx',
+  page:'fraud-score error rate around 30%, but only some requests fail. Retries usually work.',
+  setup(S){S.nodes[2].ok=false;log(S,'kernel','err','gpu-node-3: NVRM: Xid (PCI:0000:00:05): 79, GPU has fallen off the bus.');},
+  tick(S,e){if(e%5===1){const bad=S.pods.filter(p=>p.st==='ok'&&p.node>=0&&!S.nodes[p.node].ok);if(bad.length){const p=bad[e%bad.length];log(S,'model-server','err',`${p.id} (${S.nodes[p.node].id}): RuntimeError: CUDA error: unspecified launch failure`);}}
+    if(e%11===4&&S.nodes.some(n=>!n.ok&&!n.cord))log(S,'dcgm-exporter','warn','gpu-node-3 DCGM_FI_DEV_XID_ERRORS=79; liveness probe still passing (CPU-only health check)');},
+  fixed:S=>!S.pods.some(p=>p.node>=0&&!S.nodes[p.node].ok),
+  hints:['The failing requests all land on the same two pods. Which node are they on? Search the logs for Xid.','Cordon and drain gpu-node-3 so its pods reschedule onto healthy GPUs. Restarting them just puts them back on the broken node.'],
+  root:'A GPU on gpu-node-3 hit Xid 79 (fell off the PCI bus). The pods there kept passing their CPU-only liveness probe, so Kubernetes kept routing a third of traffic to them.',
+  ideal:'Cordon and drain the node, let pods reschedule on healthy GPUs, file a hardware ticket. Follow-ups: health checks that run a tiny inference on the GPU, auto-taint nodes on Xid.',
+  v:{'drain:gpu-node-3':'fix',drain:'noop',up:'help',restart:'noop',uncordon:'harm',down:'harm'}},
+ drift:{name:'Catch-rate drop',
+  page:'Risk team: fraud catch-rate down sharply since this morning. Infra dashboards look green.',
+  chg:[{id:'etl',ago:40,who:'data eng',what:'merchant-enrichment v3.2: rename column mcc → merchant_category_code'}],
+  rv:{etl:S=>{S.etl=false;log(S,'upstream','info','merchant-enrichment reverted to v3.1; merchant_category null_rate 0.009');}},
+  setup(S){S.etl=true;log(S,'upstream','info','merchant-enrichment v3.2 deployed: renamed column mcc → merchant_category_code');},
+  tick(S,e){if(e%7===2&&S.etl)log(S,'feature-validator','warn',`merchant_category null_rate=${S.impute?'0.38 (imputed)':'0.38'} baseline 0.009, expectation failed, action=warn`);
+    if(e%13===6&&S.etl)log(S,'risk-ops','warn','Chargebacks on approved transactions up 2.6× vs last week');},
+  fixed:S=>!S.etl&&!S.reg[S.ver].corrupt&&S.pods.every(p=>!S.reg[p.ver].corrupt),
+  hints:['Availability is fine; look at input drift and the feature validator. Which feature changed?','Impute the broken feature to stop the bleeding, then revert the upstream ETL. Retraining now would teach the model the broken data.'],
+  root:'An upstream ETL renamed a column, so merchant_category arrived null for 38% of requests. The model silently scored those as low risk. No infra metric moved.',
+  ideal:'Impute the feature to mitigate, revert the upstream ETL to fix, and do not retrain on the corrupted window. Follow-ups: data contracts with upstream teams, block on validation failures for top features.',
+  v:{etl:'fix','rev:etl':'fix',imputeOn:'help',imputeOff:'harm',retrain:S=>S.etl?'harm':'noop',rollback:'noop',up:'noop',restart:'noop'}},
+ canary:{name:'Merchant complaints',
+  page:'Fraud ops: merchants report legitimate cards being declined. Started about 20 minutes ago.',
+  chg:[{id:'cv',ago:20,who:'ml-platform',what:'Start canary fraud-score v42 at 10%'}],
+  rv:{cv:S=>{if(S.canary)abortCanary(S);}},
+  setup(S){S.reg.v42={auc:.58,bad:true};S.nv=43;S.canary={ver:'v42',w:.1,tm:8};log(S,'deploy','info','Canary fraud-score:v42 at 10%; auto-promotes on passing gate');},
+  tick(S,e){if(!S.canary)return;if(e%6===1)log(S,'canary-analysis','info',`v42 vs v41: latency p99 −4%, errors 0.00% → PASS (gate checks latency and errors only)`);
+    if(e%8===4)log(S,'model-server','warn',`v42 mean fraud score 0.61 vs v41 0.08; decline rate on v42 traffic 34%`);
+    if(e%15===9)log(S,'registry','info','v42 trained with feature-schema@v7 label encoding; serving uses schema@v6');},
+  fixed:S=>!S.canary&&!S.reg[S.ver].bad&&S.pods.every(p=>!S.reg[p.ver].bad),
+  hints:['The canary gate only checks latency and errors. Compare score distributions between v41 and v42.','Abort the canary with Roll back before it promotes. Promoting it sends the bad model to everyone.'],
+  root:'Model v42 was trained with a newer label encoding than serving uses, so it scored most transactions as fraud. The canary gate only watched latency and errors, which looked better than ever.',
+  ideal:'Abort the canary immediately. Follow-ups: add prediction-distribution and business-metric checks to the canary gate, pin feature schema version in the model artifact.',
+  v:{rollback:'fix','rev:cv':'fix',promote:'harm',retrain:'noop',restart:'noop',up:'noop'}},
+ leak:{name:'Restarting pods',
+  page:'fraud-score pods restarting every so often since yesterday\'s deploy. Brief latency spikes each time.',
+  chg:[{id:'v42',ago:1000,who:'ml-platform',what:'fraud-score v41 → v42 (new tokenizer for merchant names)'}],
+  rv:{v42:doRollback},
+  setup(S){S.reg.v42={auc:.934,leak:true};S.nv=43;S.ver='v42';S.prev='v41';S.pods.forEach((p,i)=>{p.ver='v42';p.leak=i*1.6;p.up=20;});log(S,'deploy','info','fraud-score:v42 rolled out yesterday 16:40 (new tokenizer for merchant names)');},
+  tick(S,e){if(e%9===3&&S.pods.some(p=>S.reg[p.ver].leak))log(S,'model-server','warn','tokenizer LRU cache 1.8M entries, maxsize=None; host-pinned tensors growing');},
+  fixed:S=>!S.reg[S.ver].leak&&S.pods.every(p=>!S.reg[p.ver].leak&&!(p.nx&&S.reg[p.nx.ver]?.leak)),
+  hints:['Watch the GPU memory chart: does it jump, or creep up between restarts?','A rolling restart buys time. Rolling back to v41 fixes it.'],
+  root:'The new tokenizer in v42 used an unbounded cache, so GPU memory crept up until each pod ran out and was OOMKilled, then started climbing again.',
+  ideal:'Roll back to v41 (a restart only resets the clock). Follow-ups: soak tests that watch memory slope, bound the cache.',
+  v:{rollback:'fix','rev:v42':'fix',restart:'help',up:'help',batch64:'harm',batch8:'help',down:'harm'}},
+ brown:{name:'Slow but idle',
+  page:'fraud-score p99 at 600 ms and some timeouts, yet the model servers look idle.',
+  setup(S){S.brown=1;S.brownT=150;log(S,'feature-store','warn','redis-features: used_memory 99.7% of maxmemory');},
+  tick(S,e){if(!S.brown)return;if(e%6===2)log(S,'feature-store','err',`redis-features evicted_keys ${Math.round(rnd(38,55))}k/s, GET p99 ${Math.round(S.m.fs)} ms`);
+    if(e%10===7)log(S,'model-server','info',`GPU util ${Math.round(S.m.u*100)}%; ${Math.round(rnd(70,85))}% of request time spent awaiting features`);},
+  fixed:S=>S.cache||!S.brown,
+  hints:['Where is request time going? Check each hop in the system picture and the feature-store logs.','Switch on the local feature cache. Slightly stale features cost a little accuracy but end the timeouts. More GPUs will not help.'],
+  root:'The online feature store ran out of memory and began evicting keys, so feature lookups slowed to ~300 ms and some timed out. The model servers were starved, not overloaded.',
+  ideal:'Fail over to the local feature cache within minutes, then raise Redis memory or shard it. Follow-ups: feature fetch timeouts with defaults, capacity alerts on the store.',
+  v:{cacheOn:'fix',up:'noop',restart:'harm',shedOn:'noop',batch32:'noop',batch64:'harm'}},
+ stale:{name:'Quality slide',
+  page:'ML quality alert: estimated AUC has been trending down for three days.',
+  chg:[{id:'mute',ago:4300,who:'data eng',what:'Muted failure alerts for airflow train_daily (too noisy)'}],
+  rv:{mute:S=>log(S,'airflow','info','train_daily failure alerts unmuted')},
+  setup(S){S.creds=true;S.fresh=71;S.pen=.004;log(S,'airflow','err','DAG train_daily: 3 consecutive failures, alerting muted since Dec 23');},
+  tick(S,e){if(e%8===3&&S.creds)log(S,'airflow','err','train_daily.extract_features: botocore AccessDenied s3://risk-feature-lake/… (ExpiredToken)');},
+  fixed:S=>S.fresh<3&&S.pods.every(p=>p.ver===S.ver&&!p.nx),
+  hints:['How old is the model? Look at the training pipeline and its logs.','Rotate the data-lake credentials first, then retrain. Retraining before that just fails again.'],
+  root:'The training pipeline\'s data-lake token expired three days ago, and failure alerts had been muted. The model kept serving while fraud patterns moved on.',
+  ideal:'Rotate the credentials, retrain, deploy the fresh model. Follow-ups: alert on model freshness rather than DAG status, workload identity instead of long-lived tokens.',
+  v:{creds:'help',retrain:S=>S.creds?'noop':'fix',rollback:'harm',restart:'noop',up:'noop'}},
+
+ hot:{name:'Tail latency',
+  page:'fraud-score p99 is over 600 ms and burning budget fast, while p50 looks normal. Traffic is a little up, and there was a deploy this morning.',
+  chg:[{id:'cve',ago:35,who:'platform',what:'model-server base image patched (CVE-2026-31337 in libjpeg)'},{id:'logs',ago:18,who:'observability',what:'Request log sampling 1% → 5%'}],
+  rv:{cve:S=>log(S,'deploy','warn','model-server image reverted to unpatched base (CVE-2026-31337 reopened); rolling update'),logs:S=>log(S,'observability','info','request log sampling back to 1%')},
+  setup(S){S.nodes[1].slow=1.25;S.spikeTo=1.12;},
+  tick(S,e){if(e%17===8&&S.nodes[1].slow>1&&!S.nodes[1].cord)log(S,'dcgm-exporter','info','gpu-node-2 DCGM_FI_DEV_CLOCK_THROTTLE_REASONS=0x48');
+    if(e%7===3)log(S,'gateway','warn',`latency p50 ${Math.round(S.m.p50)} ms, p99 ${Math.round(S.m.p99)} ms, errors ${(S.m.err*100).toFixed(2)}%`);},
+  fixed:S=>!S.pods.some(p=>p.node>=0&&(S.nodes[p.node].slow||1)>1),
+  hints:['p50 is fine and p99 is not, so some requests are slow, not all of them. Trace a few requests and compare pods.','The slow pods share a node. Check nvidia-smi.','gpu-node-2 is thermally throttling (a failed fan). Drain it; its pods move to the spare node.'],
+  root:'A failed fan on gpu-node-2 made both its GPUs throttle to about 880 MHz. Round-robin load balancing kept giving them a full share of traffic, so those two pods queued up and pushed p99 over target while p50 stayed normal.',
+  ideal:'Trace requests to find the slow pods, see that they share a node, confirm thermal throttling with nvidia-smi, drain the node. Neither the deploy nor the logging change was involved, and reverting a security patch reopens a CVE. Follow-ups: alert on clock-throttle reasons, least-request load balancing with outlier ejection.',
+  v:{'drain:gpu-node-2':'fix',drain:'noop',up:'help','rev:cve':'harm','rev:logs':'noop',restart:'noop',rollback:'noop',shedOn:'noop',down:'harm',batch32:'harm',batch64:'harm'}},
+
+ retry:{name:"It won't come back",
+  page:'fraud-score is saturated: traffic about 4× normal and most requests timing out. A feature store failover 10 minutes ago has finished, but nothing has recovered.',
+  chg:[{id:'fsfail',ago:12,who:'storage',what:'redis-features failover to replica (planned maintenance)'},{id:'sdk',ago:200,who:'checkout team',what:'checkout-web: fraud client SDK 5.0 → 5.1'}],
+  rv:{fsfail:S=>log(S,'storage','warn','Failing back redis-features to old primary: no change, it is already healthy'),sdk:S=>{S.sdkT=15;log(S,'checkout','info','Rolling checkout-web back to SDK 5.0; clients pick it up over about 15 min');}},
+  setup(S){S.retry=3;S.brown=1;S.brownT=4;S.brownMsg='redis-features failover complete; GET p99 back to 6 ms';for(let i=0;i<10;i++)tick(S);},
+  tick(S,e){if(e%5===2)log(S,'gateway','err',`${Math.round(S.m.rps)} req/s, ${(S.m.err*100).toFixed(0)}% 504 or 429, upstream queues full`);
+    if(e%8===5)log(S,'model-server','warn',`${Math.round(rnd(55,68))}% of completed inferences discarded: client already disconnected`);},
+  fixed:S=>S.retryCap||S.backoff||S.amp<1.15,
+  hints:['Organic traffic did not change. Where is the extra load coming from? Check gateway stats by client.','Most of it is retries. Checkout SDK 5.1 retries 3 times with no backoff after a 250 ms timeout. Extra capacity gets eaten, and shedding creates more retries.','Turn on the gateway retry budget to break the loop, and revert the SDK change.'],
+  root:'A short feature store failover pushed latency past the checkout client\'s 250 ms timeout. SDK 5.1 retries up to 3 times with no backoff or jitter, so load quadrupled, which kept latency high, which kept clients retrying. The system stayed stuck after the trigger was gone: a metastable failure.',
+  ideal:'See that the load is self-inflicted, enforce a retry budget at the gateway to break the loop, then roll back the SDK. Follow-ups: retry budgets and exponential backoff with jitter in every client, deadline propagation so servers drop requests nobody is waiting for.',
+  v:{rbudOn:'fix','rev:sdk':'fix',up:'help',shedOn:'noop',cacheOn:'noop','rev:fsfail':'noop',restart:'harm',rollback:'noop',down:'harm',batch64:'harm'}},
+
+ poison:{name:'Rolling crashes',
+  page:'fraud-score pods are being OOMKilled one after another. Nobody changed the batch size. v42 went out this morning.',
+  chg:[{id:'v42',ago:140,who:'ml-platform',what:'fraud-score v41 → v42 (weekly retrain)'},{id:'bypass',ago:55,who:'partnerships',what:'gateway: add partner-ledgerly to request-size-limit bypass list (bulk API)'}],
+  rv:{v42:doRollback,bypass:S=>{S.poison=false;log(S,'gateway','info','partner-ledgerly removed from bypass list; requests over 16 KB now rejected with 413');}},
+  setup(S){S.reg.v42={auc:.933};S.nv=43;S.prev='v41';S.ver='v42';S.pods.forEach(p=>p.ver='v42');S.poison=true;},
+  tick(S,e){if(!S.poison||e%4)return;const L=S.pods.filter(p=>p.st==='ok');if(!L.length)return;const p=L[Math.floor(Math.random()*L.length)],rq='r-'+Math.random().toString(36).slice(2,7);
+    if(Math.random()<.5)log(S,'model-server','warn',`${p.id}: tokenizing merchant_descriptor of 51,203 chars (${rq})`);
+    crash(S,p,{req:rq,client:'partner-ledgerly',body:'48.2 KB',note:'merchant_descriptor 51,203 chars',alloc:31.4});
+    if(Math.random()<.5)log(S,'gateway','info',`partner-ledgerly ${rq} → 502, client retrying`);},
+  fixed:S=>!S.poison,
+  hints:['GPU memory is flat right up to each crash, so this is neither a leak nor batch size. What was each pod doing when it died? Check the crash dumps.','Every crash follows a request from the same client with a huge payload. Rolling back v42 will not help: v41 tokenizes it the same way.','Revert the change that lets partner-ledgerly bypass the request size limit.'],
+  root:'A partner was added to the gateway\'s size-limit bypass list. One of its requests carried a 51,000-character merchant descriptor; tokenizing it needed over 30 GB of GPU memory and killed whichever pod got it. The partner retried, so the same request walked through the fleet killing pods one at a time: a query of death.',
+  ideal:'Use crash dumps to find what the crashes have in common, block the request by reverting the bypass, leave v42 alone. Follow-ups: cap input length inside the model server, quarantine any request that has crashed a pod twice.',
+  v:{'rev:bypass':'fix',up:'help','rev:v42':'noop',rollback:'noop',batch8:'noop',batch16:'noop',restart:'noop',down:'harm',batch64:'harm'}},
+
+ skew:{name:'Europe only',
+  page:'Risk ops: false declines up 40% in Europe this afternoon. The US looks normal. No model alert has fired.',
+  chg:[{id:'v42',ago:1300,who:'ml-platform',what:'fraud-score v41 → v42 (weekly retrain)'},{id:'fview',ago:95,who:'feature platform',what:'Feature view txn_amount v2: source payments-ledger instead of orders-db'},{id:'redis',ago:60,who:'storage',what:'redis-features 7.2.4 → 7.2.5'}],
+  rv:{v42:doRollback,fview:S=>{S.skew=false;log(S,'feature-platform','info','txn_amount feature view back to v1 (orders-db)');},redis:S=>log(S,'storage','info','redis-features downgraded to 7.2.4')},
+  setup(S){S.reg.v42={auc:.934};S.nv=43;S.ver='v42';S.prev='v41';S.pods.forEach(p=>p.ver='v42');S.skew=true;},
+  tick(S,e){if(e%9===4&&S.skew)log(S,'risk-ops','warn','EU card-not-present declines +41% vs last week; US +2%');
+    if(e%11===7)log(S,'feature-validator','info','txn_amount: all expectations passed (null rate, type, range 0–10,000,000)');},
+  fixed:S=>!S.skew&&!S.reg[S.ver].corrupt&&S.pods.every(p=>!S.reg[p.ver].corrupt),
+  hints:['Validators check nulls and ranges, and global drift is under the alert threshold. Slice the problem: look at feature stats and scores by region.','EU amount_usd averages about 100× its training value, as if it arrived in cents. Which recent change touched amounts?','Revert the txn_amount feature view. Rolling back or retraining the model would not help.'],
+  root:'Feature view txn_amount v2 read from the payments ledger, which stores EU amounts in minor units (cents). EU transactions looked 100× larger to the model, so many were declined. The values stayed inside the validator\'s range and the global drift score stayed under its threshold.',
+  ideal:'Slice by region, find the 100× shift in one feature, revert the feature view. Follow-ups: per-segment drift monitors, unit-aware schemas, shadow-compare a new feature source against the old one before cutting over.',
+  v:{'rev:fview':'fix','rev:v42':'noop',rollback:'noop',retrain:'harm',imputeOn:'noop','rev:redis':'noop',etl:'noop',restart:'noop'}},
+
+ fakecanary:{name:'Failed canary',
+  page:'Canary v42 failed its quality gate (AUC 0.889 vs 0.931). Auto-promotion is paused. Promote it or roll it back?',
+  chg:[{id:'sticky',ago:2600,who:'ml-platform',what:'Canary router: assign by merchant_id hash (sticky) instead of random'},{id:'cv',ago:25,who:'ml-platform',what:'Start canary fraud-score v42 at 10%'}],
+  rv:{sticky:S=>{if(S.canary)S.canary.sticky=false;log(S,'canary-analysis','info','Router switched to random split; re-running gate… v42 AUC 0.945 vs v41 0.931 → PASS');},cv:S=>{if(S.canary)abortCanary(S);}},
+  setup(S){S.reg.v42={auc:.945};S.nv=43;S.canary={ver:'v42',w:.1,tm:8,hold:true,sticky:true};},
+  tick(S,e){if(S.canary&&S.canary.sticky&&e%7===2)log(S,'canary-analysis','err','v42 AUC 0.889 vs v41 0.931 (n=12,400 labelled) → FAIL, waiting for a human');},
+  alerts:S=>S.canary&&S.canary.hold?[S.canary.sticky?['crit','Canary gate FAILED: v42 AUC 0.889 vs v41 0.931, promotion paused']:['warn','Canary gate PASSED on random split (0.945 vs 0.931); waiting for promotion']]:[],
+  fixed:S=>!S.canary,
+  hints:['Before deciding, check whether the canary saw the same kind of traffic as the baseline. Compare scores by segment and version.','The canary got 64% high-risk merchants versus 18% for the baseline, because routing is sticky by merchant. Within every segment v42 is better.','Revert the sticky routing so the gate compares like with like, then promote v42.'],
+  root:'The canary router assigned traffic by merchant hash, and the merchants that hashed into the canary bucket were mostly high-risk, where every model scores worse. v42 beat v41 in every segment but looked worse overall: Simpson\'s paradox. The gate compared different populations.',
+  ideal:'Slice the canary result by segment before acting, spot the mix imbalance, switch routing back to random, let the gate re-run, promote. Follow-ups: stratified canary routing, or gates that compare within segments.',
+  v:{promote:'fix','rev:sticky':'help',rollback:'harm','rev:cv':'harm',retrain:'noop',restart:'noop'}},
+
+ combo:{name:'Scaling makes it worse',
+  page:'Traffic surge in progress. The secondary on-call scaled fraud-score from 6 to 8 replicas, and the error rate went up instead of down.',
+  setup(S){S.spikeTo=2.3;S.nodes[3].ok=false;S.target=8;log(S,'k8s','info','kubectl scale deploy/fraud-score --replicas=8 (secondary on-call)');log(S,'marketing','info','Push notification "Boxing Day deals" sent to 2.7M app users');},
+  tick(S,e){SC.spike.tick(S,e);
+    if(e%5===1){const B=S.pods.filter(p=>p.st==='ok'&&p.node>=0&&!S.nodes[p.node].ok);if(B.length){const p=B[e%B.length];log(S,'model-server','err',`${p.id}: RuntimeError: CUDA error: unspecified launch failure`);}}
+    if(e%13===9&&!S.nodes[3].cord)log(S,'dcgm-exporter','warn','gpu-node-4 DCGM_FI_DEV_XID_ERRORS=79 (first seen 03:12)');},
+  fixed:S=>S.spike>2.15&&!S.pods.some(p=>p.node>=0&&!S.nodes[p.node].ok),
+  hints:['Two things are wrong. Which pods return errors, and when did they appear? Compare kubectl get pods with nvidia-smi.','gpu-node-4 has a dead GPU. It sat empty overnight, so nothing noticed until the scale-up put new pods on it.','Drain gpu-node-4, turn on load shedding, and keep scaling to about 14 replicas.'],
+  root:'A GPU on gpu-node-4 failed overnight, but the node was empty so nothing broke. When the surge hit and replicas were added, the scheduler filled the empty node first, and the new pods returned CUDA errors while passing their health checks.',
+  ideal:'Notice the new errors came from the new pods, find the dead GPU, drain the node, keep scaling with shedding on while capacity arrives. Follow-ups: GPU burn-in checks before a node accepts pods, alert on Xid even on idle nodes.',
+  v:{'drain:gpu-node-4':'fix',drain:'noop',up:'help',shedOn:'help',restart:'noop',down:'harm',uncordon:'harm',batch64:'harm'}}
+};
+
+/* ---------- simulation ---------- */
+function tick(S){
+  S.t++;
+  const sc=S.scen&&!S.pm?SC[S.scen]:null;
+  if(sc&&sc.tick)sc.tick(S,S.t-S.sAt);
+  S.spike+=(S.spikeTo-S.spike)*.1;
+  if(S.brown&&--S.brownT<=0){S.brown=0;log(S,'feature-store','info',S.brownMsg||'Storage team raised redis-features maxmemory; evictions stopped');}
+  if(S.sdkT>0&&--S.sdkT===0){S.backoff=true;log(S,'checkout','info','checkout-web on SDK 5.0: 1 retry with exponential backoff, 1000 ms timeout');}
+  S.fresh+=1/60;
+  if(S.fresh>48)S.pen+=.0002;
+
+  for(const n of S.nodes)if(n.prov>0&&--n.prov===0)log(S,'k8s','info',`node/${n.id} Ready (2× A100 40GB)`);
+  while(S.pods.length<S.target)S.pods.push(newPod(S,-1,'pend'));
+  while(S.pods.length>S.target){let i=-1;for(const st of['pend','crash','start','ok']){i=S.pods.findLastIndex(p=>p.st===st);if(i>=0)break;}const [p]=S.pods.splice(i,1);log(S,'k8s','info',`pod/${p.id} terminated (scale down)`);}
+  for(const p of S.pods)if(p.st==='pend'){const n=freeNode(S);if(n>=0){p.node=n;p.st='start';p.tm=5;p.leak=0;log(S,'k8s','info',`pod/${p.id} scheduled on ${S.nodes[n].id}; loading 22 GB of weights`);}}
+  const pend=S.pods.filter(p=>p.st==='pend').length,coming=S.nodes.filter(n=>n.prov>0).length*2;
+  let need=Math.ceil((pend-coming)/2);
+  while(need-->0&&S.nodes.length<MAXN){const id='gpu-node-'+(S.nodes.length+1);S.nodes.push({id,ok:true,cord:false,prov:12,idle:0});log(S,'autoscaler','info',`${pend} pods Pending (insufficient nvidia.com/gpu); provisioning ${id}, about 12 min`);}
+  const last=S.nodes[S.nodes.length-1];
+  if(S.nodes.length>4&&last.prov===0&&!onNode(S,S.nodes.length-1).length){if(++last.idle>15){S.nodes.pop();log(S,'autoscaler','info',`${last.id} empty for 15 min; removed`);}}else if(last)last.idle=0;
+
+  for(const p of S.pods){
+    if(p.roll>0&&--p.roll===0){const was=p.st;Object.assign(p,p.nx||{});p.nx=null;p.id=pname(S);p.rs=0;p.leak=0;if(was!=='pend'){p.st='start';p.tm=4;p.surge=was==='ok';}}
+    if(p.st==='start'){if(--p.tm<=0){p.st='ok';p.surge=false;p.up=0;}}
+    else if(p.st==='crash'){if(--p.tm<=0){p.st='start';p.tm=4;p.leak=0;}}
+    if(p.st==='ok'){
+      if(++p.up>10)p.rs=0;
+      if(S.reg[p.ver].leak)p.leak+=rnd(.12,.2);
+      if(memOf(p)>40)crash(S,p,S.reg[p.ver].leak?{client:'checkout-web',body:'1.1 KB',note:`uptime ${p.up} min, tokenizer cache 1.8M entries`,alloc:memOf(p)-38}:{client:'checkout-web',body:'1.2 KB',note:`batch ${p.b}/${p.b} full`,alloc:memOf(p)-38});
+    }
+  }
+
+  if(S.canary&&!S.canary.hold){const c=S.canary;c.tm++;if(c.tm===30){c.w=.5;log(S,'deploy','info',`Progressive rollout: ${c.ver} at 50% (gate PASSED)`);}if(c.tm>=55)promote(S);}
+  if(S.train&&--S.train.tm<=0){
+    if(S.train.fail)log(S,'airflow','err','train_daily FAILED: AccessDenied reading s3://risk-feature-lake (ExpiredToken)');
+    else{const v='v'+S.nv++;const bad=S.etl||S.skew;S.reg[v]={auc:bad?.884:.936,corrupt:bad};log(S,'registry','info',`fraud-score:${v} registered, offline AUC 0.93${bad?'1':'6'} on last-7-day holdout; rolling out`);S.prev=S.ver;S.ver=v;S.fresh=0;S.pen=0;rolling(S,{ver:v});}
+    S.train=null;
+  }
+
+  // metrics
+  const live=p=>p.node>=0&&(p.st==='ok'||(p.st==='start'&&p.surge));
+  const good=S.pods.filter(p=>live(p)&&S.nodes[p.node].ok),bad=S.pods.filter(p=>live(p)&&!S.nodes[p.node].ok);
+  const org=420*(1+.08*Math.sin(S.t/37))*S.spike*rnd(.98,1.02),rps=org*(S.retry?S.amp:1);
+  const nAll=good.length+bad.length,fb=nAll?bad.length/nAll:0;
+  const capOf=p=>cap(p.b)/(S.nodes[p.node].slow||1);
+  const capG=good.reduce((a,p)=>a+capOf(p),0);
+  const fs=S.cache?2:S.brown?rnd(290,360):rnd(6,9),fsErr=S.cache?0:S.brown?.035:0;
+  let shed=0,tmo=0,u=0,p50=2000,p99=2000;const lat={},pu={};
+  if(capG){let a=rps*(1-fb);if(S.shed){const lim=.85*capG;if(a>lim){shed=1-lim/a;a=lim;}}u=a/capG;
+    const share=a/good.length,ls=[];let to=0;
+    for(const p of good){const sl=S.nodes[p.node].slow||1,ui=share/capOf(p),b=baseL(p.b)*sl;let w;if(ui<.97)w=b*.5*ui**3/(1-ui);else{to+=1-.97/ui;w=2000;}const l=Math.min(2000,5+fs+b+w);lat[p.id]=Math.round(l);pu[p.id]=+ui.toFixed(3);ls.push(l);}
+    ls.sort((x,y)=>x-y);tmo=to/good.length;p50=ls[Math.floor(ls.length/2)];p99=Math.min(2000,ls[ls.length-1]*1.7+(S.brown&&!S.cache?260:0));}
+  else tmo=1;
+  let err=fb+(1-fb)*(shed+(1-shed)*tmo);err=err+(1-err)*fsErr;
+  const slow=p99<=300?.01*(p99/300)**8:Math.min(1,.01*(p99/300)**3);
+  const badF=Math.min(1,err+(1-err)*slow);
+  if(S.retry){const r=Math.min(.98,err+(1-err)*Math.min(1,Math.max(0,(p99-250)/500)));let amp=1;if(S.backoff)amp=1+.3*r;else for(let i=1;i<=S.retry;i++)amp+=r**i;if(S.retryCap)amp=Math.min(amp,1.1);S.amp+=(amp-S.amp)*.5;}
+  S.used+=badF;
+  S.bads.push(badF);if(S.bads.length>5)S.bads.shift();
+  const burn=S.bads.reduce((a,b)=>a+b,0)/S.bads.length/.001;
+  const serving=S.pods.filter(live);
+  let auc=serving.length?serving.reduce((a,p)=>a+S.reg[p.ver].auc,0)/serving.length:S.reg[S.ver].auc;
+  if(S.canary)auc=(1-S.canary.w)*auc+S.canary.w*S.reg[S.canary.ver].auc;
+  auc-=pen(S)+(S.skew?.028:0);
+  auc+=rnd(-.0015,.0015);
+  const psi=(S.etl?(S.impute?.13:.41):.03)+(S.skew?.12:0)+Math.max(0,S.fresh-30)*.0018+rnd(0,.01);
+  const memMax=S.pods.filter(p=>p.st==='ok'||p.st==='start').reduce((a,p)=>Math.max(a,memOf(p)),0);
+  S.m={rps,org,lat,pu,p50,p99,err,bad:badF,burn,auc,psi,fs,memMax,u,capG,good:good.length,badPods:bad.length,cost:S.nodes.length*NODE_HR,shedF:shed};
+  if(sc)S.peak=Math.max(S.peak,burn);
+  const H=S.hist;
+  [['rps',rps],['p99',p99],['err',badF*100],['mem',memMax],['psi',psi],['auc',auc]].forEach(([k,v])=>{H[k].push(v);if(H[k].length>HIST)H[k].shift();});
+
+  if(sc){
+    const ok=sc.fixed(S)&&burn<2.5&&auc>=.905&&good.length>0;
+    S.stable=ok?S.stable+1:0;
+    if(S.stable>=10)finish(S);
+  }
+  if(!sc&&S.t%23===0)log(S,'gateway','info',`200 OK ${Math.round(rps)} req/s, p50 ${Math.round(p50)} ms`);
+}
+
+function promote(S){const v=S.canary.ver;S.canary=null;S.prev=S.ver;S.ver=v;rolling(S,{ver:v});log(S,'deploy','info',`${v} promoted to 100%; rolling update started`);}
+
+function finish(S){
+  const sc=SC[S.scen],mttr=S.t-9-S.sAt,burned=S.used-S.u0;
+  let pts=100-Math.max(0,mttr-10)*.5-burned/BUDGET*60-S.harms*10-S.hints*6;
+  pts=Math.max(0,Math.round(pts));
+  const g=pts>=85?'A':pts>=70?'B':pts>=55?'C':pts>=40?'D':'F';
+  S.pm={name:sc.name,mttr,burned,pts,g,peak:S.peak,acts:S.acts.slice(),root:sc.root,ideal:sc.ideal,hints:S.hints};
+  log(S,'pagerduty','info',`Incident resolved after ${mttr} min`);
+  S.speed=0;
+}
+
+/* ---------- actions ---------- */
+function act(id,label,fn){
+  if(S.pm)return;
+  const sc=S.scen?SC[S.scen]:null;
+  let v=null;
+  if(sc){v=sc.v[id]??sc.v[id.split(':')[0]];if(typeof v==='function')v=v(S);v=v||'noop';}
+  fn();
+  if(sc){S.acts.push({t:S.t-S.sAt,label,v});if(v==='harm')S.harms++;}
+  render();
+}
+const VL={fix:'Fixed it',help:'Mitigated',noop:'No effect',harm:'Made it worse',look:'Investigated'};
+
+$('up').onclick=()=>act('up',`Scale to ${Math.min(16,S.target+1)}`,()=>{S.target=Math.min(16,S.target+1);log(S,'you','info',`kubectl scale deploy/fraud-score --replicas=${S.target}`);});
+$('down').onclick=()=>act('down',`Scale to ${Math.max(1,S.target-1)}`,()=>{S.target=Math.max(1,S.target-1);log(S,'you','info',`kubectl scale deploy/fraud-score --replicas=${S.target}`);});
+for(const b of document.querySelectorAll('#batch button'))b.onclick=()=>{const n=+b.dataset.b;if(n===S.batch)return;act('batch'+n,`Batch size ${n}`,()=>{S.batch=n;rolling(S,{b:n});log(S,'you','info',`set max_batch_size=${n}; rolling update`);});};
+$('restart').onclick=()=>act('restart','Rolling restart',()=>{rolling(S,{});log(S,'you','info','kubectl rollout restart deploy/fraud-score');});
+$('shed').onclick=()=>act(S.shed?'shedOff':'shedOn',S.shed?'Shedding off':'Shedding on',()=>{S.shed=!S.shed;log(S,'you','info',`gateway load shedding ${S.shed?'on (reject low-priority above 85% capacity)':'off'}`);});
+$('rollback').onclick=()=>act('rollback',S.canary?`Abort canary ${S.canary.ver}`:`Roll back to ${S.prev}`,()=>doRollback(S));
+$('promote').onclick=()=>{if(S.canary)act('promote',`Promote ${S.canary.ver}`,()=>promote(S));};
+$('drain').onclick=()=>{const i=+$('node').value,n=S.nodes[i];if(!n||n.cord)return;act('drain:'+n.id,`Drain ${n.id}`,()=>{n.cord=true;const ev=onNode(S,i);ev.forEach(p=>{p.node=-1;p.st='pend';p.tm=0;p.roll=0;p.surge=false;if(p.nx){Object.assign(p,p.nx);p.nx=null;}});log(S,'k8s','info',`node/${n.id} cordoned; evicted ${ev.length} pods`);});};
+$('uncordon').onclick=()=>{const i=+$('node').value,n=S.nodes[i];if(!n||!n.cord)return;act('uncordon',`Uncordon ${n.id}`,()=>{n.cord=false;log(S,'k8s','info',`node/${n.id} uncordoned`);});};
+$('rbud').onclick=()=>act(S.retryCap?'rbudOff':'rbudOn',S.retryCap?'Retry budget off':'Retry budget on',()=>{S.retryCap=!S.retryCap;log(S,'you','info',`gateway retry budget ${S.retryCap?'on: requests with x-retry-attempt beyond 10% of traffic get 429 without reaching the model':'off'}`);});
+$('cache').onclick=()=>act(S.cache?'cacheOff':'cacheOn',S.cache?'Feature cache off':'Feature cache on',()=>{S.cache=!S.cache;log(S,'you','info',`feature fetch: ${S.cache?'serve from local cache (TTL 30 min)':'online store'}`);});
+$('impute').onclick=()=>act(S.impute?'imputeOff':'imputeOn',S.impute?'Imputation off':'Imputation on',()=>{S.impute=!S.impute;log(S,'you','info',`feature-validator action=${S.impute?'impute (training median)':'warn'}`);});
+$('etl').onclick=()=>act('etl','Revert feature ETL',()=>{if(S.etl){S.etl=false;log(S,'upstream','info','merchant-enrichment reverted to v3.1; merchant_category null_rate 0.009');}else log(S,'upstream','info','merchant-enrichment: already on last good version');});
+$('creds').onclick=()=>act('creds','Rotate credentials',()=>{S.creds=false;log(S,'you','info','Rotated risk-feature-lake credentials for airflow');});
+$('retrain').onclick=()=>{if(S.train){log(S,'airflow','info','train_daily already running');render();return;}act('retrain','Retrain',()=>{S.train={tm:S.creds?4:25,fail:S.creds};log(S,'airflow','info','train_daily triggered manually');});};
+
+function start(id){
+  S=warm(fresh(),40);
+  if(id){const sc=SC[id];S.scen=id;S.sAt=S.t;(sc.chg||[]).forEach(c=>S.changes.push({...c,rev:false}));sc.setup(S);S.sAt=S.t;S.u0=S.used;S.peak=0;log(S,'pagerduty','err','PAGE: '+sc.page);}
+  S.speed=1;$('out').textContent='';$('outh').textContent='Run a command to see its output here. Output is a snapshot of that minute.';render();
+}
+$('chg').addEventListener('click',e=>{const id=e.target.dataset&&e.target.dataset.rev;if(!id)return;const c=S.changes.find(x=>x.id===id);if(!c||c.rev)return;
+  act('rev:'+id,'Revert: '+c.what,()=>{c.rev=true;const sc=S.scen?SC[S.scen]:null,f=sc&&sc.rv&&sc.rv[id];if(f)f(S);else log(S,'you','info','Reverted: '+c.what);});});
+
+/* ---------- investigation tools ---------- */
+const pad=(x,n)=>String(x).padEnd(n);
+const rid=()=>'r-'+Math.random().toString(36).slice(2,7);
+const TOOLS=[
+ ['pods','kubectl get pods -o wide',S=>pad('NAME',13)+pad('NODE',12)+pad('STATUS',18)+pad('RESTARTS',10)+pad('VER',5)+pad('BATCH',7)+'GPU MEM\n'+S.pods.map(p=>{const st=p.st==='pend'?'Pending':p.st==='crash'?(p.rs>1?'CrashLoopBackOff':'OOMKilled'):p.st==='start'&&!p.surge?'ContainerCreating':'Running';return pad(p.id,13)+pad(p.node>=0?S.nodes[p.node].id:'<none>',12)+pad(st,18)+pad(p.tr||0,10)+pad(p.ver,5)+pad(p.b,7)+(p.st==='pend'?'-':memOf(p).toFixed(1)+'/40 GiB');}).join('\n')],
+ ['smi','nvidia-smi (every node)',S=>S.nodes.map((n,i)=>{if(n.prov)return `${n.id}  provisioning`;const ps=onNode(S,i);return [0,1].map(g=>{const p=ps[g];
+   if(!n.ok)return `${n.id} GPU${g}  ERR!  Unable to determine the device handle for GPU 0000:00:0${5+g}.0: Unknown Error (Xid 79)`;
+   const ut=p&&S.m.pu[p.id]!=null?Math.min(100,Math.round(S.m.pu[p.id]*100)):0,mem=p&&p.st!=='pend'?memOf(p).toFixed(1):'0.0',hot=n.slow>1;
+   return `${n.id} GPU${g}  ${Math.round(hot?rnd(86,89):p?rnd(58,66):rnd(31,36))}C  ${hot?Math.round(rnd(870,905)):1410} MHz  util ${String(ut).padStart(3)}%  mem ${mem.padStart(4)}/40 GiB${hot?'  Clocks: HW Slowdown Active (thermal)':''}`;}).join('\n');}).join('\n')],
+ ['trace','trace 8 sample requests',S=>{const L=S.pods.filter(p=>p.node>=0&&(p.st==='ok'||(p.st==='start'&&p.surge)));if(!L.length)return 'no healthy upstreams: every request gets 503';const o=[];
+   for(let i=0;i<8;i++){const p=L[Math.floor(Math.random()*L.length)],n=S.nodes[p.node],q=rid(),att=S.retry&&Math.random()<1-1/S.amp?`  x-retry-attempt=${2+Math.floor(Math.random()*S.retry)}`:'';
+     if(S.shed&&Math.random()<S.m.shedF){o.push(`${q}  gateway 1 ms → 429 shed${att}`);continue;}
+     if(!n.ok){o.push(`${q}  gateway 4 ms · features ${Math.round(S.m.fs)} ms · model ${p.id}@${n.id} 3 ms → 500 CUDA error${att}`);continue;}
+     const md=Math.max(1,((S.m.lat[p.id]||100)-5-S.m.fs)*rnd(.85,1.2)),tot=5+S.m.fs+md;
+     o.push(`${q}  gateway 5 ms · features ${Math.round(S.m.fs)} ms · model ${p.id}@${n.id} ${Math.round(md)} ms → ${tot>=1990?'504 timeout':'200 '+Math.round(tot)+' ms'}${att}`);}
+   return o.join('\n');}],
+ ['feat','feature stats by region',S=>{const f=v=>v.toLocaleString('en-US',{maximumFractionDigits:1});const nul=S.etl?(S.impute?'38.2% imputed':'38.2%'):null,vel=S.fresh>48?2.6:1.8;
+   const rows=[['amount_usd mean','84.1',f(83.7*rnd(.98,1.02)),f(84.9*(S.skew?100:1)*rnd(.98,1.02)),f(86.2*rnd(.98,1.02))],['merchant_category null','0.9%',nul||'0.8%',nul||'1.0%',nul||'0.9%'],['card_age_days mean','410',f(rnd(402,416)),f(rnd(398,420)),f(rnd(401,418))],['txn_velocity_1h mean','1.8',f(vel*rnd(.97,1.03)),f(vel*rnd(.97,1.03)),f(vel*rnd(.97,1.03))]];
+   return pad('feature',24)+pad('training',12)+pad('US',12)+pad('EU',12)+'APAC\n'+rows.map(r=>pad(r[0],24)+pad(r[1],12)+pad(r[2],12)+pad(r[3],12)+r[4]).join('\n')+`\n\ninput drift PSI (all regions pooled): ${S.m.psi.toFixed(2)}, alert threshold 0.20`;}],
+ ['scores','model scores by segment and version',S=>{const P=pen(S),c=S.canary;const line=(v,share,mix,good,meas)=>{const b=S.reg[v].auc-(good?P:0);const seg=S.reg[v].bad?[.55,.58,.62]:[b+.019,b-.001,b-.051];const us=S.reg[v].bad?.57:b+(S.skew?.01:.003),eu=S.reg[v].bad?.58:b-(S.skew?.09:.004);
+     return pad(v+(c&&c.ver===v?' canary':''),12)+pad(share,8)+pad(meas.toFixed(3),9)+seg.map(x=>pad(x.toFixed(3),10)).join('')+pad(us.toFixed(3),8)+pad(eu.toFixed(3),8)+mix+`   mean score ${S.reg[v].bad?'0.61':'0.08'}`;};
+   const h=pad('version',12)+pad('traffic',8)+pad('AUC',9)+pad('low-risk',10)+pad('mid-risk',10)+pad('high-risk',10)+pad('US',8)+pad('EU',8)+'merchant mix low/mid/high';
+   const st=S.reg[S.ver].auc-P-(S.skew?.028:0);let o=h+'\n'+line(S.ver,c?Math.round((1-c.w)*100)+'%':'100%','55/27/18%',true,st);
+   if(c){const m=c.sticky?'14/22/64%':'55/27/18%';o+='\n'+line(c.ver,Math.round(c.w*100)+'%',m,false,c.sticky?.889:S.reg[c.ver].bad?.58:S.reg[c.ver].auc);}
+   return o+'\n\nAUC from labels so far (chargebacks lag about 2 days); per-segment values are noisier.';}],
+ ['crash','crash dumps (last request per crash)',S=>S.crashes.slice(-8).reverse().map(c=>`${clock(c.t)}  ${c.pod}@${c.node} ${c.ver}  OOMKilled  last request ${c.req} client=${c.client} body=${c.body}  ${c.note}`).join('\n')||'no crashes recorded'],
+ ['gw','gateway stats by client',S=>{const o=S.m.org,amp=S.retry?S.amp:1,ex=o*(amp-1),sdk=S.retry&&!S.backoff;
+   const C=[['checkout-web',.58,sdk?'SDK 5.1: timeout 250 ms, 3 retries, no backoff':'SDK 5.0: timeout 1000 ms, 1 retry, backoff','1.2 KB'],['mobile-app',.27,'timeout 1500 ms','0.9 KB'],['merchant-batch',.14,'timeout 5000 ms','1.4 KB'],['partner-ledgerly',.01,S.poison?'timeout 2000 ms, size limit bypassed':'timeout 2000 ms',S.poison?'48.2 KB':'3.1 KB']];
+   return pad('client',18)+pad('req/s',8)+pad('retries',9)+pad('errors',8)+pad('max body',10)+'config\n'+C.map(([n,sh,cfg,mb])=>{const r=o*sh+(n==='checkout-web'?ex:0),rt=n==='checkout-web'&&r?ex/r:.01,er=n==='partner-ledgerly'&&S.poison?1:S.m.err;return pad(n,18)+pad(Math.round(r),8)+pad(Math.round(rt*100)+'%',9)+pad((er*100).toFixed(er<.01?2:0)+'%',8)+pad(mb,10)+cfg;}).join('\n')+`\n\norganic (first-attempt) traffic ${Math.round(o)} req/s, total ${Math.round(S.m.rps)} req/s`;}]
+];
+$('tools').innerHTML=TOOLS.map(([id,l])=>`<button data-tool="${id}">${esc(l)}</button>`).join('');
+$('tools').addEventListener('click',e=>{const id=e.target.dataset&&e.target.dataset.tool;if(!id||!S.m.lat)return;const [,l,fn]=TOOLS.find(x=>x[0]===id);
+  $('out').textContent=fn(S);$('outh').textContent=`$ ${l}   (${clock(S.t)})`;
+  if(S.scen&&!S.pm){S.acts.push({t:S.t-S.sAt,label:'Ran '+l,v:'look'});renderActs();}});
+$('copy').onclick=()=>{navigator.clipboard?.writeText($('outh').textContent+'\n'+$('out').textContent).then(()=>{$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy',1500);},()=>{$('copy').textContent='Copy blocked';});};
+$('go').onclick=()=>{S.hidden=false;start($('scen').value);S.hidden=false;};
+$('rand').onclick=()=>{const k=Object.keys(SC),id=k[Math.floor(Math.random()*k.length)];start(id);S.hidden=true;render();};
+[['sp0',0],['sp1',1],['sp3',3],['sp10',10]].forEach(([i,v])=>$(i).onclick=()=>{if(S.pm)return;S.speed=v;render();});
+$('logq').oninput=()=>renderLogs();
+$('pager').addEventListener('click',e=>{if(e.target.id==='hint'){const h=SC[S.scen].hints;if(S.shown<h.length){S.shown++;S.hints++;render();}}});
+$('pm').addEventListener('click',e=>{const id=e.target.id;if(id==='again'){const s=S.pm&&S.scen;start(s);}else if(id==='close'){S.pm=null;S.scen=null;S.spikeTo=1;S.speed=1;render();}});
+
+function warm(S,n){for(let i=0;i<n;i++)tick(S);return S;}
+
+/* ---------- render ---------- */
+function alerts(S){
+  const m=S.m,a=[];
+  if(m.burn>=14.4)a.push(['crit',`SLO fast burn: ${m.burn.toFixed(0)}× budget rate over 5 min`]);
+  else if(m.burn>=6)a.push(['warn',`SLO slow burn: ${m.burn.toFixed(1)}× budget rate`]);
+  const cl=S.pods.filter(p=>p.st==='crash').length;if(cl)a.push(['crit',`${cl} pod${cl>1?'s':''} OOMKilled / CrashLoopBackOff`]);
+  if(m.p99>300)a.push(['warn',`p99 latency ${Math.round(m.p99)} ms (target 300)`]);
+  if(m.err>.01)a.push(['warn',`5xx and timeouts ${(m.err*100).toFixed(1)}%`]);
+  if(m.auc<.9)a.push(['crit',`Estimated AUC ${m.auc.toFixed(3)} below 0.900 quality SLO`]);
+  if(m.psi>.2)a.push(['warn',`Input drift PSI ${m.psi.toFixed(2)} (threshold 0.20)`]);
+  if(S.fresh>48)a.push(['warn',`Model is ${Math.round(S.fresh)} h old (target under 24 h)`]);
+  if(m.fs>100)a.push(['warn',`Feature store p99 ${Math.round(m.fs)} ms`]);
+  const pend=S.pods.filter(p=>p.st==='pend').length;if(pend)a.push(['warn',`${pend} pod${pend>1?'s':''} Pending, waiting for GPU nodes`]);
+  const scn=S.scen&&!S.pm?SC[S.scen]:null;if(scn&&scn.alerts)a.unshift(...scn.alerts(S));
+  if(m.org&&m.rps>1.5*420*(1+.08*Math.sin(S.t/37)))a.push(['warn',`Traffic ${(m.rps/(420*(1+.08*Math.sin(S.t/37)))).toFixed(1)}× forecast`]);
+  return a;
+}
+
+function render(){
+  const m=S.m;
+  $('clock').textContent=clock(S.t);
+  [['sp0',0],['sp1',1],['sp3',3],['sp10',10]].forEach(([i,v])=>$(i).setAttribute('aria-pressed',S.speed===v));
+  // pager
+  const sc=S.scen?SC[S.scen]:null;
+  const key=(sc&&!S.pm?S.scen:'')+'|'+S.shown;
+  if($('pager').dataset.k!==key){
+    $('pager').dataset.k=key;
+    $('pager').innerHTML=sc&&!S.pm?`<div class="msg" id="pmsg"></div><button id="hint" ${S.shown>=sc.hints.length?'disabled':''}>Hint (${sc.hints.length-S.shown} left)</button>${sc.hints.slice(0,S.shown).map((x,i)=>`<div class="hint"><b>Hint ${i+1}.</b> ${esc(x)}</div>`).join('')}`:'<div class="msg" id="pmsg"></div>';
+  }
+  $('pmsg').innerHTML=sc&&!S.pm?`<span class="live">Paged ${S.t-S.sAt} min ago.</span> <b>${S.hidden?'Unknown incident':esc(sc.name)}:</b> ${esc(sc.page)}${S.stable?` <span class="sub">Looks stable, confirming (${S.stable}/10)…</span>`:''}`:`<b>Quiet shift.</b> fraud-score is serving about ${Math.round(m.rps)} req/s on ${m.good} A100 replicas. Pick a scenario and press Start, or poke the levers to see how the system responds.`;
+  // flow
+  $('flow').innerHTML=[
+    ['Clients',`${Math.round(m.rps)}`,'req/s, card authorisations',m.rps>700],
+    ['Gateway',S.shed?`${(m.shedF*100).toFixed(0)}% shed`:`${(m.err*100).toFixed(m.err<.01?2:1)}%`,S.shed?'load shedding on':'errors and timeouts',m.err>.01],
+    ['Feature store',`${Math.round(m.fs)} ms`,S.cache?'local cache, up to 30 min stale':S.etl?'merchant_category 38% null':'Redis online lookups',m.fs>100||S.etl]
+  ].map(([t,v,s,w])=>`<div class="hop${w?' warn':''}"><small>${t}</small><strong>${esc(v)}</strong><small>${esc(s)}</small></div>`).join('');
+  // nodes
+  $('nodes').innerHTML=S.nodes.map((n,i)=>{
+    const ps=onNode(S,i);const cls=n.prov?'prov':n.cord?'cord':!n.ok?'sick':'';
+    const st=n.prov?`provisioning ${n.prov}m`:n.cord?'cordoned':!n.ok?'Xid 79':'Ready';
+    const slots=[0,1].map(k=>{const p=ps[k];if(!p)return `<div class="pod free">${n.prov?'':'free'}</div>`;
+      const mem=memOf(p),bad=p.st==='ok'&&!n.ok;const c=p.st==='crash'?'crash':bad?'bad':p.st==='start'?'start':'';
+      const lab=p.st==='crash'?(p.rs>1?`CrashLoop ${p.tm}m`:'OOMKilled'):bad?'CUDA errors':p.st==='start'?(p.surge?`replacing ${p.tm}m`:`starting ${p.tm}m`):p.roll>0?'update queued':'serving';
+      return `<div class="pod ${c}"><i>${esc(p.id)}</i>${esc(p.ver)} · b${p.b}<br><span class="${mem>36&&p.st!=='crash'?'hi':''}">${esc(lab)}</span><div class="m" title="${mem.toFixed(1)} of 40 GB"><b style="width:${Math.min(100,mem/40*100)}%"></b></div></div>`;}).join('');
+    return `<div class="node ${cls}"><header>${esc(n.id)}<span>${st}</span></header><div class="slots">${slots}</div></div>`;}).join('');
+  const pend=S.pods.filter(p=>p.st==='pend').length;
+  $('tray').textContent=pend?`${pend} pod${pend>1?'s':''} Pending: no free GPU`:'';
+  // pipeline
+  const tags=Object.keys(S.reg).map(v=>{const on=v===S.ver,can=S.canary&&S.canary.ver===v;return `<span class="tag ${on?'on':''} ${can&&S.reg[v].bad?'bad':''}">${v}${on?' serving':''}${can?` canary ${Math.round(S.canary.w*100)}%`:''}</span>`;}).join('');
+  const tr=S.train?`training… ${S.train.tm}m`:S.creds?'last 3 runs failed':'nightly, last run ok';
+  $('pipe').innerHTML=`<b>Training</b><span class="tag ${S.creds?'bad':''}">${tr}</span><b>Registry</b>${tags}<span class="tag">model age ${S.fresh<1?'under 1 h':Math.round(S.fresh)+' h'}</span>`;
+  // slo
+  const left=Math.max(0,1-S.used/BUDGET);
+  $('budget').textContent=S.used<=BUDGET?(left*100).toFixed(1)+'%':`${(S.used-BUDGET).toFixed(0)} min over`;
+  $('bmeter').className='meter'+(left<.4?' low':'');$('bmeter').firstChild.style.width=left*100+'%';
+  $('figs').innerHTML=[
+    ['Burn rate now',m.burn<10?m.burn.toFixed(1)+'×':Math.round(m.burn)+'×',m.burn>=6],
+    [`p99 latency (p50 ${Math.round(m.p50)} ms)`,Math.round(m.p99)+' ms',m.p99>300],
+    ['Good requests',(100-m.bad*100).toFixed(m.bad<.01?2:1)+'%',m.bad>.001],
+    ['Estimated AUC',m.auc.toFixed(3),m.auc<.9],
+    ['Replicas serving',`${m.good} of ${S.target}`,m.good<S.target],
+    ['GPU spend',`$${Math.round(m.cost)}/h`,false]
+  ].map(([t,v,x])=>`<div class="${x?'x':''}"><b>${v}</b><span>${t}</span></div>`).join('');
+  const al=alerts(S);
+  $('alerts').innerHTML=al.length?al.map(([l,t])=>`<li class="${l}">${esc(t)}</li>`).join(''):'<li class="ok">Nothing firing</li>';
+  // controls
+  $('rep').textContent=S.target;
+  for(const b of document.querySelectorAll('#batch button'))b.setAttribute('aria-pressed',+b.dataset.b===S.batch);
+  $('shed').setAttribute('aria-pressed',S.shed);$('rbud').setAttribute('aria-pressed',S.retryCap);$('cache').setAttribute('aria-pressed',S.cache);$('impute').setAttribute('aria-pressed',S.impute);
+  $('rollback').textContent=S.canary?`Abort canary ${S.canary.ver}`:`Roll back to ${S.prev}`;
+  $('promote').disabled=!S.canary;
+  $('relnote').textContent=S.canary?`${S.canary.ver} gets ${Math.round(S.canary.w*100)}% of traffic; ${S.canary.hold?'promotion paused by the canary gate.':'auto-promotes in '+(55-S.canary.tm)+' min.'}`:`Serving ${S.ver}. Rollback swaps to ${S.prev} with a rolling update.`;
+  $('trainnote').textContent=S.train?`Training run in progress, ${S.train.tm} min left.`:`A run takes about 25 min, then rolls out automatically.`;
+  const sel=$('node');
+  if(sel.options.length!==S.nodes.length){const k=sel.value;sel.innerHTML=S.nodes.map((n,i)=>`<option value="${i}">${esc(n.id)}</option>`).join('');if(k&&+k<S.nodes.length)sel.value=k;}
+  const n=S.nodes[+sel.value||0];
+  $('drain').disabled=!n||n.cord||n.prov>0;$('uncordon').disabled=!n||!n.cord;
+  const ck=S.changes.map(c=>c.id+c.rev).join();
+  if($('chg').dataset.k!==ck){$('chg').dataset.k=ck;$('chg').innerHTML=S.changes.slice().sort((x,y)=>x.ago-y.ago).map(c=>`<li class="${c.rev?'rev':''}"><div><b>${fmtAgo(c.ago)} before page</b> · ${esc(c.who)}<br>${esc(c.what)}</div><button data-rev="${esc(c.id)}" ${c.rev?'disabled':''}>${c.rev?'Reverted':'Revert'}</button></li>`).join('');}
+  drawCharts();renderLogs();renderActs();renderPM();
+}
+$('node').onchange=()=>render();
+
+const CH=[
+  {k:'rps',t:'Traffic',f:v=>Math.round(v)+' req/s'},
+  {k:'p99',t:'p99 latency',f:v=>Math.round(v)+' ms',lim:300},
+  {k:'err',t:'Bad requests',f:v=>v.toFixed(v<1?2:1)+'%',lim:.1,lo:0},
+  {k:'mem',t:'Peak GPU memory',f:v=>v.toFixed(1)+' GB',lim:40,lo:20},
+  {k:'psi',t:'Input drift (PSI)',f:v=>v.toFixed(2),lim:.2,lo:0},
+  {k:'auc',t:'Estimated AUC',f:v=>v.toFixed(3),lim:.9,below:true}
+];
+$('charts').innerHTML=CH.map(c=>`<div class="ch"><div class="h"><span>${c.t}</span><span class="v" id="v-${c.k}"></span></div><svg id="g-${c.k}" role="img" aria-label="${c.t} over the last 150 minutes"></svg></div>`).join('');
+function drawCharts(){
+  for(const c of CH){
+    const d=S.hist[c.k],svg=$('g-'+c.k),W=svg.clientWidth||240,Hh=64;if(!d.length)continue;
+    const cur=d[d.length-1],x=c.lim!=null&&(c.below?cur<c.lim:cur>c.lim);
+    const vEl=$('v-'+c.k);vEl.textContent=c.f(cur);vEl.className='v'+(x?' x':'');
+    let lo=c.lo!=null?c.lo:Math.min(...d),hi=Math.max(...d);
+    if(c.lim!=null){lo=Math.min(lo,c.lim);hi=Math.max(hi,c.lim*(c.below?1:1.15));}
+    if(c.k==='auc'){lo=Math.min(lo,.88);hi=Math.max(hi,.95);}
+    if(c.k==='rps'){lo=0;}
+    if(hi-lo<1e-6)hi=lo+1;
+    const X=i=>(i+HIST-d.length)/(HIST-1)*(W-2)+1,Y=v=>Hh-3-(v-lo)/(hi-lo)*(Hh-6);
+    const pts=d.map((v,i)=>X(i).toFixed(1)+','+Y(v).toFixed(1)).join(' ');
+    const lim=c.lim!=null?`<line x1="0" x2="${W}" y1="${Y(c.lim)}" y2="${Y(c.lim)}" stroke="var(--hot)" stroke-width="1.5" stroke-dasharray="4 3"/>`:'';
+    svg.setAttribute('viewBox',`0 0 ${W} ${Hh}`);
+    svg.innerHTML=`<rect x="0" y="0" width="${W}" height="${Hh}" fill="var(--soft)"/>${lim}<polyline points="${pts}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>`;
+  }
+}
+const ro=new ResizeObserver(()=>{if(S)drawCharts();});ro.observe($('charts'));
+
+function renderLogs(){
+  const q=$('logq').value.trim().toLowerCase();
+  const L=S.log.filter(l=>!q||(l.src+' '+l.msg).toLowerCase().includes(q)).slice(-120).reverse();
+  $('logs').innerHTML=L.map(l=>`<li class="${l.lvl}"><time>${clock(l.t)}</time><b>${esc(l.src)}</b>${esc(l.msg)}</li>`).join('')||'<li>No matching lines</li>';
+}
+function renderActs(){
+  if(!S.acts.length){$('acts').innerHTML=`<li class="sub">${S.scen?'No actions yet. Read the alerts and logs, then pull a lever.':'Actions you take during an incident show up here, then get judged in the postmortem.'}</li>`;return;}
+  $('acts').innerHTML=S.acts.map(a=>`<li><span>+${a.t} min · ${esc(a.label)}</span>${S.pm?`<span class="chip ${a.v}">${VL[a.v]}</span>`:''}</li>`).join('');
+}
+function renderPM(){
+  const p=S.pm,el=$('pm');
+  if(!p){el.className='';return;}
+  el.className='on';
+  $('pmc').innerHTML=`<div class="hd"><div><div class="sub" style="color:#04140d">Postmortem</div><h2 id="pmt" style="font-size:32px;margin:4px 0 0">${esc(p.name)}</h2></div><div class="grade" aria-label="Grade">${p.g}</div></div>
+  <div class="bd"><div class="k">
+    <div><b>${p.mttr} min</b><span>time to resolve</span></div>
+    <div><b>${p.burned.toFixed(1)} min</b><span>budget burned (${(p.burned/BUDGET*100).toFixed(0)}% of month)</span></div>
+    <div><b>${Math.round(p.peak)}×</b><span>peak burn rate</span></div>
+    <div><b>${p.pts}</b><span>score, ${p.hints} hint${p.hints===1?'':'s'}</span></div></div>
+  <h3>Root cause</h3><p>${esc(p.root)}</p>
+  <h3>A strong response</h3><p>${esc(p.ideal)}</p>
+  <h3>What you did</h3>
+  <ul id="pmacts" style="list-style:none;padding:0;margin:0 0 16px;display:grid;gap:6px">${p.acts.length?p.acts.map(a=>`<li style="display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--rule);padding:4px 0"><span>+${a.t} min · ${esc(a.label)}</span><span class="chip ${a.v}">${VL[a.v]}</span></li>`).join(''):'<li class="sub">No actions: it resolved on its own.</li>'}</ul>
+  <div class="row"><button id="again">Run it again</button><button id="close">Back to quiet shift</button></div></div>`;
+}
+
+/* ---------- loop ---------- */
+let last=0;
+function frame(ts){
+  if(S&&S.speed&&!S.pm&&ts-last>=1000/S.speed){last=ts;tick(S);render();}
+  requestAnimationFrame(frame);
+}
+const HOT=window.claude?.hot;
+HOT?.snapshot?.(()=>S);
+const boot=d=>{S=d&&d.hist&&d.nodes&&d.changes?d:warm(fresh(),80);render();requestAnimationFrame(frame);};
+HOT?.ready?HOT.ready(boot):boot(HOT?.data??null);
+}
+</script>
+</body>
+</html>
