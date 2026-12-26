@@ -20,7 +20,10 @@
     sshd: { name: 'sshd keys only, no root login, fail2ban', log: 'gpu-node-*: PasswordAuthentication no, PermitRootLogin no; fail2ban sshd jail active (Ansible, no reboot)' },
     stats: { name: 'HAProxy stats on localhost with auth', log: 'haproxy: stats socket and :8404 bound to 127.0.0.1, stats auth enabled; reloaded hitless' },
     kubelet: { name: 'kubelet read-only port closed', log: 'kubelet --read-only-port=0 on all nodes (config drift fixed)' },
-    waf: { name: 'HAProxy WAF: CRS + 16 KB body limit', lat: .6, log: 'haproxy: filter spoe ModSecurity CRS 4 enabled; http-request deny status 413 if { req.body_size gt 16384 } for every client' },
+    ratelimit: { name: 'Per-API-key rate limit (20 req/s)', log: 'haproxy: stick-table per x-api-key; http-request deny deny_status 429 if { sc_http_req_rate(1) gt 20 }' },
+    rotkey: { name: 'Rotate partner-ledgerly API key', human: true, v: 'rotkey', log: 'partner-ledgerly API key revoked and reissued through the partner portal; old key returns 401' },
+    quarantine: { name: 'Quarantine gpu-node-3 (cordon, deny egress, wipe model cache)', v: 'isolate:gpu-node-3', log: 'gpu-node-3: cordoned, egress NetworkPolicy deny-all, disk snapshot taken for forensics, /var/cache/models wiped' },
+    waf: { name: 'HAProxy WAF: CRS + 16 KB body limit', v: 'waf', lat: .6, log: 'haproxy: filter spoe ModSecurity CRS 4 enabled; http-request deny status 413 if { req.body_size gt 16384 } for every client' },
     vpatch: { name: 'WAF virtual patch for CVE-2026-31337', lat: .1, log: 'haproxy WAF: deny Content-Type image/* and multipart to /v1/* (virtual patch for libjpeg CVE-2026-31337)' },
     falco: { name: 'Falco runtime detection', log: 'falco DaemonSet ready on 4 nodes; rules: shell in container, unexpected outbound, write below /etc' },
     cosign: { name: 'Admission: cosign-signed images only', log: 'Kyverno policy verify-images enforced: ghcr.io/fraud/* must be signed by the release key' },
@@ -43,6 +46,8 @@
     { id: 'runtime', target: 'kube-bench cluster', cvss: 4.0, title: 'No runtime threat detection on GPU nodes', fix: 'falco' },
     { id: 'nowaf', target: 'nmap external surface', cvss: 5.0, title: 'No WAF or body-size limit in front of /v1/score', fix: 'waf' },
     { id: 'bypass', target: 'gateway config audit', cvss: 7.5, title: 'partner-ledgerly bypasses the request size limit: unbounded bodies reach the model (DoS)', fix: 'waf', active: S => S.poison },
+    { id: 'botkey', target: 'gateway config audit', cvss: 8.2, title: 'partner-ledgerly API key used from 1,900 IPs for $1 authorisations: leaked key, card testing', fix: 'rotkey', mit: 'ratelimit', active: S => S.bot },
+    { id: 'miner', target: 'lynis gpu nodes', cvss: 9.6, title: 'gpu-node-3: unknown process kdevtmpfsi on the GPU, outbound to a mining pool', fix: 'quarantine', active: S => S.miner },
     { id: 'cve31337', target: 'trivy image fraud-score', cvss: 9.8, title: 'CVE-2026-31337 libjpeg heap overflow reopened by the base-image revert', fix: 'repatch', mit: 'vpatch', active: S => S.sec.cveOpen },
     { id: 'cveh2', target: 'trivy image haproxy', cvss: 8.6, title: 'CVE-2026-44710 HAProxy HTTP/2 request smuggling', fix: 'h2', feed: 1 },
     { id: 'cvetorch', target: 'trivy image fraud-score', cvss: 8.8, title: 'CVE-2026-39021 torch.load pickle RCE in model-server', fix: 'torch', mit: 'reglock', feed: 1 },
@@ -75,6 +80,8 @@
       const sig = S.changes.map(c => c.id + c.rev).join();
       if (sig !== C.chg) { if (C.chg) C.q.unshift('gateway config audit', 'trivy image fraud-score'); C.chg = sig; }
       // WAF at HAProxy stops oversized bodies even when the gateway lets them through
+      // Falco reports runtime compromise at once; without it, only the next lynis scan finds it
+      if (C.layers.falco && S.miner && C.known.miner !== 'open') { C.known.miner = 'open'; api.log(S, 'falco', 'err', 'Outbound connection to stratum+tcp://pool.minexmr.example:4444 from fraud-score container (proc=kdevtmpfsi, node=gpu-node-3)'); Agents.trace(S, 'harden', 'observe', 'falco: runtime alert on gpu-node-3, unexpected outbound connection from a model-server container'); }
       C.score = score(S);
       if (C.layers.waf && S.poison && S.t % 4 === 0) api.log(S, 'haproxy-waf', 'info', 'partner-ledgerly POST /v1/score 48.2 KB → 413 Payload Too Large (rule body_size gt 16384)');
     },
@@ -98,29 +105,40 @@
 
     decide(S, ob) {
       const C = S.sec, A = S.ag.harden, busy = k => A.props.some(p => p.key === k) || A.pend.some(p => p.key === k);
-      for (const f of ob.o.slice().sort((a, b) => b.cvss - a.cvss)) {
-        const L = LAYERS[f.fix];
-        if (busy('layer:' + f.fix) || (f.mit && busy('layer:' + f.mit))) continue;
+      const vd = k => LAYERS[k].v || (LAYERS[k].restart ? 'restart' : 'sec:' + k);
+      // findings tied to something happening right now (an attack, a reverted patch) go first
+      for (const f of ob.o.slice().sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0) || b.cvss - a.cvss)) {
+        const L = LAYERS[f.fix], crit = f.cvss >= 9;
+        if (busy('layer:' + f.fix)) continue;
+        // a fix that needs a person (it breaks a partner, say): mitigate automatically first
+        if (L.human) {
+          if (f.mit && !C.layers[f.mit]) { if (busy('layer:' + f.mit)) continue; return [{ key: 'layer:' + f.mit, kind: 'layer', arg: f.mit, finding: f.id, verdict: vd(f.mit), neutral: 'sec', crit: true, label: `Add ${LAYERS[f.mit].name}`, why: `Mitigates ${sev(f.cvss)} ${f.cvss}: ${f.title}. Hitless; the full fix needs a person.`, verifyIn: 3 }]; }
+          return [{ key: 'layer:' + f.fix, kind: 'layer', arg: f.fix, finding: f.id, verdict: vd(f.fix), neutral: 'sec', human: true, label: L.name, why: `Fixes ${sev(f.cvss)} ${f.cvss}: ${f.title}. Needs a person: it affects a partner integration.` }];
+        }
+        if (f.mit && busy('layer:' + f.mit)) continue;
         if (ob.freeze && !L.restart && f.cvss < 7) {
           if (!C.defer[f.fix]) { C.defer[f.fix] = 1; Agents.trace(S, 'harden', 'guard', `change freeze: ${L.name} (CVSS ${f.cvss}) waits until the incident is resolved`); }
           continue;
         }
         if (L.restart && ob.freeze) {
-          if (f.mit && !C.layers[f.mit]) return [{ key: 'layer:' + f.mit, kind: 'layer', arg: f.mit, finding: f.id, verdict: f.mit === 'vpatch' ? 'sec:vpatch' : 'sec:' + f.mit, neutral: 'sec', label: `Add ${LAYERS[f.mit].name}`, why: `Compensating control for ${f.title.split(':')[0]} (CVSS ${f.cvss}). The real fix needs a rolling restart, and an incident is open.` }];
+          if (f.mit && !C.layers[f.mit]) return [{ key: 'layer:' + f.mit, kind: 'layer', arg: f.mit, finding: f.id, verdict: vd(f.mit), neutral: 'sec', crit, label: `Add ${LAYERS[f.mit].name}`, why: `Compensating control for ${f.title.split(':')[0]} (CVSS ${f.cvss}). The real fix needs a rolling restart, and an incident is open.` }];
           if (!C.defer[f.fix]) { C.defer[f.fix] = 1; Agents.trace(S, 'harden', 'guard', `change freeze: deferring ${L.name} (needs a rolling restart) until the incident is resolved`); }
           continue;
         }
-        return [{ key: 'layer:' + f.fix, kind: 'layer', arg: f.fix, finding: f.id, verdict: f.fix === 'waf' ? 'waf' : L.restart ? 'restart' : 'sec:' + f.fix, neutral: 'sec',
+        return [{ key: 'layer:' + f.fix, kind: 'layer', arg: f.fix, finding: f.id, verdict: vd(f.fix), neutral: 'sec', crit,
           label: `Add ${L.name}`, why: `Fixes ${sev(f.cvss)} ${f.cvss}: ${f.title}.${L.restart ? ' Needs a rolling restart of fraud-score.' : ' Hitless.'}${L.lat ? ` Adds about ${L.lat} ms per request.` : ''}`, human: !!L.restart && sev(f.cvss) !== 'crit', verifyIn: 3 }];
       }
       return [];
     },
+    task(S, kind) { if (kind === 'rescan') S.sec.q.unshift('gateway config audit', 'lynis gpu nodes', 'trivy image haproxy', 'trivy image fraud-score'); },
     stillValid: (S, p) => !S.sec.layers[p.arg] && S.sec.known[p.finding] === 'open' && !(LAYERS[p.arg].restart && (S.m.burn > 2)),
 
     apply(S, p, api) {
       const L = LAYERS[p.arg];
       S.sec.layers[p.arg] = true;
       if (p.arg === 'repatch') S.sec.cveOpen = false;
+      if (p.arg === 'rotkey') S.keyRot = true;
+      if (p.arg === 'quarantine') { const i = S.minerNode ?? 2; if (S.nodes[i]) { api.drain(S, i); S.nodes[i].quar = true; } S.miner = false; }
       if (L.restart) api.rolling(S, {});
       api.log(S, 'hardening', 'info', L.log);
       const f = F.find(x => x.id === p.finding);

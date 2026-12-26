@@ -15,7 +15,7 @@ It's plain HTML and JavaScript with no build step and no dependencies: `index.ht
 
 ## Agent loops
 
-Three agents run alongside you. Each is its own module, and each runs its own observe → decide → act → verify loop on its own clock. Every agent has three modes: **Off**, **Advise** (the default: proposals wait for you to approve or dismiss them) and **Auto** (it acts on its own). The postmortem grades agent actions the same way it grades yours, so an agent that makes things worse costs you points.
+Four agents run alongside you: an orchestrator and three specialists. Each is its own module, and each runs its own observe → decide → act → verify loop on its own clock. Every agent has three modes: **Off**, **Advise** (the default: proposals wait for you to approve or dismiss them) and **Auto** (it acts on its own). The postmortem grades agent actions the same way it grades yours, so an agent that makes things worse costs you points.
 
 | Module | What it watches | What it can do |
 | --- | --- | --- |
@@ -23,9 +23,19 @@ Three agents run alongside you. Each is its own module, and each runs its own ob
 | `agents/hardening.js`: server hardening | Rotating scanners (nmap, trivy, kube-bench, lynis, Redis and gateway audits) and a CVE feed that publishes new vulnerabilities over time | Adds one security layer per loop, highest CVSS first: NetworkPolicy, sshd hardening, WAF with a body-size limit, Falco, cosign admission, mTLS, Pod Security. During an incident it freezes changes: anything that needs a restart waits, and a critical CVE gets a compensating control (a WAF virtual patch) instead |
 | `agents/observability.js`: alert tuning | Every alert rule, scored against real user impact over the last hour: precision, recall, flapping, detection delay. Rules that are off still run in shadow mode | Adds a `for:` window to flapping rules, raises noisy thresholds, demotes rules that are still noisy to tickets, turns on shadow rules that caught an incident with no false positives, and downgrades another agent from Auto to Advise if its actions keep failing verification or it oscillates. SLO burn-rate alerts are protected |
 
+| `agents/orchestrator.js`: orchestrator | User impact, every alert rule (including shadow rules), security signals, and the post-incident watches | Opens and classifies incidents (availability, security, model and data) and names a commander agent. In Auto it gates every other agent's automated changes: at most 5 in 10 minutes, no disruptive change within 5 minutes of another, and no hardening during a non-security incident unless critical. It pages you when nothing has helped after 8 minutes, and writes the incident report when the incident resolves |
+
+### Incident reports and watch loops
+
+When an incident resolves, the orchestrator writes a report: summary, key figures, how and when it was detected (and whether that was before you were paged), a timeline of agent and human actions, the commander loop's trace, remediation tasks, root cause and follow-ups. It also starts a **post-incident watch loop** on the incident's signal signature and switches those rules on. If the signature shows up again, the watch raises a recurrence alert and the orchestrator proposes replaying the fix that worked last time.
+
+Three sample reports for security incidents from earlier in the week come with it (card testing through a leaked partner API key, a cryptominer loaded through a poisoned model file, and HTTP/2 request smuggling against HAProxy). Their watch loops run from the start. Reports can be copied as Markdown.
+
 `agents/runtime.js` is the shared loop: scheduling, proposals and approvals, verification, the trace and the cards. Each card includes the scripts and config behind it (`haproxy.cfg`, the health-check scripts, scanner commands, Prometheus rules).
 
 With every agent on Auto, the agents resolve *Intermittent 5xx*, *Tail latency*, *It won't come back* and *Rolling crashes* on their own, and in *Scaling makes it worse* they handle the dead GPU but leave the scaling to you. They have no playbook for the data and model scenarios, which still need a human.
+
+With every agent on Auto, the orchestrator and its watch loops also contain all three security scenarios, usually before you are paged.
 
 The HAProxy tier also adds two levers: the health-check type and the balance algorithm. Watch out for leastconn while servers are returning fast 500s.
 
@@ -54,6 +64,16 @@ The HAProxy tier also adds two levers: the health-check type and the balance alg
 | Europe only | Training-serving skew in one region (amounts in cents) |
 | Failed canary | A false alarm caused by Simpson's paradox in canary routing |
 | Scaling makes it worse | A traffic surge plus a dead GPU on a node that was idle |
+
+**Security: you are not paged straight away**
+
+These start quietly. You get paged after 12 minutes, or sooner if a paging alert fires, so you can see whether the agents notice first.
+
+| Scenario | What's going on |
+| --- | --- |
+| Card-testing bot | Extra traffic from one partner's API key |
+| Busy GPUs, normal traffic | One node's GPUs are doing something besides inference |
+| Pods keep reloading | Model reloads nobody asked for, coming from HAProxy |
 
 The scenarios are deliberately open-ended, so try not to read the source first.
 

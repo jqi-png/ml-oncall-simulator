@@ -48,16 +48,31 @@ window.Agents = (() => {
   const latency = S => mods.reduce((a, m) => a + (m.latency ? m.latency(S) : 0), 0);
   const alerts = (S, api) => mods.flatMap(m => m.alerts ? m.alerts(S, api) : []);
   const tools = () => mods.flatMap(m => m.tools || []);
+  // events: modules can listen with on(S, ev, data, api)
+  const emit = (S, api, ev, data) => mods.forEach(m => m.on && m.on(S, ev, data, api));
+  // the coordinator (a module with gate()) in auto can hold another agent's automated change
+  function gate(S, api, m, p) {
+    const g = mods.find(x => x.gate && x !== m && S.ag[x.id] && S.ag[x.id].mode === 'auto');
+    return g ? g.gate(S, m, p, api) : null;
+  }
+  function hold(S, m, p, why) {
+    const A = S.ag[m.id], q = A.props.find(x => x.key === p.key);
+    if (q) { if (q.held !== why) { q.held = why; trace(S, m.id, 'guard', `held by orchestrator: ${p.label}. ${why}`); } return; }
+    A.props.push({ ...p, at: S.t, held: why }); trace(S, m.id, 'guard', `held by orchestrator: ${p.label}. ${why}`);
+  }
 
   function exec(S, api, m, p, by) {
     const A = S.ag[m.id];
     A.phase = 'act';
-    const who = by === 'human' ? `Approved ${m.short}` : `Agent ${m.short}`;
-    api.act(p.verdict || 'agent:' + p.kind, `${who}: ${p.label}`, () => m.apply(S, p, api), m.id, p.neutral || 'agent');
+    const who = by === 'human' ? `Approved ${m.short}` : `Agent ${m.short}`, label = `${who}: ${p.label}`;
+    api.act(p.verdict || 'agent:' + p.kind, label, () => m.apply(S, p, api), m.id, p.neutral || 'agent');
+    const last = S.acts[S.acts.length - 1], v = last && last.label === label ? last.v : null;
     trace(S, m.id, 'act', `${by === 'human' ? 'approved by on-call: ' : ''}${p.label}`);
     A.done++;
     A.hist.push({ t: S.t, key: p.key });
     A.pend.push({ key: p.key, kind: p.kind, arg: p.arg, label: p.label, at: S.t, due: S.t + (p.verifyIn || 4), base: api.snap(S) });
+    const { held, ...clean } = p;
+    emit(S, api, 'exec', { agent: m.id, prop: clean, by, label: p.label, v });
   }
 
   /* one pass for every agent that is due; called once per simulated minute */
@@ -76,6 +91,7 @@ window.Agents = (() => {
         A.pend.splice(A.pend.indexOf(r), 1);
         if (v === false) { A.fail++; trace(S, m.id, 'verify', `FAILED: ${r.label} did not have the expected effect`); }
         else { A.ok++; trace(S, m.id, 'verify', `ok: ${r.label}`); }
+        emit(S, api, 'verify', { agent: m.id, label: r.label, ok: v !== false });
       }
       // OBSERVE
       A.phase = 'observe';
@@ -86,13 +102,17 @@ window.Agents = (() => {
       const plan = (m.decide(S, obs, api) || []).filter(p => !A.props.some(q => q.key === p.key) && !A.pend.some(q => q.key === p.key));
       for (const p of plan) {
         trace(S, m.id, 'decide', `${p.label}. ${p.why}`);
-        if (A.mode === 'auto' && !p.human) exec(S, api, m, p, 'agent');
-        else { A.props.push({ ...p, at: S.t }); if (A.props.length > 6) A.props.shift(); }
+        if (A.mode === 'auto' && !p.human) { const why = gate(S, api, m, p); if (why) hold(S, m, p, why); else exec(S, api, m, p, 'agent'); }
+        else { A.props.push({ ...p, at: S.t }); if (A.props.length > 8) A.props.shift(); }
       }
       // proposals that no longer apply drop out
       if (m.stillValid) A.props = A.props.filter(p => m.stillValid(S, p, api));
       // switched to auto with proposals still queued from advise: run the ones that need no human
-      if (A.mode === 'auto') for (const p of A.props.filter(q => !q.human)) { A.props.splice(A.props.indexOf(p), 1); exec(S, api, m, p, 'agent'); }
+      // (held ones are re-checked against the orchestrator every loop)
+      if (A.mode === 'auto') for (const p of A.props.filter(q => !q.human && !plan.includes(q))) {
+        const why = gate(S, api, m, p); if (why) { hold(S, m, p, why); continue; }
+        A.props.splice(A.props.indexOf(p), 1); exec(S, api, m, p, 'agent');
+      }
       if (A.phase === 'decide') A.phase = plan.length ? 'act' : 'observe';
       A.ms = performance.now() - t0;
     }
@@ -113,7 +133,7 @@ window.Agents = (() => {
     const seg = ['off', 'advise', 'auto'].map(x => `<button data-mode="${x}" data-ag="${m.id}" aria-pressed="${A.mode === x}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('');
     const recentVerify = A.trace.length && A.trace[A.trace.length - 1].phase === 'verify';
     const ph = PH.map(x => `<span class="${A.mode !== 'off' && (A.phase === x || (x === 'verify' && recentVerify && A.last === S.t)) ? 'on' : ''}">${x}</span>`).join('<i>→</i>');
-    const props = A.props.map(p => `<li><div><b>${esc(p.label)}</b><br><span class="sub">${esc(p.why)}</span></div><div class="pb"><button data-approve="${esc(p.key)}" data-ag="${m.id}">Approve</button><button data-dismiss="${esc(p.key)}" data-ag="${m.id}">Dismiss</button></div></li>`).join('');
+    const props = A.props.map(p => `<li class="${p.held ? 'held' : ''}"><div><b>${esc(p.label)}</b><br><span class="sub">${esc(p.why)}</span>${p.held ? `<br><span class="sub"><b>Held by orchestrator:</b> ${esc(p.held)}</span>` : ''}</div><div class="pb"><button data-approve="${esc(p.key)}" data-ag="${m.id}">Approve</button><button data-dismiss="${esc(p.key)}" data-ag="${m.id}">Dismiss</button></div></li>`).join('');
     const tr = A.trace.slice(-9).reverse().map(x => `<li class="${x.phase}"><time>${clock(x.t)}</time><b>${x.phase}</b>${esc(x.msg)}</li>`).join('') || '<li class="sub">Loop has not run yet.</li>';
     return `<article class="agent ${A.mode} ${A.health !== 'ok' ? 'degraded' : ''}" aria-label="${esc(m.name)}">
       <div class="ahd"><div><h3>${esc(m.name)}</h3><div class="sub">${esc(m.file)}</div></div><div class="seg" role="group" aria-label="${esc(m.name)} mode">${seg}</div></div>
@@ -127,7 +147,7 @@ window.Agents = (() => {
     </article>`;
   }
   function render(el, S, api, clock) {
-    const html = mods.map(m => card(S, api, m, clock)).join('');
+    const html = [...mods].sort((a, b) => (b.gate ? 1 : 0) - (a.gate ? 1 : 0)).map(m => card(S, api, m, clock)).join('');
     if (el._h === html) return;
     // keep open <details> and trace scroll positions across re-renders
     const open = [...el.querySelectorAll('details')].map(d => d.open), sc = [...el.querySelectorAll('.trace')].map(t => t.scrollTop);
@@ -144,5 +164,5 @@ window.Agents = (() => {
       rerender();
     });
   }
-  return { register, init, sim, post, route, latency, alerts, tools, step, approve, dismiss, setMode, trace, render, bind, mods, get, esc };
+  return { register, init, sim, post, route, latency, alerts, tools, step, emit, gate, approve, dismiss, setMode, trace, render, bind, mods, get, esc };
 })();

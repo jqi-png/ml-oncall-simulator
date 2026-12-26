@@ -47,12 +47,20 @@
     { id: 'evict', name: 'Redis evictions', v: S => S.brown && !S.retry ? 45 : 0, th: 1, sev: 'warn', f: p('k/s'), off: 1 },
     { id: 'train', name: 'train_daily consecutive failures', v: S => S.creds ? 3 : 0, th: 0, sev: 'crit', f: p(' runs'), off: 1 },
     { id: 'body', name: 'Requests over 16 KB reaching model', v: S => S.poison && !(S.sec && S.sec.layers.waf) ? 1 : 0, th: 0, sev: 'warn', f: p('/min'), off: 1 },
+    // security signals
+    { id: 'keyspike', name: 'API key request rate vs 7-day baseline', v: S => S.bot && !S.keyRot ? (S.sec.layers.ratelimit ? 3 : 58) : 1, th: 5, sev: 'crit', f: p('×'), off: 1 },
+    { id: 'smallamt', name: 'Share of $1.00 authorisations', v: S => S.bot && !S.keyRot && !S.sec.layers.ratelimit ? 31 : .4, th: 5, sev: 'warn', f: p('%', 1), off: 1 },
+    { id: 'gpumis', name: 'GPU power high while traffic is normal', v: S => S.miner ? S.nodes.filter(n => n.mine && !n.cord).length : 0, th: 0, sev: 'crit', f: p(' nodes'), off: 1 },
+    { id: 'egress', name: 'Falco: unexpected outbound connection', v: S => S.miner && S.sec.layers.falco ? 1 : 0, th: 0, sev: 'crit', f: p(' containers'), off: 1 },
+    { id: 'clte', name: 'HAProxy CL/TE mismatch requests', v: S => S.smug && !S.noh2 && !S.sec.layers.h2 ? 40 : 0, th: 1, sev: 'crit', f: p('/min'), off: 1 },
+    { id: 'reload', name: 'Model reloads via admin API', v: S => (S.reloads || []).filter(t => t > S.t - 10).length, th: 2, sev: 'warn', f: p(' in 10 min'), off: 1 },
     { id: 'burn1h', name: 'SLO burn over 1 h', v: S => { const e = S.hist.err.slice(-60); return e.length ? e.reduce((a, b) => a + b, 0) / e.length * 10 : 0; }, th: 2, sev: 'warn', f: p('× budget rate', 1), off: 1 },
     { id: 'lbdown', name: 'HAProxy backends out of rotation', v: S => S.lb ? Object.values(S.lb.srv).filter(s => s.maint || s.st !== 'UP').length : 0, th: 0, sev: 'warn', f: p(' servers'), off: 1 },
     { id: 'secf', name: 'Open security findings', v: S => S.sec ? Object.keys(S.sec.known).filter(k => S.sec.known[k] === 'open').length : 0, th: 0, sev: 'ticket', f: p(' findings'), off: 1, nonImpact: 1 },
     { id: 'appr', name: 'Agent proposals waiting', v: S => Math.max(0, ...Object.values(S.ag || {}).flatMap(a => a.props.map(q => S.t - q.at))), th: 5, sev: 'warn', f: p(' min'), off: 1, nonImpact: 1 }
   ];
   const sig = id => SIG.find(s => s.id === id);
+  Agents.ruleName = id => (sig(id) || { name: id }).name;
   const cmp = (r, v) => (sig(r.id).op === '<' ? v < r.th : v > r.th);
 
   function stats(r) {
