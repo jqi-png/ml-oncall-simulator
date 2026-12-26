@@ -1000,14 +1000,14 @@ function renderPM(){
 /* ---------- loop ---------- */
 let last=0;
 function frame(ts){
-  if(S&&S.speed&&!S.pm&&ts-last>=1000/S.speed){last=ts;tick(S);Agents.step(S,api);render();}
   requestAnimationFrame(frame);
+  if(S&&S.speed&&!S.pm&&ts-last>=1000/S.speed){last=ts;try{tick(S);Agents.step(S,api);}catch(e){console.error(e);}render();}
 }
 const HOT=window.claude?.hot;
 HOT?.snapshot?.(()=>S);
 Agents.bind($('agents'),()=>S,api,()=>render());Orchestrator.bind($('reports'),()=>S);
 document.querySelector('.agents>.row').addEventListener('click',e=>{const m=e.target.dataset&&e.target.dataset.all;if(!m||!S)return;for(const a of Agents.mods)Agents.setMode(S,a.id,m,'set by on-call');render();});
-const boot=d=>{S=d&&d.hist&&d.nodes&&d.changes&&d.ag&&d.lb&&d.sec&&d.obs&&d.orch&&d.ag.orch?d:warm(fresh(),80);Orchestrator.restore(S);render();requestAnimationFrame(frame);};
+const boot=d=>{S=d&&d.hist&&d.nodes&&d.changes&&d.ag&&d.lb&&d.sec&&d.obs&&d.orch&&d.orch.arc&&d.orch.arc.lessons&&Agents.mods.every(m=>d.ag[m.id])&&d.pmx?d:warm(fresh(),80);Orchestrator.restore(S);render();requestAnimationFrame(frame);};
 HOT?.ready?HOT.ready(boot):boot(HOT?.data??null);
 }
 </script>
