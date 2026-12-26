@@ -6,11 +6,17 @@ Pick an incident, read the alerts, charts and logs, run investigation commands, 
 
 It's plain HTML and JavaScript with no build step and no dependencies: `index.html`, one script per agent loop in `agents/`, and the system graph, rack heatmap, terminal and live-stack panel in `ui/`. Open `index.html` in a browser, or use the hosted version on GitHub Pages.
 
+## The screen
+
+The system graph fills the middle of the page. The other panels (status and SLOs, runbook levers, golden signals, agent loops, incident reports, recent changes, investigation tools, the live Docker stack) sit in a sidebar of collapsible sections, each with a one-line summary when closed. Below the graph, a console dock has tabs for the terminal, logs, the rack heatmap, the agent orchestration view and your responses; drag its top edge to resize it. On a wide screen it all fits without scrolling.
+
 ## What you can do
 
-- **System graph:** every service, pod, GPU node, rack, alert rule, security layer, agent loop, incident and lesson as one glowing force-directed network (about 2,700 nodes in the fleet), laid out in a Web Worker. Particles are requests and red ones failed; hover for details, click for an N-hop neighbourhood, search with `status:bad`, `cluster:security`, `type:pod`.
+- **System graph, in 3D:** every service, pod, GPU node, rack, alert rule, security layer, agent loop, incident and lesson as one glowing force-directed network (about 2,700 nodes in the fleet), laid out in three dimensions in a Web Worker and drawn with a perspective camera. Drag to rotate (or use the arrow keys), Shift-drag to pan, scroll or pinch to zoom; it spins slowly until you touch it. Nearer nodes are bigger and brighter, and labels show for the nearest ones only (or all, or none). **Layers** stacks the tiers in depth: requests, GPUs, models and data, security and alerts, agents and incidents. 2D is still there. Particles are requests and red ones failed; search with `status:bad`, `cluster:security`, `type:pod`.
+- **Inspector:** click anything in the graph to inspect it, then drill down zone › rack › node › pod (a rack shows its 32 nodes as cells, a node its pods). Each level has its state and buttons to look (`nvidia-smi`, `dmesg`, logs, metrics, describe, open a shell) and to change things (cordon, drain, quarantine a node, a rack or a GPU batch). The buttons run terminal commands, so they're graded like the levers.
+- **Orchestration view:** how the agent loops coordinate. A graph shows signals flowing into the orchestrator, the commander it named, the changes it's holding, escalations to you, each loop's changes and the postmortem's lessons flowing back; a timeline has a lane per loop with every observe, decide, act, verify and hold step.
 - **Fleet:** 4 zones × 8 racks × 32 nodes, each with a zone, rack and GPU-batch label, about 1,500 replicas and 115k req/s. Hardware and security incidents break a failure domain (a GPU batch, a rack, a spare rack), so you find what the failing nodes share and act on a label selector. A rack heatmap replaces the node cards.
-- **Terminal:** a bastion shell. `kubectl get/describe/logs/top/events/cordon/uncordon/drain/scale/rollout/set env` with `-l rack=b03` and `--field-selector`, `kubectl exec -it <pod> -- bash` into a pod (ps, nvidia-smi, curl the health and metrics endpoints, the serving config), `ssh <node>` (dmesg, nvidia-smi -q, ipmitool, ps, ss), pipes into grep, head, tail, wc, sort, uniq and awk. Changes made there are graded like the levers.
+- **Terminal:** a bastion shell (`ssh <node> -- <cmd>` runs one command). `kubectl get/describe/logs/top/events/cordon/uncordon/drain/scale/rollout/set env` with `-l rack=b03` and `--field-selector`, `kubectl exec -it <pod> -- bash` into a pod (ps, nvidia-smi, curl the health and metrics endpoints, the serving config), `ssh <node>` (dmesg, nvidia-smi -q, ipmitool, ps, ss), pipes into grep, head, tail, wc, sort, uniq and awk. Changes made there are graded like the levers.
 
 - **Runbook levers:** scale replicas, change batch size, rolling restart, load shedding, gateway retry budget, roll back or promote a canary, cordon and drain a GPU node, local feature cache, impute bad features, revert the feature ETL, rotate pipeline credentials, retrain.
 - **Investigate:** `kubectl get pods`, `nvidia-smi`, request traces, feature stats by region, model scores by segment and version, crash dumps, gateway stats by client.
@@ -19,16 +25,16 @@ It's plain HTML and JavaScript with no build step and no dependencies: `index.ht
 
 ## Agent loops
 
-Five agents run alongside you: an orchestrator, three specialists and a postmortem loop that feeds each incident's lessons back into the others. Each is its own module, and each runs its own observe → decide → act → verify loop on its own clock. Every agent has three modes: **Off**, **Advise** (the default: proposals wait for you to approve or dismiss them) and **Auto** (it acts on its own). The postmortem grades agent actions the same way it grades yours, so an agent that makes things worse costs you points.
+Seven agents run alongside you: an orchestrator, five specialists and a postmortem loop that feeds each incident's lessons back into the others. Each is its own module, and each runs its own observe → decide → act → verify loop on its own clock. Every agent has three modes: **Off**, **Advise** (the default: proposals wait for you to approve or dismiss them) and **Auto** (it acts on its own). The postmortem grades agent actions the same way it grades yours, so an agent that makes things worse costs you points.
 
 | Module | What it watches | What it can do |
 | --- | --- | --- |
 | `agents/haproxy.js`: HAProxy availability | An HAProxy tier in front of the pods: health check (TCP, `httpchk /healthz`, or the `gpu_infer_probe.sh` external check), rise/fall, weights, roundrobin or leastconn | Switch to the GPU probe, put failing servers in MAINT, cut weight on a slow node (only if the rest of the fleet can take the load), drain a node that keeps failing, enable a stick-table retry budget, restore healed servers. It never takes more than half the backends out of rotation |
 | `agents/hardening.js`: server hardening | Rotating scanners (nmap, trivy, kube-bench, lynis, Redis and gateway audits) and a CVE feed that publishes new vulnerabilities over time | Adds one security layer per loop, highest CVSS first: NetworkPolicy, sshd hardening, WAF with a body-size limit, Falco, cosign admission, mTLS, Pod Security. During an incident it freezes changes: anything that needs a restart waits, and a critical CVE gets a compensating control (a WAF virtual patch) instead |
 | `agents/observability.js`: alert tuning | Every alert rule, scored against real user impact over the last hour: precision, recall, flapping, detection delay. Rules that are off still run in shadow mode | Adds a `for:` window to flapping rules, raises noisy thresholds, demotes rules that are still noisy to tickets, turns on shadow rules that caught an incident with no false positives, and downgrades another agent from Auto to Advise if its actions keep failing verification or it oscillates. SLO burn-rate alerts are protected |
-
+| `agents/capacity.js`: capacity | Demand against the capacity of the healthy replicas (measured before load shedding, which hides it), queueing, Pending pods, nodes provisioning | Scales out to about 65% utilisation, sheds low-priority traffic while new GPU nodes come up, turns shedding off once capacity has caught up, and scales in after 30 quiet minutes. It never scales to fix crash loops or dead GPUs |
+| `agents/release.js`: release and change | Recent deploys, config pushes, data-pipeline and routing changes; canary score distributions and segment mix; GPU memory slope per version; feature null rates and regional drift; training health; feature-fetch latency | One rule per signature, each tied to the change it implicates: abort a canary whose scores are off, re-run a gate that compared biased populations and then promote, roll back a model that leaks memory, revert a batch-size push that OOMs, revert an ETL or feature-view change, rotate expired training credentials and retrain, serve features from cache when requests wait on the feature store. It lists other changes as suspects but never reverts on a hunch. It is the orchestrator's commander for model and data incidents |
 | `agents/orchestrator.js`: orchestrator | User impact, every alert rule (including shadow rules), security signals, and the post-incident watches | Opens and classifies incidents (availability, security, model and data) and names a commander agent. In Auto it gates every other agent's automated changes: at most 5 in 10 minutes, no disruptive change within 5 minutes of another, and no hardening during a non-security incident unless critical. It pages you when nothing has helped after 8 minutes, and writes the incident report when the incident resolves |
-
 | `agents/postmortem.js`: postmortem feedback | Every resolved incident, through the orchestrator's report | Writes what went well and what went badly, and turns each finding into a lesson the other loops enforce from then on (see below) |
 
 ### Postmortem feedback loop
@@ -104,11 +110,14 @@ The scenarios are deliberately open-ended, so try not to read the source first.
 
 ## Two cluster sizes
 
-`main` opens on the 1,024-node fleet; the `small-cluster` branch opens on the 4-node cluster the game started with. Both have the size switch in the header, and the agent sweep gives the same result on both: with every agent on Auto, the same 7 scenarios resolve on their own, all grade A; on Advise, none do.
+`main` opens on the 1,024-node fleet; the `small-cluster` branch opens on the 4-node cluster the game started with. Both have the size switch in the header, and the agent sweep gives the same result on both: with every agent on Auto, all 17 scenarios resolve on their own (13 grade A, 3 B, 1 C) and no agent action is graded harmful; on Advise, none resolve without you.
 
 ## Run it locally with Docker
 
-The browser game needs no backend. The Docker stack adds a real one to practise against: HAProxy 2.9 in front of six mock model servers, a load generator, and a control service, behind nginx.
+The browser game needs no backend. The Docker stack adds a real one to practise against, in two parts:
+
+- **Real containers, one to one:** HAProxy 2.9 in front of six mock model servers, a load generator and a control service, behind nginx.
+- **The 1,024-node fleet on a real Kubernetes API, with [KWOK](https://kwok.sigs.k8s.io):** a real control plane (etcd, API server, scheduler, controller manager) whose kubelets are faked, seeded with the simulator's 1,024 GPU nodes (same names, zones, racks and GPU batches) and a 1,536-replica Deployment. Nobody has to run 1,536 pods: the whole cluster takes a few hundred MB.
 
 ```sh
 docker compose -f docker/compose.yml up --build
@@ -116,6 +125,13 @@ docker compose -f docker/compose.yml up --build
 ```
 
 Served that way, the page finds the stack's API and adds a **Live Docker stack** panel: the real HAProxy backend (state, weight, check result, req/s, errors, p99), runtime-API buttons (MAINT, Ready, weight), fault injection per container (dead GPU, thermal throttle, cryptominer, OOM crashes, crash now), the load rate, and a live health-check agent loop with Off / Advise / Auto. The containers also appear in the system graph. HAProxy's own stats page is at `/haproxy/stats`.
+
+When the page is on the 1,024-node fleet, the simulator is mirrored into KWOK every few seconds: drains, cordons, quarantines, injected GPU faults (as node labels) and the replica count. The real scheduler then moves the evicted pods, so when the agents drain `batch=B7` you can watch 91 real nodes cordon and their pods land on the spare racks. In the page's terminal, `kubectl config use-context kwok-fleet` switches kubectl to the real cluster (exec and ssh stay simulated, since KWOK pods have no containers). From your own machine:
+
+```sh
+kubectl -s http://127.0.0.1:8081 get nodes -l batch=B7
+kubectl -s http://127.0.0.1:8081 -n fraud get pods -o wide
+```
 
 The mock servers reproduce the simulator's central trap: with a dead GPU, `/v1/score` returns 500 while the CPU-only `/healthz` stays green, so HAProxy keeps the server in rotation until the agent's deep probe takes it out.
 

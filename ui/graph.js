@@ -6,8 +6,9 @@
  * graph only shifts where the system changed. Falls back to the main thread if workers are blocked.
  * Render: canvas, additive glow sprites, request particles along the traffic path (red ones are
  * errors), pulsing rings on anything failing or firing.
- * Explore: hover for details, click for an N-hop focus, search (text, type:pod, cluster:security,
- * status:bad), drag nodes, wheel or pinch to zoom, drag the background to pan.
+ * Explore: 3D with a perspective camera (or 2D, or one depth layer per tier). Drag the background to
+ * rotate, Shift-drag to pan, wheel or pinch to zoom, arrow keys rotate; hover for details; click to
+ * select (the page's inspector drills down from there); search (text, type:pod, cluster:security, status:bad).
  */
 (() => {
   const CL = {
@@ -19,88 +20,92 @@
   // which component each alert rule watches, and what each security layer or finding sits on (N = every GPU node)
   const RM = { burn_fast: 'gateway', burn_slow: 'gateway', burn1h: 'gateway', p99: 'gateway', err: 'gateway', traffic: 'clients', retry: 'gateway', keyspike: 'gateway', smallamt: 'gateway', crash: 'svc', oom: 'svc', pend: 'svc', spread: 'haproxy', lbdown: 'haproxy', body: 'haproxy', clte: 'haproxy', reload: 'svc', auc: 'reg', psi: 'fstore', age: 'reg', fs: 'fstore', redis8: 'redis', evict: 'redis', null: 'fstore', eu: 'fstore', cscore: 'reg', cmix: 'reg', train: 'train', gpu: 'N', xid: 'N', throttle: 'N', gpumis: 'N', egress: 'N', secf: 'ag:harden', appr: 'ag:orch' };
   const LM = { netpol: 'redis', redis: 'redis', sshd: 'N', ssh: 'N', kubelet: 'N', falco: 'N', runtime: 'N', quarantine: 'n:gpu-node-3', miner: 'N', stats: 'haproxy', waf: 'haproxy', vpatch: 'haproxy', h2: 'haproxy', cveh2: 'haproxy', mtls: 'haproxy', plain: 'haproxy', ratelimit: 'gateway', rotkey: 'gateway', botkey: 'gateway', gwssl: 'gateway', cvessl: 'gateway', podsec: 'svc', root: 'svc', repatch: 'svc', cve31337: 'svc', torch: 'svc', cvetorch: 'svc', cosign: 'svc', unsigned: 'svc', reglock: 'reg' };
-  const FILE = { 'agents/haproxy.js': 'haproxy', 'agents/hardening.js': 'harden', 'agents/observability.js': 'obs', 'agents/orchestrator.js': 'orch', 'agents/runtime.js': 'orch', 'agents/postmortem.js': 'pm' };
+  const FILE = { 'agents/haproxy.js': 'haproxy', 'agents/hardening.js': 'harden', 'agents/observability.js': 'obs', 'agents/orchestrator.js': 'orch', 'agents/runtime.js': 'orch', 'agents/postmortem.js': 'pm', 'agents/capacity.js': 'cap', 'agents/release.js': 'rel' };
 
-  /* ---------- layout (worker body; also runs on the main thread as a fallback) ---------- */
+  /* ---------- layout (worker body; also runs on the main thread as a fallback) ----------
+   * 3D: x, y, z. View '2d' flattens z; 'layers' pulls each cluster onto its own depth plane. */
   function layoutCore() {
-    let api;
-    let ids = [], X = new Float32Array(0), Y = X, VX = X, VY = X, C = [], R = [], E = [], P = {}, alpha = 1, nc = 8, AX = [], AY = [];
+    let ids = [], X = new Float32Array(0), Y = X, Z = X, VX = X, VY = X, VZ = X, C = [], R = [], E = [], P = {}, alpha = 1, nc = 8, AX = [], AY = [], AZ = [], view = '3d', tier = [];
     const keep = {};
-    // a cluster holding most of the graph (the GPU fleet) sits in the middle; the rest orbit it
+    // a cluster holding most of the graph (the GPU fleet) sits in the middle; the rest orbit it, above and below
     function anchors() {
       const sz = new Array(nc).fill(0); for (const c of C) sz[c]++;
       const n = C.length, big = sz.findIndex(v => v > n * .5), ring = big >= 0 ? 230 + 9 * Math.sqrt(sz[big]) : 0;
       const others = [...Array(nc).keys()].filter(c => c !== big && sz[c]);
-      for (let c = 0; c < nc; c++) { const k = others.indexOf(c), a = -Math.PI / 2 + 2 * Math.PI * (k < 0 ? c : k) / (big >= 0 ? Math.max(1, others.length) : nc);
-        if (c === big) { AX[c] = 0; AY[c] = 0; } else if (big >= 0) { AX[c] = Math.cos(a) * ring * 1.35; AY[c] = Math.sin(a) * ring; } else { AX[c] = Math.cos(a) * 340; AY[c] = Math.sin(a) * 235; } }
+      for (let c = 0; c < nc; c++) {
+        const k = others.indexOf(c), a = -Math.PI / 2 + 2 * Math.PI * (k < 0 ? c : k) / (big >= 0 ? Math.max(1, others.length) : nc);
+        if (c === big) { AX[c] = 0; AY[c] = 0; AZ[c] = 0; }
+        else if (big >= 0) { AX[c] = Math.cos(a) * ring * 1.35; AY[c] = Math.sin(a) * ring; AZ[c] = (k % 2 ? 1 : -1) * ring * .45; }
+        else { AX[c] = Math.cos(a) * 340; AY[c] = Math.sin(a) * 235; AZ[c] = (k % 2 ? 1 : -1) * 150; }
+        if (view === 'layers') { const t = tier[c] ?? c; AX[c] = AX[c] * .35; AY[c] = AY[c] * .35; AZ[c] = (t - 2) * (big >= 0 ? 260 : 170); }
+        if (view === '2d') AZ[c] = 0;
+      }
     }
-    const anchor = c => [AX[c] || 0, AY[c] || 0];
-    api = {
-      topo(d) {
-        for (let i = 0; i < ids.length; i++) keep[ids[i]] = [X[i], Y[i]];
-        ids = d.ids; C = d.cl; R = d.r; E = d.e; nc = d.nc; P = {}; anchors();
-        const n = ids.length; X = new Float32Array(n); Y = new Float32Array(n); VX = new Float32Array(n); VY = new Float32Array(n);
-        const set = new Uint8Array(n);
-        for (let i = 0; i < n; i++) if (keep[ids[i]]) { [X[i], Y[i]] = keep[ids[i]]; set[i] = 1; }
-        for (let pass = 0; pass < 3; pass++) for (const [a, b] of E) for (const [s, t] of [[a, b], [b, a]]) if (set[s] && !set[t]) { X[t] = X[s] + (Math.random() - .5) * 40; Y[t] = Y[s] + (Math.random() - .5) * 40; set[t] = 1; }
-        for (let i = 0; i < n; i++) if (!set[i]) { const [ax, ay] = anchor(C[i]); X[i] = ax + (Math.random() - .5) * 120; Y[i] = ay + (Math.random() - .5) * 120; }
-        alpha = Math.max(alpha, d.heat == null ? .35 : d.heat);
-      },
-      pin(i, x, y) { P[i] = [x, y]; alpha = Math.max(alpha, .25); }, unpin(i) { delete P[i]; },
-      step() {
-        const n = ids.length; if (!n) return 0;
-        const t0 = performance.now(), FX = new Float32Array(n), FY = new Float32Array(n);
-        if (n > 400) grid(n, FX, FY); else for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-          let dx = X[j] - X[i], dy = Y[j] - Y[i], d2 = dx * dx + dy * dy;
-          if (d2 < .01) { dx = Math.random() - .5; dy = Math.random() - .5; d2 = .5; }
-          if (d2 > 160000) continue;
-          const d = Math.sqrt(d2), same = C[i] === C[j];
-          let f = (same ? 650 : 2400) / d2;
-          const m = R[i] + R[j] + 5; if (d < m) f += (m - d) / d * .6;
-          FX[i] -= dx * f; FY[i] -= dy * f; FX[j] += dx * f; FY[j] += dy * f;
-        }
-        springs: for (const [a, b, len, s0] of E) {
-          const s = C[a] === C[b] ? s0 : s0 * .3, dx = X[b] - X[a], dy = Y[b] - Y[a], d = Math.sqrt(dx * dx + dy * dy) || 1, f = (d - len) / d * s;
-          FX[a] += dx * f; FY[a] += dy * f; FX[b] -= dx * f; FY[b] -= dy * f;
-        }
-        for (let i = 0; i < n; i++) {
-          if (P[i]) { X[i] = P[i][0]; Y[i] = P[i][1]; VX[i] = VY[i] = 0; continue; }
-          const [ax, ay] = anchor(C[i]);
-          FX[i] += (ax - X[i]) * .035; FY[i] += (ay - Y[i]) * .035;
-          VX[i] = (VX[i] + FX[i] * alpha) * .62; VY[i] = (VY[i] + FY[i] * alpha) * .62;
-          const v = Math.hypot(VX[i], VY[i]); if (v > 30) { VX[i] *= 30 / v; VY[i] *= 30 / v; }
-          X[i] += VX[i]; Y[i] += VY[i];
-        }
-        alpha = Math.max(.035, alpha * .992);
-        return performance.now() - t0;
-      },
-      get: () => ({ X, Y }), heat(v) { alpha = Math.max(alpha, v); }
-    };
-    // repulsion for big graphs: exact within neighbouring grid cells, cell centroids beyond
-    function grid(n, FX, FY) {
+    const kz = () => view === '2d' ? 1 : view === 'layers' ? .09 : .035;
+    function topo(d) {
+      for (let i = 0; i < ids.length; i++) keep[ids[i]] = [X[i], Y[i], Z[i]];
+      ids = d.ids; C = d.cl; R = d.r; E = d.e; nc = d.nc; tier = d.tier || tier; P = {}; anchors();
+      const n = ids.length; X = new Float32Array(n); Y = new Float32Array(n); Z = new Float32Array(n); VX = new Float32Array(n); VY = new Float32Array(n); VZ = new Float32Array(n);
+      const set = new Uint8Array(n), j = () => (Math.random() - .5) * 40;
+      for (let i = 0; i < n; i++) if (keep[ids[i]]) { [X[i], Y[i], Z[i]] = keep[ids[i]]; set[i] = 1; }
+      for (let pass = 0; pass < 3; pass++) for (const [a, b] of E) for (const [s, t] of [[a, b], [b, a]]) if (set[s] && !set[t]) { X[t] = X[s] + j(); Y[t] = Y[s] + j(); Z[t] = view === '2d' ? 0 : Z[s] + j(); set[t] = 1; }
+      for (let i = 0; i < n; i++) if (!set[i]) { const c = C[i]; X[i] = AX[c] + j() * 3; Y[i] = AY[c] + j() * 3; Z[i] = view === '2d' ? 0 : AZ[c] + j() * 3; }
+      alpha = Math.max(alpha, d.heat == null ? .35 : d.heat);
+    }
+    function step() {
+      const n = ids.length; if (!n) return 0;
+      const t0 = performance.now(), FX = new Float32Array(n), FY = new Float32Array(n), FZ = new Float32Array(n);
+      if (n > 400) grid(n, FX, FY, FZ); else for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        let dx = X[j] - X[i], dy = Y[j] - Y[i], dz = Z[j] - Z[i], d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < .01) { dx = Math.random() - .5; dy = Math.random() - .5; dz = Math.random() - .5; d2 = .75; }
+        if (d2 > 160000) continue;
+        const d = Math.sqrt(d2), same = C[i] === C[j];
+        let f = (same ? 650 : 2400) / d2;
+        const m = R[i] + R[j] + 5; if (d < m) f += (m - d) / d * .6;
+        FX[i] -= dx * f; FY[i] -= dy * f; FZ[i] -= dz * f; FX[j] += dx * f; FY[j] += dy * f; FZ[j] += dz * f;
+      }
+      for (const [a, b, len, s0] of E) {
+        const s = C[a] === C[b] ? s0 : s0 * .3, dx = X[b] - X[a], dy = Y[b] - Y[a], dz = Z[b] - Z[a], d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1, f = (d - len) / d * s;
+        FX[a] += dx * f; FY[a] += dy * f; FZ[a] += dz * f; FX[b] -= dx * f; FY[b] -= dy * f; FZ[b] -= dz * f;
+      }
+      const z0 = kz();
+      for (let i = 0; i < n; i++) {
+        if (P[i]) { [X[i], Y[i], Z[i]] = P[i]; VX[i] = VY[i] = VZ[i] = 0; continue; }
+        const c = C[i];
+        FX[i] += (AX[c] - X[i]) * .035; FY[i] += (AY[c] - Y[i]) * .035; FZ[i] += (AZ[c] - Z[i]) * z0;
+        VX[i] = (VX[i] + FX[i] * alpha) * .62; VY[i] = (VY[i] + FY[i] * alpha) * .62; VZ[i] = (VZ[i] + FZ[i] * alpha) * .62;
+        const v = Math.hypot(VX[i], VY[i], VZ[i]); if (v > 30) { VX[i] *= 30 / v; VY[i] *= 30 / v; VZ[i] *= 30 / v; }
+        X[i] += VX[i]; Y[i] += VY[i]; Z[i] = view === '2d' ? Z[i] * .8 : Z[i] + VZ[i];
+      }
+      alpha = Math.max(.035, alpha * .992);
+      return performance.now() - t0;
+    }
+    // repulsion for big graphs: a grid over x and y; exact (3D distance) within neighbouring cells, cell centroids beyond
+    function grid(n, FX, FY, FZ) {
       const G = 60; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (let i = 0; i < n; i++) { if (X[i] < x0) x0 = X[i]; if (X[i] > x1) x1 = X[i]; if (Y[i] < y0) y0 = Y[i]; if (Y[i] > y1) y1 = Y[i]; }
       const cols = Math.min(120, Math.floor((x1 - x0) / G) + 1), rows = Math.min(120, Math.floor((y1 - y0) / G) + 1), M = cols * rows;
-      const head = new Int32Array(M).fill(-1), next = new Int32Array(n), cnt = new Float32Array(M), sx = new Float32Array(M), sy = new Float32Array(M), gx = new Int16Array(n), gy = new Int16Array(n);
-      for (let i = 0; i < n; i++) { const a = Math.min(cols - 1, Math.floor((X[i] - x0) / G)), b = Math.min(rows - 1, Math.floor((Y[i] - y0) / G)), c = b * cols + a; gx[i] = a; gy[i] = b; next[i] = head[c]; head[c] = i; cnt[c]++; sx[c] += X[i]; sy[c] += Y[i]; }
+      const head = new Int32Array(M).fill(-1), next = new Int32Array(n), cnt = new Float32Array(M), sx = new Float32Array(M), sy = new Float32Array(M), sz = new Float32Array(M), gx = new Int16Array(n), gy = new Int16Array(n);
+      for (let i = 0; i < n; i++) { const a = Math.min(cols - 1, Math.floor((X[i] - x0) / G)), b = Math.min(rows - 1, Math.floor((Y[i] - y0) / G)), c = b * cols + a; gx[i] = a; gy[i] = b; next[i] = head[c]; head[c] = i; cnt[c]++; sx[c] += X[i]; sy[c] += Y[i]; sz[c] += Z[i]; }
       const occ = []; for (let c = 0; c < M; c++) if (cnt[c]) occ.push(c);
-      // weaker charge for big graphs, so 2,700 nodes settle into a galaxy rather than a 7,000 px disc
       const kS = 9, kX = 40;
       for (let i = 0; i < n; i++) {
-        let fx = 0, fy = 0;
+        let fx = 0, fy = 0, fz = 0;
         for (const c of occ) {
           const a = c % cols, b = (c - a) / cols;
           if (Math.abs(a - gx[i]) <= 1 && Math.abs(b - gy[i]) <= 1 && cnt[c] <= 80) {
             for (let j = head[c]; j >= 0; j = next[j]) { if (j === i) continue;
-              let dx = X[j] - X[i], dy = Y[j] - Y[i], d2 = dx * dx + dy * dy; if (d2 < .01) { dx = Math.random() - .5; dy = Math.random() - .5; d2 = .5; }
-              const d = Math.sqrt(d2); let f = (C[i] === C[j] ? kS : kX) / d2 * 6; const m = R[i] + R[j] + 3; if (d < m) f += (m - d) / d * .6; fx -= dx * f; fy -= dy * f; }
-          } else { const dx = sx[c] / cnt[c] - X[i], dy = sy[c] / cnt[c] - Y[i], d2 = dx * dx + dy * dy + 1; const f = kS * cnt[c] / d2; fx -= dx * f; fy -= dy * f; }
+              let dx = X[j] - X[i], dy = Y[j] - Y[i], dz = Z[j] - Z[i], d2 = dx * dx + dy * dy + dz * dz; if (d2 < .01) { dx = Math.random() - .5; dy = Math.random() - .5; dz = Math.random() - .5; d2 = .75; }
+              const d = Math.sqrt(d2); let f = (C[i] === C[j] ? kS : kX) / d2 * 6; const m = R[i] + R[j] + 3; if (d < m) f += (m - d) / d * .6; fx -= dx * f; fy -= dy * f; fz -= dz * f; }
+          } else { const dx = sx[c] / cnt[c] - X[i], dy = sy[c] / cnt[c] - Y[i], dz = sz[c] / cnt[c] - Z[i], d2 = dx * dx + dy * dy + dz * dz + 1; const f = kS * cnt[c] / d2; fx -= dx * f; fy -= dy * f; fz -= dz * f * .5; }
         }
-        FX[i] += fx; FY[i] += fy;
+        FX[i] += fx; FY[i] += fy; FZ[i] += fz;
       }
     }
     return {
-      topo: api.topo, pin: api.pin, unpin: api.unpin, step: api.step, get: api.get, heat: api.heat, calm: () => alpha <= .036 && !Object.keys(P).length
+      topo, step, get: () => ({ X, Y, Z }), heat(v) { alpha = Math.max(alpha, v); },
+      pin(i, x, y, z) { P[i] = [x, y, z]; alpha = Math.max(alpha, .25); }, unpin(i) { delete P[i]; },
+      view(v) { view = v; anchors(); alpha = Math.max(alpha, .6); }, calm: () => alpha <= .036 && !Object.keys(P).length
     };
   }
 
@@ -178,7 +183,7 @@
     // agent loops
     for (const a of Agents.mods) { const A = S.ag[a.id]; add('ag:' + a.id, a.short + ' loop', 'agents', 9, A.mode === 'off' ? 'off' : A.props.length ? 'warn' : 'ok', [`mode: ${A.mode}`, A.props.length ? `${A.props.length} proposal${A.props.length > 1 ? 's' : ''} waiting` : '', a.file]); }
     for (const a of Agents.mods) if (a.id !== 'orch') link('ag:orch', 'ag:' + a.id, 70, .05);
-    link('ag:haproxy', 'haproxy', 110, .02);
+    link('ag:haproxy', 'haproxy', 110, .02); link('ag:cap', 'svc', 120, .015); link('ag:rel', 'reg', 120, .015); link('ag:rel', 'etl', 140, .01);
     // alert rules
     if (S.obs) for (const [id, r] of Object.entries(S.obs.rules)) {
       if (!r.on && !r.firing) continue;
@@ -206,12 +211,17 @@
     return { N, E, ix };
   }
 
-  /* ---------- render ---------- */
-  let G = { N: [], E: [], ix: {} }, sig = '', X = new Float32Array(0), Y = X, worker = null, core = null, ms = 0;
-  let cv, cx, box, root, tip, W = 0, H = 0, dpr = 1, cam = { x: 0, y: 0, k: .9 }, moved = false, hover = -1, focus = -1, depth = 2, q = '', labels = true, drag = null, sprites = {}, stars = null, parts = [], last = 0, errRate = 0, hl = null;
+  /* ---------- render: a perspective camera that orbits a target ----------
+   * cam: target (x, y, z), yaw and pitch (radians), k (zoom). Drag the background to orbit
+   * (Shift-drag or right-drag to pan), wheel or pinch to zoom, arrow keys rotate, drag a node to move it. */
+  let cv, cx, box, root, tip, W = 0, H = 0, dpr = 1, cam = { x: 0, y: 0, z: 0, yaw: -.5, pitch: .32, k: .9 }, moved = false, hover = -1, focus = -1, depth = 2, q = '', labels = 'near', drag = null,
+    sprites = {}, stars = null, parts = [], last = 0, errRate = 0, hl = null, view = '3d', spin = true, onSel = null;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  function send(msg) { if (worker) worker.postMessage(msg); else if (msg.t === 'topo') core.topo(msg); else if (msg.t === 'pin') core.pin(msg.i, msg.x, msg.y); else if (msg.t === 'unpin') core.unpin(msg.i); }
+  if (reduce) spin = false;
+  const TIER = { path: 0, live: 0, gpu: 1, model: 2, sec: 3, obs: 3, agents: 4, pm: 4 };
+  const FOC = 1100;
+  let SX = new Float32Array(0), SY = SX, SS = SX, SZ = SX, zmin = 0, zmax = 1, order = [];
+  function send(msg) { if (worker) worker.postMessage(msg); else if (msg.t === 'topo') core.topo(msg); else if (msg.t === 'pin') core.pin(msg.i, msg.x, msg.y, msg.z); else if (msg.t === 'unpin') core.unpin(msg.i); else if (msg.t === 'view') core.view(msg.v); }
   function sprite(c) {
     if (sprites[c]) return sprites[c];
     const s = document.createElement('canvas'); s.width = s.height = 64; const g = s.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -225,9 +235,30 @@
     for (let i = 0; i < W * H / 2600; i++) { g.fillStyle = `rgba(255,240,230,${Math.random() * .35})`; const r = Math.random() * 1.1 * dpr; g.fillRect(Math.random() * stars.width, Math.random() * stars.height, r, r); }
   }
   function resize() { const r = box.getBoundingClientRect(); W = r.width; H = r.height; dpr = Math.min(2, devicePixelRatio || 1); cv.width = W * dpr; cv.height = H * dpr; starfield(); }
-  const toW = (sx, sy) => [(sx - W / 2) / cam.k + cam.x, (sy - H / 2) / cam.k + cam.y];
-  const toS = (x, y) => [(x - cam.x) * cam.k + W / 2, (y - cam.y) * cam.k + H / 2];
-  function pick(sx, sy) { const [x, y] = toW(sx, sy); let b = -1, bd = 1e9; for (let i = 0; i < G.N.length; i++) { const d = Math.hypot(X[i] - x, Y[i] - y); if (d < G.N[i].r + 7 / cam.k && d < bd) { bd = d; b = i; } } return b; }
+  // world → camera space (rotate about the target by yaw, then pitch)
+  function rot(x, y, z) {
+    const dx = x - cam.x, dy = y - cam.y, dz = z - cam.z, cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    const x1 = cy * dx - sy * dz, z1 = sy * dx + cy * dz;
+    return [x1, cp * dy - sp * z1, sp * dy + cp * z1];
+  }
+  function unrot(x1, y2, z2) {
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    const dy = cp * y2 + sp * z2, z1 = -sp * y2 + cp * z2;
+    return [cam.x + cy * x1 + sy * z1, cam.y + dy, cam.z - sy * x1 + cy * z1];
+  }
+  const persp = z => FOC / Math.max(80, FOC + z);
+  let inset = 0; const CXs = () => (W - inset) / 2;
+  function toS(x, y, z) { const [a, b, c] = rot(x, y, z), f = persp(c) * cam.k; return [CXs() + a * f, H / 2 + b * f, f, c]; }
+  // a screen point at a given camera depth → world
+  function toW(sx, sy, c) { const f = persp(c) * cam.k; return unrot((sx - CXs()) / f, (sy - H / 2) / f, c); }
+  function project() {
+    const n = G.N.length; if (SX.length !== n) { SX = new Float32Array(n); SY = new Float32Array(n); SS = new Float32Array(n); SZ = new Float32Array(n); }
+    zmin = 1e9; zmax = -1e9;
+    const cxs = CXs(); for (let i = 0; i < n; i++) { const [a, b, f, c] = toS(X[i], Y[i], Z[i] || 0); SX[i] = a; SY[i] = b; SS[i] = f; SZ[i] = c; if (c < zmin) zmin = c; if (c > zmax) zmax = c; }
+    order = [...Array(n).keys()].sort((a, b) => SZ[b] - SZ[a]); // far first
+  }
+  const fogOf = i => view === '2d' || zmax - zmin < 1 ? 1 : 1 - .62 * (SZ[i] - zmin) / (zmax - zmin);
+  function pick(sx, sy) { let b = -1, bz = 1e9; for (let i = 0; i < G.N.length; i++) { const d = Math.hypot(SX[i] - sx, SY[i] - sy); if (d < G.N[i].r * SS[i] + 6 && SZ[i] < bz) { bz = SZ[i]; b = i; } } return b; }
   let adj = [], hc = { k: '', v: null };
   function hood(i, d) {
     const key = i + ':' + d + ':' + sig.length; if (hc.k === key) return hc.v;
@@ -240,134 +271,192 @@
     return q.split(/\s+/).every(t => { const [k, v] = t.includes(':') ? t.split(':') : [null, t]; if (!v) return true;
       if (k === 'cluster') return n.cl.startsWith(v) || CL[n.cl].name.toLowerCase().includes(v);
       if (k === 'status') return n.st === v || (v === 'bad' && n.st === 'bad');
-      if (k === 'type') return n.id.split(':')[0].startsWith(v) || ({ pod: 'p', node: 'n', gpu: 'g', rule: 'r', layer: 'l', finding: 'f', agent: 'ag', lesson: 'les', report: 'rep', watch: 'w', version: 'v' }[v] === n.id.split(':')[0]);
+      if (k === 'type') return n.id.split(':')[0].startsWith(v) || ({ pod: 'p', node: 'n', gpu: 'g', rule: 'r', layer: 'l', finding: 'f', agent: 'ag', lesson: 'les', report: 'rep', watch: 'w', version: 'v', rack: 'rk', zone: 'z' }[v] === n.id.split(':')[0]);
       return (n.label + ' ' + n.info.join(' ')).toLowerCase().includes(t); });
   }
   function fit(lerp) {
     if (!G.N.length || !W) return;
-    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (let i = 0; i < G.N.length; i++) { x0 = Math.min(x0, X[i]); x1 = Math.max(x1, X[i]); y0 = Math.min(y0, Y[i]); y1 = Math.max(y1, Y[i]); }
-    const k = Math.min(2.2, Math.max(.25, Math.min(W / (x1 - x0 + 120), H / (y1 - y0 + 110)))), t = lerp ? .08 : 1;
-    cam.x += ((x0 + x1) / 2 - cam.x) * t; cam.y += ((y0 + y1) / 2 - cam.y) * t; cam.k += (k - cam.k) * t;
+    let mx = 0, my = 0, mz = 0; const n = G.N.length; for (let i = 0; i < n; i++) { mx += X[i]; my += Y[i]; mz += Z[i] || 0; } mx /= n; my /= n; mz /= n;
+    let rx = 1, ry = 1; for (let i = 0; i < n; i++) { const [a, b] = rot(X[i], Y[i], Z[i] || 0); rx = Math.max(rx, Math.abs(a)); ry = Math.max(ry, Math.abs(b)); }
+    const k = Math.min(2.2, Math.max(.18, Math.min((W - inset) / (2 * rx + 140), H / (2 * ry + 150)) * .92)), t = lerp ? .06 : 1;
+    cam.x += (mx - cam.x) * t; cam.y += (my - cam.y) * t; cam.z += (mz - cam.z) * t; cam.k += (k - cam.k) * t;
   }
+  const flyTo = i => { focus = i; moved = 'fly'; };
 
   function draw(ts) {
     requestAnimationFrame(draw);
     if (!W || !G.N.length || X.length !== G.N.length) return;
     const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts;
-    if (!worker) { core.step(); ({ X, Y } = core.get()); }
+    if (!worker) { core.step(); ({ X, Y, Z } = core.get()); }
+    if (spin && view !== '2d' && !drag && hover < 0) cam.yaw += dt * .09;
     if (!moved && focus < 0) fit(true);
-    if (focus >= 0 && moved === 'fly') { cam.x += (X[focus] - cam.x) * .08; cam.y += (Y[focus] - cam.y) * .08; cam.k += (Math.max(cam.k, 1.3) - cam.k) * .05; }
+    if (focus >= 0 && moved === 'fly') { cam.x += (X[focus] - cam.x) * .08; cam.y += (Y[focus] - cam.y) * .08; cam.z += ((Z[focus] || 0) - cam.z) * .08; cam.k += (Math.max(cam.k, 1.4) - cam.k) * .05; }
+    project();
     const sel = focus >= 0 ? hood(focus, depth) : hover >= 0 ? hood(hover, 1) : null;
     hl = sel; const sq = q ? G.N.map(match) : null;
     const vis = i => sel ? sel.has(i) : sq ? sq[i] : true;
-    cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.globalCompositeOperation = 'source-over';
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.globalCompositeOperation = 'source-over'; cx.globalAlpha = 1;
     cx.drawImage(stars, 0, 0, W, H);
-    cx.setTransform(dpr * cam.k, 0, 0, dpr * cam.k, dpr * (W / 2 - cam.x * cam.k), dpr * (H / 2 - cam.y * cam.k));
-    // cluster halos
-    const cs = {}; G.N.forEach((n, i) => { const c = cs[n.cl] = cs[n.cl] || { x: 0, y: 0, n: 0, r: 0, top: 1e9 }; c.x += X[i]; c.y += Y[i]; c.n++; });
-    for (const [k, c] of Object.entries(cs)) { c.x /= c.n; c.y /= c.n; G.N.forEach((n, i) => { if (n.cl === k) { c.r += Math.hypot(X[i] - c.x, Y[i] - c.y) / c.n; } }); }
+    // cluster halos (world centroids, projected)
+    const cs = {}; G.N.forEach((n, i) => { const c = cs[n.cl] = cs[n.cl] || { x: 0, y: 0, z: 0, n: 0, r: 0 }; c.x += X[i]; c.y += Y[i]; c.z += Z[i] || 0; c.n++; });
+    for (const [k, c] of Object.entries(cs)) { c.x /= c.n; c.y /= c.n; c.z /= c.n; G.N.forEach((n, i) => { if (n.cl === k) c.r += Math.hypot(X[i] - c.x, Y[i] - c.y, (Z[i] || 0) - c.z) / c.n; }); const [sx, sy, f] = toS(c.x, c.y, c.z); c.sx = sx; c.sy = sy; c.f = f; }
     cx.globalCompositeOperation = 'lighter';
-    for (const [k, c] of Object.entries(cs)) { const r = c.r * 2 + 40, g = cx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r); g.addColorStop(0, CL[k].c + '14'); g.addColorStop(1, CL[k].c + '00'); cx.fillStyle = g; cx.beginPath(); cx.arc(c.x, c.y, r, 0, 7); cx.fill(); }
+    for (const [k, c] of Object.entries(cs)) { const r = (c.r * 2 + 40) * c.f, g = cx.createRadialGradient(c.sx, c.sy, 0, c.sx, c.sy, Math.max(1, r)); g.addColorStop(0, CL[k].c + '14'); g.addColorStop(1, CL[k].c + '00'); cx.fillStyle = g; cx.beginPath(); cx.arc(c.sx, c.sy, Math.max(1, r), 0, 7); cx.fill(); }
+    // depth planes in layer view
+    if (view === 'layers') { cx.globalCompositeOperation = 'source-over'; const seen = {}; for (const [k, c] of Object.entries(cs)) { const t = TIER[k]; if (seen[t]) continue; seen[t] = 1; cx.globalAlpha = .18; cx.strokeStyle = CL[k].c; cx.lineWidth = 1; cx.beginPath();
+      const R0 = Math.max(160, c.r * 1.6); for (let a = 0; a <= 64; a++) { const th = a / 64 * Math.PI * 2, [sx, sy] = toS(c.x + Math.cos(th) * R0, c.y + Math.sin(th) * R0 * .0 + 0, c.z + Math.sin(th) * R0); a ? cx.lineTo(sx, sy) : cx.moveTo(sx, sy); } cx.stroke(); } }
     // edges
     cx.globalCompositeOperation = 'source-over'; cx.lineCap = 'round';
+    const lw = Math.sqrt(cam.k);
     for (const e of G.E) {
-      const on = vis(e.a) && vis(e.b), fl = e.k === 'flow' && e.w > 0;
+      const on = vis(e.a) && vis(e.b), fl = e.k === 'flow' && e.w > 0, fog = Math.min(fogOf(e.a), fogOf(e.b));
       cx.strokeStyle = fl ? CL[G.N[e.a].cl === 'path' ? 'path' : G.N[e.b].cl].c : '#fff';
-      cx.globalAlpha = on ? (fl ? .32 : sel || sq ? .35 : .09) : .025; cx.lineWidth = (fl ? Math.min(3.2, .6 + Math.sqrt(e.w) / 10) : .7) / Math.sqrt(cam.k);
-      cx.beginPath(); cx.moveTo(X[e.a], Y[e.a]); cx.lineTo(X[e.b], Y[e.b]); cx.stroke();
+      cx.globalAlpha = (on ? (fl ? .32 : sel || sq ? .35 : .09) : .025) * fog; cx.lineWidth = (fl ? Math.min(3.2, .6 + Math.sqrt(e.w) / 10) : .7) * lw * (SS[e.a] + SS[e.b]) / (2 * cam.k);
+      cx.beginPath(); cx.moveTo(SX[e.a], SY[e.a]); cx.lineTo(SX[e.b], SY[e.b]); cx.stroke();
     }
     // request particles
     cx.globalCompositeOperation = 'lighter';
     if (!reduce) {
       for (const e of G.E) if (e.k === 'flow' && e.w > 0 && Math.random() < e.w * .014 * dt * (window.__simSpeed || 1)) parts.push({ e, t: 0, bad: Math.random() < Math.min(1, errRate * 6) });
       if (parts.length > 900) parts.splice(0, parts.length - 900);
-      parts = parts.filter(p => (p.t += dt / 1.25) < 1 && p.e.a < X.length && p.e.b < X.length);
-      for (const p of parts) { const { a, b } = p.e, x = X[a] + (X[b] - X[a]) * p.t, y = Y[a] + (Y[b] - Y[a]) * p.t, s = (p.bad ? 16 : 11) / Math.sqrt(cam.k);
-        cx.globalAlpha = (vis(a) && vis(b) ? .95 : .1) * Math.sin(p.t * Math.PI); cx.drawImage(sprite(p.bad ? BAD : '#fff3d6'), x - s / 2, y - s / 2, s, s); }
+      parts = parts.filter(p => (p.t += dt / 1.25) < 1 && p.e.a < SX.length && p.e.b < SX.length);
+      for (const p of parts) { const { a, b } = p.e, x = SX[a] + (SX[b] - SX[a]) * p.t, y = SY[a] + (SY[b] - SY[a]) * p.t, s = (p.bad ? 16 : 11) * lw * (SS[a] + SS[b]) / (2 * cam.k);
+        cx.globalAlpha = (vis(a) && vis(b) ? .95 : .1) * Math.sin(p.t * Math.PI) * fogOf(a); cx.drawImage(sprite(p.bad ? BAD : '#fff3d6'), x - s / 2, y - s / 2, s, s); }
     }
-    // nodes: glow, core, status ring
+    // nodes, far to near: glow, sphere, status ring
     const pulse = reduce ? .5 : .5 + .5 * Math.sin(ts / 260);
-    G.N.forEach((n, i) => {
-      const on = vis(i), c = n.st === 'bad' ? BAD : CL[n.cl].c, g = n.r * (n.st === 'bad' ? 7 + 3 * pulse : n.st === 'off' ? 2.6 : 5.2);
-      cx.globalCompositeOperation = 'lighter'; cx.globalAlpha = on ? (n.st === 'off' ? .22 : .9) : .06; cx.drawImage(sprite(c), X[i] - g / 2, Y[i] - g / 2, g, g);
-      cx.globalCompositeOperation = 'source-over'; cx.globalAlpha = on ? (n.st === 'off' ? .45 : 1) : .12;
-      cx.fillStyle = n.st === 'off' ? '#5a4a44' : c; cx.beginPath(); cx.arc(X[i], Y[i], n.r, 0, 7); cx.fill();
-      cx.fillStyle = 'rgba(255,255,255,.75)'; cx.beginPath(); cx.arc(X[i] - n.r * .3, Y[i] - n.r * .3, n.r * .35, 0, 7); cx.fill();
-      if (on && (n.st === 'bad' || n.st === 'warn')) { cx.strokeStyle = n.st === 'bad' ? BAD : WARN; cx.globalAlpha = n.st === 'bad' ? .4 + .6 * (1 - pulse) : .7; cx.lineWidth = 1.4 / cam.k; cx.beginPath(); cx.arc(X[i], Y[i], n.r + 3 + (n.st === 'bad' ? 5 * pulse : 1.5), 0, 7); cx.stroke(); }
-      if (i === focus || i === hover) { cx.strokeStyle = '#fff'; cx.globalAlpha = 1; cx.lineWidth = 1.6 / cam.k; cx.beginPath(); cx.arc(X[i], Y[i], n.r + 4, 0, 7); cx.stroke(); }
-    });
-    // labels, in screen space so they stay readable at any zoom
-    cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.globalCompositeOperation = 'source-over'; cx.textBaseline = 'middle';
-    for (const [k, c] of Object.entries(cs)) { const [sx, sy] = toS(c.x, c.y - c.r * 1.6 - 18); c.lab = [sx, sy]; cx.globalAlpha = sel || sq ? .35 : .85; cx.fillStyle = CL[k].c; cx.font = '700 13px "Instrument Sans",system-ui,sans-serif'; cx.textAlign = 'center'; cx.fillText(`${CL[k].name} · ${c.n}`, sx, sy); }
-    cx.textAlign = 'left'; cx.font = '600 12px "Instrument Sans",system-ui,sans-serif';
+    for (const i of order) {
+      const n = G.N[i], on = vis(i), c = n.st === 'bad' ? BAD : CL[n.cl].c, r = n.r * SS[i], g = r * (n.st === 'bad' ? 7 + 3 * pulse : n.st === 'off' ? 2.6 : 5.2), fog = fogOf(i), x = SX[i], y = SY[i];
+      if (x < -60 || x > W + 60 || y < -60 || y > H + 60) continue;
+      cx.globalCompositeOperation = 'lighter'; cx.globalAlpha = (on ? (n.st === 'off' ? .22 : .9) : .06) * fog; cx.drawImage(sprite(c), x - g / 2, y - g / 2, g, g);
+      cx.globalCompositeOperation = 'source-over'; cx.globalAlpha = (on ? (n.st === 'off' ? .45 : 1) : .12) * (.35 + .65 * fog);
+      if (r > 2.2) { const gr = cx.createRadialGradient(x - r * .35, y - r * .35, r * .1, x, y, r); gr.addColorStop(0, '#fff'); gr.addColorStop(.35, n.st === 'off' ? '#7a6a64' : c); gr.addColorStop(1, n.st === 'off' ? '#2a201d' : shade(c)); cx.fillStyle = gr; }
+      else cx.fillStyle = n.st === 'off' ? '#5a4a44' : c;
+      cx.beginPath(); cx.arc(x, y, Math.max(.6, r), 0, 7); cx.fill();
+      if (on && (n.st === 'bad' || n.st === 'warn')) { cx.strokeStyle = n.st === 'bad' ? BAD : WARN; cx.globalAlpha = (n.st === 'bad' ? .4 + .6 * (1 - pulse) : .7) * fog; cx.lineWidth = 1.4; cx.beginPath(); cx.arc(x, y, r + (3 + (n.st === 'bad' ? 5 * pulse : 1.5)) * SS[i] / cam.k * .8 + 1, 0, 7); cx.stroke(); }
+      if (i === focus || i === hover) { cx.strokeStyle = '#fff'; cx.globalAlpha = 1; cx.lineWidth = 1.8; cx.beginPath(); cx.arc(x, y, r + 5, 0, 7); cx.stroke(); }
+    }
+    // labels, nearest first, so a near label wins a collision with a far one
+    cx.globalCompositeOperation = 'source-over'; cx.textBaseline = 'middle';
+    for (const [k, c] of Object.entries(cs)) { const ly = c.sy - (c.r * 1.5 + 14) * c.f; c.lab = [c.sx, ly]; cx.globalAlpha = sel || sq ? .35 : .85; cx.fillStyle = CL[k].c; cx.font = '700 13px "Instrument Sans",system-ui,sans-serif'; cx.textAlign = 'center';
+      if ((sel || q) && (c.sx < 0 || c.sx > W - inset || ly < 8 || ly > H - 30)) { c.lab = [-999, -999]; continue; } const lx = Math.max(80, Math.min(W - inset - 80, c.sx)), ly2 = Math.max(14, Math.min(H - 30, ly)); cx.fillText(`${CL[k].name} · ${c.n}`, lx, ly2); c.lab = [lx, ly2]; }
+    cx.textAlign = 'left';
     const taken = Object.values(cs).map(c => [c.lab[0] - 70, c.lab[1] - 10, 140, 20]);
-    const order = G.N.map((n, i) => i).sort((a, b) => (G.N[b].st === 'bad') - (G.N[a].st === 'bad') || G.N[b].r - G.N[a].r);
-    order.forEach(i => { const n = G.N[i];
-      const show = (sel && sel.has(i) && (sel.get(i) <= 1 || n.r >= 6)) || (sq && sq[i] && q) || (!sel && !q && labels && (n.r >= 8 || (cam.k > 1.5 && n.r >= 4.5) || n.st === 'bad'));
-      if (!show) return; const [sx, sy] = toS(X[i], Y[i]); if (sx < -50 || sx > W + 10 || sy < -10 || sy > H + 10) return;
-      const t = n.label.length > 42 ? n.label.slice(0, 40) + '…' : n.label, ox = n.r * cam.k + 6, w = cx.measureText(t).width, rc = [sx + ox - 3, sy - 9, w + 6, 18];
-      if (i !== focus && i !== hover && taken.some(r => rc[0] < r[0] + r[2] && r[0] < rc[0] + rc[2] && rc[1] < r[1] + r[3] && r[1] < rc[1] + rc[3])) return; taken.push(rc);
-      cx.globalAlpha = .9; cx.fillStyle = 'rgba(14,9,8,.72)'; cx.fillRect(...rc);
-      cx.globalAlpha = 1; cx.fillStyle = n.st === 'bad' ? '#ffb3ad' : '#f6efe9'; cx.fillText(t, sx + ox, sy);
-    });
+    const near = zmin + (zmax - zmin) * (view === '2d' ? 1 : .42);
+    let shown = 0; const cap = labels === 'all' ? 400 : sel ? 60 : 28;
+    const L = [...order].reverse().sort((a, b) => (G.N[b].st === 'bad') - (G.N[a].st === 'bad') || (SZ[a] - SZ[b]) * .002 - (G.N[a].r - G.N[b].r));
+    for (const i of L) {
+      const n = G.N[i];
+      const base = labels === 'all' ? true : labels === 'near' ? SZ[i] <= near && (n.r * SS[i] >= 5.5 || (n.r >= 5 && SS[i] > 1.1)) : false;
+      if (shown >= cap && i !== focus && i !== hover) continue;
+      const show = i === focus || i === hover || (sel && sel.has(i) && (sel.get(i) <= 1 || n.r >= 6)) || (sq && sq[i] && q) || (!sel && !q && (base || (labels !== 'off' && n.st === 'bad' && n.r >= 3 && (labels === 'all' || SZ[i] <= near) && n.r * SS[i] >= 3.2)));
+      if (!show) continue; const sx = SX[i], sy = SY[i]; if (sx < -50 || sx > W + 10 || sy < -10 || sy > H + 10) continue;
+      const fs = view === '2d' ? 12 : Math.round(Math.max(10, Math.min(14, 11 * SS[i] / cam.k + 1)));
+      cx.font = `600 ${fs}px "Instrument Sans",system-ui,sans-serif`;
+      const t = n.label.length > 42 ? n.label.slice(0, 40) + '…' : n.label, ox = n.r * SS[i] + 6, w = cx.measureText(t).width, rc = [sx + ox - 3, sy - fs * .75, w + 6, fs * 1.5];
+      if (i !== focus && i !== hover && taken.some(r => rc[0] < r[0] + r[2] && r[0] < rc[0] + rc[2] && rc[1] < r[1] + r[3] && r[1] < rc[1] + rc[3])) continue; taken.push(rc); shown++;
+      const fog = i === focus || i === hover ? 1 : .45 + .55 * fogOf(i);
+      cx.globalAlpha = .9 * fog; cx.fillStyle = 'rgba(14,9,8,.72)'; cx.fillRect(...rc);
+      cx.globalAlpha = fog; cx.fillStyle = n.st === 'bad' ? '#ffb3ad' : '#f6efe9'; cx.fillText(t, sx + ox, sy);
+    }
+    cx.globalAlpha = 1;
+    drawGizmo();
+  }
+  const shade = c => { const v = parseInt(c.slice(1), 16), f = .38; return `rgb(${((v >> 16) & 255) * f | 0},${((v >> 8) & 255) * f | 0},${(v & 255) * f | 0})`; };
+  // orientation gizmo, bottom right
+  function drawGizmo() {
+    if (view === '2d') return;
+    const ox = W - inset - 44, oy = H - 54, L = 22;
+    for (const [v, c, t] of [[[1, 0, 0], '#ff8a3d', 'x'], [[0, 1, 0], '#7ee0a1', 'y'], [[0, 0, 1], '#5ec8f2', 'z']]) {
+      const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), x1 = cy * v[0] - sy * v[2], z1 = sy * v[0] + cy * v[2], y2 = cp * v[1] - sp * z1;
+      cx.strokeStyle = c; cx.globalAlpha = .8; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(ox, oy); cx.lineTo(ox + x1 * L, oy + y2 * L); cx.stroke();
+      cx.fillStyle = c; cx.font = '600 11px "Instrument Sans",system-ui,sans-serif'; cx.fillText(t, ox + x1 * (L + 6) - 3, oy + y2 * (L + 6));
+    }
     cx.globalAlpha = 1;
   }
 
+  /* ---------- model ---------- */
+  let G = { N: [], E: [], ix: {} }, sig = '', X = new Float32Array(0), Y = X, Z = X, worker = null, core = null, ms = 0;
   function showTip(i, sx, sy) {
     if (i < 0) { tip.hidden = true; return; }
-    const n = G.N[i], deg = G.E.filter(e => e.a === i || e.b === i).length;
+    const n = G.N[i], deg = adj[i] ? adj[i].length : 0;
     tip.replaceChildren();
     const h = document.createElement('b'); h.textContent = n.label; tip.append(h);
     const s = document.createElement('span'); s.className = 'gk'; s.textContent = `${CL[n.cl].name} · ${deg} link${deg === 1 ? '' : 's'}${n.st === 'bad' ? ' · failing' : n.st === 'warn' ? ' · needs attention' : n.st === 'off' ? ' · out of service' : ''}`; tip.append(s);
     for (const l of n.info.filter(Boolean)) { const d = document.createElement('span'); d.textContent = l; tip.append(d); }
-    tip.hidden = false; const r = tip.getBoundingClientRect(); tip.style.left = Math.min(W - r.width - 8, sx + 14) + 'px'; tip.style.top = Math.min(H - r.height - 8, sy + 14) + 'px';
+    const c = document.createElement('span'); c.className = 'gk'; c.textContent = i === focus ? 'Selected: details in the inspector' : 'Click to inspect'; tip.append(c);
+    tip.hidden = false; const r = tip.getBoundingClientRect(); tip.style.left = Math.max(8, Math.min(W - r.width - 8, sx + 14)) + 'px'; tip.style.top = Math.max(8, Math.min(H - r.height - 8, sy + 14)) + 'px';
+  }
+  function setFocus(i) { focus = i; if (i >= 0) moved = 'fly'; status(); if (onSel) onSel(i >= 0 ? G.N[i].id : null); }
+  function setView(v) {
+    view = v; send({ t: 'view', v }); moved = false;
+    if (v === '2d') { cam.yaw = 0; cam.pitch = 0; } else if (v === 'layers') { cam.yaw = -.35; cam.pitch = .55; } else { cam.yaw = -.5; cam.pitch = .32; }
+    for (const b of root.querySelectorAll('#gview button')) b.setAttribute('aria-pressed', b.dataset.v === v);
+    root.querySelector('#gspin').hidden = v === '2d'; status();
   }
 
   function mount(sec) {
     root = sec; const el = box = sec.querySelector('.gxc'); cv = el.querySelector('canvas'); cx = cv.getContext('2d'); tip = el.querySelector('.gtip');
     const gro = new ResizeObserver(resize); gro.observe(el); resize();
     try {
-      const url = URL.createObjectURL(new Blob([`const L=(${layoutCore})();let ms=0;onmessage=e=>{const d=e.data;if(d.t==='topo')L.topo(d);else if(d.t==='pin')L.pin(d.i,d.x,d.y);else if(d.t==='unpin')L.unpin(d.i);else if(d.t==='heat')L.heat(d.v)};let tk=0;setInterval(()=>{if(L.calm()&&tk++%3)return;ms=ms*.9+L.step()*.1;const g=L.get();postMessage({X:g.X.slice(),Y:g.Y.slice(),ms})},16);`], { type: 'text/javascript' }));
-      worker = new Worker(url); worker.onmessage = e => { if (e.data.X.length === G.N.length) { X = e.data.X; Y = e.data.Y; ms = e.data.ms; } }; worker.onerror = () => { worker = null; core = layoutCore(); sig = ''; };
+      const url = URL.createObjectURL(new Blob([`const L=(${layoutCore})();let ms=0;onmessage=e=>{const d=e.data;if(d.t==='topo')L.topo(d);else if(d.t==='pin')L.pin(d.i,d.x,d.y,d.z);else if(d.t==='unpin')L.unpin(d.i);else if(d.t==='heat')L.heat(d.v);else if(d.t==='view')L.view(d.v)};let tk=0;setInterval(()=>{if(L.calm()&&tk++%3)return;ms=ms*.9+L.step()*.1;const g=L.get();postMessage({X:g.X.slice(),Y:g.Y.slice(),Z:g.Z.slice(),ms})},16);`], { type: 'text/javascript' }));
+      worker = new Worker(url); worker.onmessage = e => { if (e.data.X.length === G.N.length) { X = e.data.X; Y = e.data.Y; Z = e.data.Z; ms = e.data.ms; } }; worker.onerror = () => { worker = null; core = layoutCore(); core.view(view); sig = ''; };
     } catch (e) { worker = null; core = layoutCore(); }
     if (!worker) core = layoutCore();
     let pts = new Map(), pinch = 0, down = null;
+    cv.addEventListener('contextmenu', e => e.preventDefault());
     cv.addEventListener('pointerdown', e => {
       cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.offsetX, e.offsetY]);
       if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); drag = null; return; }
       const i = pick(e.offsetX, e.offsetY); down = [e.offsetX, e.offsetY, i];
-      drag = i >= 0 ? { i } : { pan: [e.offsetX, e.offsetY, cam.x, cam.y] };
+      const pan = view === '2d' || e.shiftKey || e.button === 2;
+      drag = i >= 0 && !e.shiftKey ? { i, z: SZ[i] } : pan ? { pan: [e.offsetX, e.offsetY, cam.x, cam.y, cam.z] } : { orbit: [e.offsetX, e.offsetY, cam.yaw, cam.pitch] };
+      cv.style.cursor = drag.orbit ? 'grabbing' : drag.pan ? 'move' : 'grabbing';
     });
     cv.addEventListener('pointermove', e => {
       if (pts.has(e.pointerId)) pts.set(e.pointerId, [e.offsetX, e.offsetY]);
-      if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) zoom(d / pinch, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = d; return; }
-      if (drag && drag.i != null && down && Math.hypot(e.offsetX - down[0], e.offsetY - down[1]) > 4) { const [x, y] = toW(e.offsetX, e.offsetY); X[drag.i] = x; Y[drag.i] = y; send({ t: 'pin', i: drag.i, x, y }); moved = true; drag.moved = true; }
-      else if (drag && drag.pan) { const [sx, sy, x0, y0] = drag.pan; if (Math.hypot(e.offsetX - sx, e.offsetY - sy) > 3) { cam.x = x0 - (e.offsetX - sx) / cam.k; cam.y = y0 - (e.offsetY - sy) / cam.k; moved = true; drag.moved = true; } }
-      if (!drag) { hover = pick(e.offsetX, e.offsetY); cv.style.cursor = hover >= 0 ? 'pointer' : 'grab'; showTip(hover, e.offsetX, e.offsetY); }
+      if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) zoom(d / pinch); pinch = d; return; }
+      const far = down && Math.hypot(e.offsetX - down[0], e.offsetY - down[1]) > 4;
+      if (drag && drag.i != null && far) { const [x, y, z] = toW(e.offsetX, e.offsetY, drag.z); X[drag.i] = x; Y[drag.i] = y; if (Z.length) Z[drag.i] = z; send({ t: 'pin', i: drag.i, x, y, z }); moved = moved || true; drag.moved = true; }
+      else if (drag && drag.orbit && far) { const [sx, sy, y0, p0] = drag.orbit; cam.yaw = y0 + (e.offsetX - sx) * .006; cam.pitch = Math.max(-1.45, Math.min(1.45, p0 + (e.offsetY - sy) * .006)); drag.moved = true; spinOff(); }
+      else if (drag && drag.pan && far) { const [sx, sy, x0, y0, z0] = drag.pan, f = cam.k, [wx, wy, wz] = unrot(-(e.offsetX - sx) / f, -(e.offsetY - sy) / f, 0); cam.x = x0 + (wx - cam.x); cam.y = y0 + (wy - cam.y); cam.z = z0 + (wz - cam.z); moved = true; drag.moved = true; }
+      if (!drag) { hover = pick(e.offsetX, e.offsetY); cv.style.cursor = hover >= 0 ? 'pointer' : view === '2d' ? 'move' : 'grab'; showTip(hover, e.offsetX, e.offsetY); }
     });
     const up = e => {
       pts.delete(e.pointerId); if (pts.size < 2) pinch = 0;
       if (drag && drag.i != null) send({ t: 'unpin', i: drag.i });
-      if (drag && !drag.moved && down) { const i = down[2]; focus = i >= 0 && i !== focus ? i : -1; if (focus >= 0) moved = 'fly'; showTip(focus, e.offsetX, e.offsetY); status(); }
-      drag = null; down = null;
+      if (drag && !drag.moved && down) { const i = down[2]; setFocus(i >= 0 && i !== focus ? i : -1); showTip(focus, e.offsetX, e.offsetY); }
+      drag = null; down = null; cv.style.cursor = view === '2d' ? 'move' : 'grab';
     };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('pointerleave', () => { if (!drag) { hover = -1; if (focus < 0) tip.hidden = true; } });
-    const zoom = (f, sx, sy) => { const [x, y] = toW(sx, sy); cam.k = Math.min(5, Math.max(.2, cam.k * f)); cam.x = x - (sx - W / 2) / cam.k; cam.y = y - (sy - H / 2) / cam.k; if (moved !== 'fly') moved = true; };
-    cv.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015), e.offsetX, e.offsetY); }, { passive: false });
-    root.querySelector('#gq').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); focus = -1; status(); });
+    const zoom = f => { cam.k = Math.min(8, Math.max(.12, cam.k * f)); if (moved !== 'fly') moved = true; };
+    cv.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015)); }, { passive: false });
+    cv.addEventListener('dblclick', e => { const i = pick(e.offsetX, e.offsetY); if (i >= 0) { setFocus(i); cam.k = Math.max(cam.k, 2.2); } });
+    cv.tabIndex = 0;
+    cv.addEventListener('keydown', e => {
+      const a = { ArrowLeft: [-.12, 0], ArrowRight: [.12, 0], ArrowUp: [0, -.1], ArrowDown: [0, .1] }[e.key];
+      if (a && view !== '2d') { e.preventDefault(); cam.yaw += a[0]; cam.pitch = Math.max(-1.45, Math.min(1.45, cam.pitch + a[1])); spinOff(); }
+      else if (e.key === '+' || e.key === '=') zoom(1.15); else if (e.key === '-') zoom(1 / 1.15);
+    });
+    const spinOff = () => { if (spin) { spin = false; root.querySelector('#gspin').setAttribute('aria-pressed', false); } };
+    root.querySelector('#gq').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); setFocus(-1); });
+    root.querySelector('#gq').addEventListener('keydown', e => { if (e.key === 'Enter') { const i = G.N.findIndex(match); if (i >= 0) { const v = q; setFocus(i); q = v; } } });
     root.querySelector('#gdepth').addEventListener('click', e => { const d = +e.target.dataset.d; if (d) { depth = d; status(); } });
-    root.querySelector('#gfit').addEventListener('click', () => { focus = -1; moved = false; tip.hidden = true; status(); });
-    root.querySelector('#glab').addEventListener('click', e => { labels = !labels; e.target.setAttribute('aria-pressed', labels); });
-    addEventListener('keydown', e => { if (e.key === 'Escape' && focus >= 0) { focus = -1; tip.hidden = true; status(); } });
+    root.querySelector('#gfit').addEventListener('click', () => { setFocus(-1); moved = false; tip.hidden = true; });
+    root.querySelector('#glab').addEventListener('click', e => { labels = { near: 'all', all: 'off', off: 'near' }[labels]; e.target.textContent = 'Labels: ' + labels; e.target.setAttribute('aria-pressed', labels !== 'off'); });
+    root.querySelector('#gview').addEventListener('click', e => { const v = e.target.dataset.v; if (v) setView(v); });
+    root.querySelector('#gspin').addEventListener('click', e => { spin = !spin; e.target.setAttribute('aria-pressed', spin); });
+    root.querySelector('#gspin').setAttribute('aria-pressed', spin);
+    addEventListener('keydown', e => { if (e.key === 'Escape' && focus >= 0 && !e.target.closest('input,textarea,select')) { setFocus(-1); tip.hidden = true; } });
     requestAnimationFrame(draw);
   }
   function status() {
     if (!box) return;
     for (const b of root.querySelectorAll('#gdepth button')) b.setAttribute('aria-pressed', +b.dataset.d === depth);
     const n = q ? G.N.filter(match).length : 0, f = focus >= 0 ? G.N[focus] : null;
-    root.querySelector('#gst').textContent = `${G.N.length} nodes · ${G.E.length} links · layout ${ms ? ms.toFixed(2) + ' ms a step in a Web Worker' : worker ? 'in a Web Worker' : 'on the main thread'}` +
-      (f ? ` · focus: ${f.label.slice(0, 40)}, ${depth} hop${depth > 1 ? 's' : ''} (${hl ? hl.size : 0} nodes; Esc clears)` : q ? ` · ${n} match${n === 1 ? '' : 'es'}` : '');
+    root.querySelector('#gst').textContent = `${G.N.length.toLocaleString('en-US')} nodes · ${G.E.length.toLocaleString('en-US')} links · ${view === '2d' ? '2D' : view === 'layers' ? '3D, one depth layer per tier' : '3D'} · layout ${ms ? ms.toFixed(1) + ' ms a step in a Web Worker' : worker ? 'in a Web Worker' : 'on the main thread'}` +
+      (f ? ` · focus: ${f.label.slice(0, 40)}, ${depth} hop${depth > 1 ? 's' : ''} (${hl ? hl.size : 0} nodes; Esc clears)` : q ? ` · ${n} match${n === 1 ? '' : 'es'} (Enter to inspect the first)` : view === '2d' ? ' · drag to pan, scroll to zoom' : ' · drag to rotate, Shift-drag to pan, scroll to zoom');
   }
   function update(S, api) {
     if (!box) return;
@@ -376,12 +465,16 @@
     const s = G.N.map(n => n.id).join() + '|' + G.E.map(e => e.a + '-' + e.b).join();
     if (s !== sig) {
       const heat = sig ? .3 : 1; sig = s;
-      if (X.length !== G.N.length) { X = new Float32Array(G.N.length).fill(0); Y = new Float32Array(G.N.length).fill(0); }
-      send({ t: 'topo', ids: G.N.map(n => n.id), cl: G.N.map(n => CK.indexOf(n.cl)), r: G.N.map(n => n.r), e: G.E.map(e => [e.a, e.b, e.len, e.s]), nc: CK.length, heat });
+      if (X.length !== G.N.length) { X = new Float32Array(G.N.length); Y = new Float32Array(G.N.length); Z = new Float32Array(G.N.length); }
+      send({ t: 'topo', ids: G.N.map(n => n.id), cl: G.N.map(n => CK.indexOf(n.cl)), tier: CK.map(k => TIER[k]), r: G.N.map(n => n.r), e: G.E.map(e => [e.a, e.b, e.len, e.s]), nc: CK.length, heat });
       parts = [];
     }
-    focus = prev && G.ix[prev] != null ? G.ix[prev] : -1; if (hover >= G.N.length) hover = -1;
+    const nf = prev && G.ix[prev] != null ? G.ix[prev] : -1; if (nf !== focus) { focus = nf; if (nf < 0 && onSel) onSel(null); } if (hover >= G.N.length) hover = -1;
     status();
   }
-  window.SysGraph = { mount, update, build, layoutCore, clusters: CL };
+  // for the inspector: a node, its neighbours, and programmatic selection
+  function info(id) { const i = G.ix[id]; if (i == null) return null; return { ...G.N[i], nbrs: (adj[i] || []).map(j => G.N[j]) }; }
+  function select(id) { const i = id == null ? -1 : G.ix[id]; if (i == null) return false; setFocus(i); if (i >= 0) cam.k = Math.max(cam.k, 1.6); return true; }
+  function setInset(px) { inset = px; }
+  window.SysGraph = { get cam() { return { ...cam }; }, mount, setInset, update, build, layoutCore, clusters: CL, info, select, set onSelect(f) { onSel = f; }, get focus() { return focus >= 0 ? G.N[focus].id : null; } };
 })();
