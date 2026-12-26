@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MLOps SRE playground</title>
-<meta name="claude:search" content="An on-call simulator for an ML model serving system: a fraud-scoring API on a GPU cluster with a feature store, training pipeline and model registry. Start an incident, from GPU out-of-memory crashes and data drift to harder ones like thermal throttling, retry storms, a query of death or a misleading canary. Read metrics and logs, run kubectl, nvidia-smi and traces, revert changes and pull runbook levers, then get a graded postmortem. Like a game day.">
+<meta name="claude:search" content="An on-call simulator for an ML model serving system: a fraud-scoring API on a GPU cluster with a feature store, training pipeline and model registry. Start an incident, from GPU out-of-memory crashes and data drift to harder ones like thermal throttling, retry storms, a query of death or a misleading canary. Read metrics and logs, run kubectl, nvidia-smi and traces, revert changes and pull runbook levers, then get a graded postmortem. Three agent loops (HAProxy health checks, server hardening, alert tuning) can advise you or act on their own. Like a game day.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
@@ -46,7 +46,8 @@ header button[aria-pressed=true]{background:#fff;color:#0a0a0a}
 .slo{background:var(--pk);padding:20px var(--gut) 20px 20px;border-left:2px solid var(--rule)}
 @media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}.sys{padding:16px}.slo{padding:16px;border-left:0;border-top:2px solid var(--rule)}}
 
-.flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin-bottom:16px}
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;margin-bottom:16px}
+@media(max-width:640px){.flow{grid-template-columns:1fr 1fr}.hop:nth-child(3)::before{display:none}}
 .hop{background:var(--pan);color:var(--ink);border:2px solid var(--rule);padding:8px 10px;position:relative}
 .hop+.hop::before{content:"";position:absolute;left:-22px;top:50%;width:20px;border-top:2px solid var(--rule)}
 .hop small{display:block;color:var(--mute);font-size:13px}
@@ -92,6 +93,7 @@ header button[aria-pressed=true]{background:#fff;color:#0a0a0a}
 #alerts li{padding:6px 10px;border:2px solid var(--rule);background:var(--pan);font-size:14px}
 #alerts li.crit{background:var(--hot);color:#fff;border-color:var(--hot);font-weight:600}
 #alerts li.ok{border-style:dashed;color:var(--mute)}
+#alerts li.ticket{border-style:dashed;font-size:13px}
 
 .mid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);border-bottom:2px solid var(--rule)}
 .mid>section{padding:20px}
@@ -152,6 +154,57 @@ footer{padding:14px var(--gut);font-size:13px;color:var(--mute);border-top:2px s
 #pm .k span{font-size:13px;color:var(--mute)}
 @media(max-width:560px){#pm .k{grid-template-columns:1fr 1fr}}
 #pm p{margin:4px 0 14px;max-width:68ch}
+.agents{border-bottom:2px solid var(--rule);padding:20px var(--gut)}
+.agents>.row{justify-content:space-between;margin-bottom:6px}
+.agents>p{margin:0 0 14px;max-width:80ch;font-size:15px}
+.agrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+@media(max-width:1100px){.agrid{grid-template-columns:minmax(0,1fr)}}
+.agent{border:2px solid var(--rule);background:var(--pan);padding:12px;display:flex;flex-direction:column;gap:8px}
+.agent.off{opacity:.65}
+.agent.degraded{outline:3px solid var(--hot);outline-offset:2px}
+.ahd{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap}
+.ahd h3{margin:0 0 2px}
+.ahd .sub{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.agent .seg button,.agents>.row .seg button{min-height:36px;padding:4px 9px;font-size:14px}
+.blurb{margin:0;font-size:14px}
+.ooda{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.04em}
+.ooda span{padding:2px 6px;border:2px solid var(--rule)}
+.ooda span.on{background:var(--bar);color:var(--bg)}
+.ooda i{font-style:normal;color:var(--mute)}
+.stat{font-size:13px;color:var(--mute)}
+.agent .hi{color:var(--hot);font-weight:800}
+.agent h4{margin:4px 0 0;font-size:14px;font-weight:800}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px}
+.kv span{color:var(--mute)}
+table.mini{width:100%;border-collapse:collapse;font:12px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace}
+table.mini th{text-align:left;color:var(--mute);font-weight:600;border-bottom:2px solid var(--rule);padding:2px 4px}
+table.mini td{padding:2px 4px;border-bottom:1px solid var(--soft);overflow-wrap:anywhere}
+table.mini td:not(:first-child),table.mini th{white-space:nowrap}
+table.mini tr.x td{background:var(--pk)}
+table.mini tr.w td{background:var(--soft);font-weight:700}
+table.mini tr.shadow td{color:var(--mute);font-style:italic}
+.props{list-style:none;padding:0;margin:0;display:grid;gap:6px}
+.props li{border:2px solid var(--hot);padding:6px 8px;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;font-size:14px;background:light-dark(#fff4f6,#2a1219)}
+.props li>div:first-child{flex:1 1 200px}
+.props .pb{display:flex;gap:4px;flex:none}
+.props button{min-height:36px;padding:4px 9px;font-size:14px}
+.trace{list-style:none;padding:0;margin:0;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;max-height:210px;overflow:auto;border:2px solid var(--rule)}
+.trace li{padding:2px 6px;border-bottom:1px solid var(--soft);overflow-wrap:anywhere}
+.trace time{color:var(--mute);margin-right:6px}
+.trace b{margin-right:6px;font-size:11px;text-transform:uppercase}
+.trace .act{background:light-dark(#e6f6ee,#082e20)}
+.trace .guard{background:var(--pk)}
+.agent details summary{cursor:pointer;font-size:14px;font-weight:600;min-height:32px;display:flex;align-items:center}
+.agent details pre{margin:6px 0 0;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:#0a0a0a;color:#d8f5e6;padding:8px 10px;overflow:auto;max-height:340px;white-space:pre}
+.finds{list-style:none;padding:0;margin:0;font-size:13px;display:grid;gap:4px}
+.finds i{color:var(--mute)}
+.chip.sv-crit{background:var(--hot);color:#fff;border-color:var(--hot)}
+.chip.sv-high{background:var(--pk);color:var(--ink)}
+.chip.sv-low{border-style:dashed}
+.layers{display:flex;flex-wrap:wrap;gap:4px}
+.layers .tag{font-size:12px;border:2px solid var(--rule);padding:1px 6px}
+.layers .tag.on{background:var(--bar);color:var(--bg)}
+.chip.agent,.chip.sec{border-style:dotted}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -218,6 +271,10 @@ footer{padding:14px var(--gut);font-size:13px;color:var(--mute);border-top:2px s
       <div class="row" style="margin-top:8px"><span class="sub">Batch size</span><div class="seg" id="batch"><button data-b="8">8</button><button data-b="16">16</button><button data-b="32">32</button><button data-b="64">64</button></div></div>
       <div class="row" style="margin-top:8px"><button id="restart">Rolling restart</button><button id="shed" aria-pressed="false">Load shedding</button><button id="rbud" aria-pressed="false">Gateway retry budget</button></div>
     </div>
+    <div class="grp"><h3>HAProxy</h3>
+      <div class="row"><span class="sub">Health check</span><div class="seg" id="hachk"><button data-c="tcp">TCP</button><button data-c="http">/healthz</button><button data-c="deep">GPU probe</button></div></div>
+      <div class="row" style="margin-top:8px"><span class="sub">Balance</span><div class="seg" id="haalg"><button data-a="roundrobin">roundrobin</button><button data-a="leastconn">leastconn</button></div></div>
+    </div>
     <div class="grp"><h3>Release</h3>
       <div class="row"><button id="rollback">Roll back</button><button id="promote">Promote canary</button></div>
       <div class="note" id="relnote"></div>
@@ -238,6 +295,12 @@ footer{padding:14px var(--gut);font-size:13px;color:var(--mute);border-top:2px s
     <div class="charts" id="charts"></div>
   </section>
 </div>
+
+<section class="agents" aria-label="Agent loops">
+  <div class="row"><h2 style="margin:0">Agent loops</h2><div class="row"><span class="sub">All agents</span><div class="seg" role="group" aria-label="Set every agent's mode"><button data-all="off">Off</button><button data-all="advise">Advise</button><button data-all="auto">Auto</button></div></div></div>
+  <p>Three agents, each its own module, each running observe → decide → act → verify on its own clock. In <b>Advise</b> their proposals wait here for you to approve. In <b>Auto</b> they act on their own, and the postmortem grades their actions the same way it grades yours.</p>
+  <div class="agrid" id="agents"></div>
+</section>
 
 <div class="inv">
   <section aria-label="Recent changes">
@@ -267,6 +330,10 @@ footer{padding:14px var(--gut);font-size:13px;color:var(--mute);border-top:2px s
 
 <div id="pm" role="dialog" aria-modal="true" aria-labelledby="pmt"><div class="card" id="pmc"></div></div>
 
+<script src="agents/runtime.js"></script>
+<script src="agents/haproxy.js"></script>
+<script src="agents/hardening.js"></script>
+<script src="agents/observability.js"></script>
 <script>
 {
 const $=i=>document.getElementById(i);
@@ -294,6 +361,7 @@ function fresh(){
     changes:BASE_CHG.map(c=>({...c,rev:false})),crashes:[],retry:0,amp:1,retryCap:false,backoff:false,sdkT:0,poison:false,skew:false};
   for(let i=0;i<6;i++)S.pods.push(newPod(S,Math.floor(i/2),'ok'));
   log(S,'k8s','info','deployment/fraud-score: 6/6 replicas ready (fraud-score:v41)');
+  Agents.init(S);
   return S;
 }
 
@@ -304,6 +372,7 @@ function crash(S,p,c){p.rs++;p.tr=(p.tr||0)+1;p.st='crash';p.up=0;p.tm=Math.min(
   log(S,'model-server','err',`${p.id}: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate ${c.alloc.toFixed(1)} GiB (39.59 GiB total, ${Math.min(39.5,22+0.35*p.b+p.leak).toFixed(1)} GiB allocated)`);
   log(S,'k8s','warn',`pod/${p.id} OOMKilled, restart ${p.tr}${p.rs>1?', CrashLoopBackOff '+p.tm+'m':''}`);
   S.crashes.push({t:S.t,pod:p.id,node:p.node>=0?S.nodes[p.node].id:'-',ver:p.ver,req:c.req||'r-'+Math.random().toString(36).slice(2,7),client:c.client,body:c.body,note:c.note});if(S.crashes.length>30)S.crashes.shift();}
+function drainNode(S,i){const n=S.nodes[i];if(!n||n.cord)return;n.cord=true;const ev=onNode(S,i);ev.forEach(p=>{p.node=-1;p.st='pend';p.tm=0;p.roll=0;p.surge=false;if(p.nx){Object.assign(p,p.nx);p.nx=null;}});log(S,'k8s','info',`node/${n.id} cordoned; evicted ${ev.length} pods`);}
 function abortCanary(S){log(S,'deploy','info',`Canary ${S.canary.ver} aborted; 100% on ${S.ver}`);S.canary=null;}
 function doRollback(S){if(S.canary){abortCanary(S);return;}const v=S.prev;S.prev=S.ver;S.ver=v;rolling(S,{ver:v});log(S,'deploy','info',`Rolling back to fraud-score:${v}`);}
 
@@ -346,7 +415,7 @@ const SC={
   hints:['The failing requests all land on the same two pods. Which node are they on? Search the logs for Xid.','Cordon and drain gpu-node-3 so its pods reschedule onto healthy GPUs. Restarting them just puts them back on the broken node.'],
   root:'A GPU on gpu-node-3 hit Xid 79 (fell off the PCI bus). The pods there kept passing their CPU-only liveness probe, so Kubernetes kept routing a third of traffic to them.',
   ideal:'Cordon and drain the node, let pods reschedule on healthy GPUs, file a hardware ticket. Follow-ups: health checks that run a tiny inference on the GPU, auto-taint nodes on Xid.',
-  v:{'drain:gpu-node-3':'fix',drain:'noop',up:'help',restart:'noop',uncordon:'harm',down:'harm'}},
+  v:{'drain:gpu-node-3':'fix',drain:'noop',up:'help',restart:'noop',uncordon:'harm',down:'harm','chk:deep':'help','lb:eject':'help','lb:leastconn':'harm'}},
  drift:{name:'Catch-rate drop',
   page:'Risk team: fraud catch-rate down sharply since this morning. Infra dashboards look green.',
   chg:[{id:'etl',ago:40,who:'data eng',what:'merchant-enrichment v3.2: rename column mcc → merchant_category_code'}],
@@ -408,7 +477,7 @@ const SC={
  hot:{name:'Tail latency',
   page:'fraud-score p99 is over 600 ms and burning budget fast, while p50 looks normal. Traffic is a little up, and there was a deploy this morning.',
   chg:[{id:'cve',ago:35,who:'platform',what:'model-server base image patched (CVE-2026-31337 in libjpeg)'},{id:'logs',ago:18,who:'observability',what:'Request log sampling 1% → 5%'}],
-  rv:{cve:S=>log(S,'deploy','warn','model-server image reverted to unpatched base (CVE-2026-31337 reopened); rolling update'),logs:S=>log(S,'observability','info','request log sampling back to 1%')},
+  rv:{cve:S=>{S.sec.cveOpen=true;log(S,'deploy','warn','model-server image reverted to unpatched base (CVE-2026-31337 reopened); rolling update');},logs:S=>log(S,'observability','info','request log sampling back to 1%')},
   setup(S){S.nodes[1].slow=1.25;S.spikeTo=1.12;},
   tick(S,e){if(e%17===8&&S.nodes[1].slow>1&&!S.nodes[1].cord)log(S,'dcgm-exporter','info','gpu-node-2 DCGM_FI_DEV_CLOCK_THROTTLE_REASONS=0x48');
     if(e%7===3)log(S,'gateway','warn',`latency p50 ${Math.round(S.m.p50)} ms, p99 ${Math.round(S.m.p99)} ms, errors ${(S.m.err*100).toFixed(2)}%`);},
@@ -416,7 +485,7 @@ const SC={
   hints:['p50 is fine and p99 is not, so some requests are slow, not all of them. Trace a few requests and compare pods.','The slow pods share a node. Check nvidia-smi.','gpu-node-2 is thermally throttling (a failed fan). Drain it; its pods move to the spare node.'],
   root:'A failed fan on gpu-node-2 made both its GPUs throttle to about 880 MHz. Round-robin load balancing kept giving them a full share of traffic, so those two pods queued up and pushed p99 over target while p50 stayed normal.',
   ideal:'Trace requests to find the slow pods, see that they share a node, confirm thermal throttling with nvidia-smi, drain the node. Neither the deploy nor the logging change was involved, and reverting a security patch reopens a CVE. Follow-ups: alert on clock-throttle reasons, least-request load balancing with outlier ejection.',
-  v:{'drain:gpu-node-2':'fix',drain:'noop',up:'help','rev:cve':'harm','rev:logs':'noop',restart:'noop',rollback:'noop',shedOn:'noop',down:'harm',batch32:'harm',batch64:'harm'}},
+  v:{'drain:gpu-node-2':'fix',drain:'noop',up:'help','rev:cve':'harm','lb:weight':'help','lb:leastconn':'help','lb:eject':'help','rev:logs':'noop',restart:'noop',rollback:'noop',shedOn:'noop',down:'harm',batch32:'harm',batch64:'harm'}},
 
  retry:{name:"It won't come back",
   page:'fraud-score is saturated: traffic about 4× normal and most requests timing out. A feature store failover 10 minutes ago has finished, but nothing has recovered.',
@@ -436,15 +505,15 @@ const SC={
   chg:[{id:'v42',ago:140,who:'ml-platform',what:'fraud-score v41 → v42 (weekly retrain)'},{id:'bypass',ago:55,who:'partnerships',what:'gateway: add partner-ledgerly to request-size-limit bypass list (bulk API)'}],
   rv:{v42:doRollback,bypass:S=>{S.poison=false;log(S,'gateway','info','partner-ledgerly removed from bypass list; requests over 16 KB now rejected with 413');}},
   setup(S){S.reg.v42={auc:.933};S.nv=43;S.prev='v41';S.ver='v42';S.pods.forEach(p=>p.ver='v42');S.poison=true;},
-  tick(S,e){if(!S.poison||e%4)return;const L=S.pods.filter(p=>p.st==='ok');if(!L.length)return;const p=L[Math.floor(Math.random()*L.length)],rq='r-'+Math.random().toString(36).slice(2,7);
+  tick(S,e){if(!S.poison||S.sec.layers.waf||e%4)return;const L=S.pods.filter(p=>p.st==='ok');if(!L.length)return;const p=L[Math.floor(Math.random()*L.length)],rq='r-'+Math.random().toString(36).slice(2,7);
     if(Math.random()<.5)log(S,'model-server','warn',`${p.id}: tokenizing merchant_descriptor of 51,203 chars (${rq})`);
     crash(S,p,{req:rq,client:'partner-ledgerly',body:'48.2 KB',note:'merchant_descriptor 51,203 chars',alloc:31.4});
     if(Math.random()<.5)log(S,'gateway','info',`partner-ledgerly ${rq} → 502, client retrying`);},
-  fixed:S=>!S.poison,
+  fixed:S=>!S.poison||!!S.sec.layers.waf,
   hints:['GPU memory is flat right up to each crash, so this is neither a leak nor batch size. What was each pod doing when it died? Check the crash dumps.','Every crash follows a request from the same client with a huge payload. Rolling back v42 will not help: v41 tokenizes it the same way.','Revert the change that lets partner-ledgerly bypass the request size limit.'],
   root:'A partner was added to the gateway\'s size-limit bypass list. One of its requests carried a 51,000-character merchant descriptor; tokenizing it needed over 30 GB of GPU memory and killed whichever pod got it. The partner retried, so the same request walked through the fleet killing pods one at a time: a query of death.',
   ideal:'Use crash dumps to find what the crashes have in common, block the request by reverting the bypass, leave v42 alone. Follow-ups: cap input length inside the model server, quarantine any request that has crashed a pod twice.',
-  v:{'rev:bypass':'fix',up:'help','rev:v42':'noop',rollback:'noop',batch8:'noop',batch16:'noop',restart:'noop',down:'harm',batch64:'harm'}},
+  v:{'rev:bypass':'fix',waf:'fix',up:'help','rev:v42':'noop',rollback:'noop',batch8:'noop',batch16:'noop',restart:'noop',down:'harm',batch64:'harm'}},
 
  skew:{name:'Europe only',
   page:'Risk ops: false declines up 40% in Europe this afternoon. The US looks normal. No model alert has fired.',
@@ -482,7 +551,7 @@ const SC={
   hints:['Two things are wrong. Which pods return errors, and when did they appear? Compare kubectl get pods with nvidia-smi.','gpu-node-4 has a dead GPU. It sat empty overnight, so nothing noticed until the scale-up put new pods on it.','Drain gpu-node-4, turn on load shedding, and keep scaling to about 14 replicas.'],
   root:'A GPU on gpu-node-4 failed overnight, but the node was empty so nothing broke. When the surge hit and replicas were added, the scheduler filled the empty node first, and the new pods returned CUDA errors while passing their health checks.',
   ideal:'Notice the new errors came from the new pods, find the dead GPU, drain the node, keep scaling with shedding on while capacity arrives. Follow-ups: GPU burn-in checks before a node accepts pods, alert on Xid even on idle nodes.',
-  v:{'drain:gpu-node-4':'fix',drain:'noop',up:'help',shedOn:'help',restart:'noop',down:'harm',uncordon:'harm',batch64:'harm'}}
+  v:{'drain:gpu-node-4':'fix',drain:'noop',up:'help',shedOn:'help','chk:deep':'help','lb:eject':'help','lb:leastconn':'harm',restart:'noop',down:'harm',uncordon:'harm',batch64:'harm'}}
 };
 
 /* ---------- simulation ---------- */
@@ -524,19 +593,23 @@ function tick(S){
     S.train=null;
   }
 
+  Agents.sim(S,api);
   // metrics
   const live=p=>p.node>=0&&(p.st==='ok'||(p.st==='start'&&p.surge));
-  const good=S.pods.filter(p=>live(p)&&S.nodes[p.node].ok),bad=S.pods.filter(p=>live(p)&&!S.nodes[p.node].ok);
+  const W={};for(const p of S.pods)if(live(p))W[p.id]=Agents.route(S,p,api);
+  const inR=S.pods.filter(p=>live(p)&&W[p.id]>0);
+  const good=inR.filter(p=>S.nodes[p.node].ok),bad=inR.filter(p=>!S.nodes[p.node].ok);
+  const wG=good.reduce((a,p)=>a+W[p.id],0),wB=bad.reduce((a,p)=>a+W[p.id],0),secL=Agents.latency(S);
   const org=420*(1+.08*Math.sin(S.t/37))*S.spike*rnd(.98,1.02),rps=org*(S.retry?S.amp:1);
-  const nAll=good.length+bad.length,fb=nAll?bad.length/nAll:0;
+  const fb=wG+wB?wB/(wG+wB):0;
   const capOf=p=>cap(p.b)/(S.nodes[p.node].slow||1);
   const capG=good.reduce((a,p)=>a+capOf(p),0);
   const fs=S.cache?2:S.brown?rnd(290,360):rnd(6,9),fsErr=S.cache?0:S.brown?.035:0;
   let shed=0,tmo=0,u=0,p50=2000,p99=2000;const lat={},pu={};
   if(capG){let a=rps*(1-fb);if(S.shed){const lim=.85*capG;if(a>lim){shed=1-lim/a;a=lim;}}u=a/capG;
-    const share=a/good.length,ls=[];let to=0;
-    for(const p of good){const sl=S.nodes[p.node].slow||1,ui=share/capOf(p),b=baseL(p.b)*sl;let w;if(ui<.97)w=b*.5*ui**3/(1-ui);else{to+=1-.97/ui;w=2000;}const l=Math.min(2000,5+fs+b+w);lat[p.id]=Math.round(l);pu[p.id]=+ui.toFixed(3);ls.push(l);}
-    ls.sort((x,y)=>x-y);tmo=to/good.length;p50=ls[Math.floor(ls.length/2)];p99=Math.min(2000,ls[ls.length-1]*1.7+(S.brown&&!S.cache?260:0));}
+    const ls=[];let to=0;
+    for(const p of good){const sl=S.nodes[p.node].slow||1,ui=a*W[p.id]/wG/capOf(p),b=baseL(p.b)*sl;let w;if(ui<.97)w=b*.5*ui**3/(1-ui);else{to+=W[p.id]/wG*(1-.97/ui);w=2000;}const l=Math.min(2000,5+fs+secL+b+w);lat[p.id]=Math.round(l);pu[p.id]=+ui.toFixed(3);ls.push(l);}
+    ls.sort((x,y)=>x-y);tmo=to;p50=ls[Math.floor(ls.length/2)];p99=Math.min(2000,ls[ls.length-1]*1.7+(S.brown&&!S.cache?260:0));}
   else tmo=1;
   let err=fb+(1-fb)*(shed+(1-shed)*tmo);err=err+(1-err)*fsErr;
   const slow=p99<=300?.01*(p99/300)**8:Math.min(1,.01*(p99/300)**3);
@@ -556,6 +629,7 @@ function tick(S){
   if(sc)S.peak=Math.max(S.peak,burn);
   const H=S.hist;
   [['rps',rps],['p99',p99],['err',badF*100],['mem',memMax],['psi',psi],['auc',auc]].forEach(([k,v])=>{H[k].push(v);if(H[k].length>HIST)H[k].shift();});
+  Agents.post(S,api);
 
   if(sc){
     const ok=sc.fixed(S)&&burn<2.5&&auc>=.905&&good.length>0;
@@ -578,16 +652,23 @@ function finish(S){
 }
 
 /* ---------- actions ---------- */
-function act(id,label,fn){
+function act(id,label,fn,who,neutral){
   if(S.pm)return;
   const sc=S.scen?SC[S.scen]:null;
   let v=null;
-  if(sc){v=sc.v[id]??sc.v[id.split(':')[0]];if(typeof v==='function')v=v(S);v=v||'noop';}
+  if(sc){v=sc.v[id]??sc.v[id.split(':')[0]];if(typeof v==='function')v=v(S);v=v||neutral||'noop';}
   fn();
-  if(sc){S.acts.push({t:S.t-S.sAt,label,v});if(v==='harm')S.harms++;}
+  if(sc){S.acts.push({t:S.t-S.sAt,label,v,who:who||'you'});if(v==='harm')S.harms++;}
   render();
 }
-const VL={fix:'Fixed it',help:'Mitigated',noop:'No effect',harm:'Made it worse',look:'Investigated'};
+const VL={fix:'Fixed it',help:'Mitigated',noop:'No effect',harm:'Made it worse',look:'Investigated',agent:'Housekeeping',sec:'Hardening'};
+const api={
+  act,log,rolling,baseL,capOf:p=>cap(p.b)/(S.nodes[p.node].slow||1),
+  drain:(S,i)=>drainNode(S,i),
+  incidentOpen:S=>!!(S.scen&&!S.pm),
+  impact:S=>{const sc=S.scen&&!S.pm?SC[S.scen]:null;return !!(sc&&!sc.fixed(S))||S.m.burn>=2||S.m.auc<.905;},
+  snap:S=>({err:S.m.err,p99:S.m.p99,burn:S.m.burn,amp:S.amp,auc:S.m.auc})
+};
 
 $('up').onclick=()=>act('up',`Scale to ${Math.min(16,S.target+1)}`,()=>{S.target=Math.min(16,S.target+1);log(S,'you','info',`kubectl scale deploy/fraud-score --replicas=${S.target}`);});
 $('down').onclick=()=>act('down',`Scale to ${Math.max(1,S.target-1)}`,()=>{S.target=Math.max(1,S.target-1);log(S,'you','info',`kubectl scale deploy/fraud-score --replicas=${S.target}`);});
@@ -596,12 +677,14 @@ $('restart').onclick=()=>act('restart','Rolling restart',()=>{rolling(S,{});log(
 $('shed').onclick=()=>act(S.shed?'shedOff':'shedOn',S.shed?'Shedding off':'Shedding on',()=>{S.shed=!S.shed;log(S,'you','info',`gateway load shedding ${S.shed?'on (reject low-priority above 85% capacity)':'off'}`);});
 $('rollback').onclick=()=>act('rollback',S.canary?`Abort canary ${S.canary.ver}`:`Roll back to ${S.prev}`,()=>doRollback(S));
 $('promote').onclick=()=>{if(S.canary)act('promote',`Promote ${S.canary.ver}`,()=>promote(S));};
-$('drain').onclick=()=>{const i=+$('node').value,n=S.nodes[i];if(!n||n.cord)return;act('drain:'+n.id,`Drain ${n.id}`,()=>{n.cord=true;const ev=onNode(S,i);ev.forEach(p=>{p.node=-1;p.st='pend';p.tm=0;p.roll=0;p.surge=false;if(p.nx){Object.assign(p,p.nx);p.nx=null;}});log(S,'k8s','info',`node/${n.id} cordoned; evicted ${ev.length} pods`);});};
+$('drain').onclick=()=>{const i=+$('node').value,n=S.nodes[i];if(!n||n.cord)return;act('drain:'+n.id,`Drain ${n.id}`,()=>drainNode(S,i));};
 $('uncordon').onclick=()=>{const i=+$('node').value,n=S.nodes[i];if(!n||!n.cord)return;act('uncordon',`Uncordon ${n.id}`,()=>{n.cord=false;log(S,'k8s','info',`node/${n.id} uncordoned`);});};
 $('rbud').onclick=()=>act(S.retryCap?'rbudOff':'rbudOn',S.retryCap?'Retry budget off':'Retry budget on',()=>{S.retryCap=!S.retryCap;log(S,'you','info',`gateway retry budget ${S.retryCap?'on: requests with x-retry-attempt beyond 10% of traffic get 429 without reaching the model':'off'}`);});
 $('cache').onclick=()=>act(S.cache?'cacheOff':'cacheOn',S.cache?'Feature cache off':'Feature cache on',()=>{S.cache=!S.cache;log(S,'you','info',`feature fetch: ${S.cache?'serve from local cache (TTL 30 min)':'online store'}`);});
 $('impute').onclick=()=>act(S.impute?'imputeOff':'imputeOn',S.impute?'Imputation off':'Imputation on',()=>{S.impute=!S.impute;log(S,'you','info',`feature-validator action=${S.impute?'impute (training median)':'warn'}`);});
 $('etl').onclick=()=>act('etl','Revert feature ETL',()=>{if(S.etl){S.etl=false;log(S,'upstream','info','merchant-enrichment reverted to v3.1; merchant_category null_rate 0.009');}else log(S,'upstream','info','merchant-enrichment: already on last good version');});
+for(const b of document.querySelectorAll('#hachk button'))b.onclick=()=>{const c=b.dataset.c;if(c===S.lb.chk)return;act('chk:'+c,`HAProxy check: ${b.textContent}`,()=>{S.lb.chk=c;log(S,'you','info',`haproxy backend fraud_score: ${c==='deep'?'external-check gpu_infer_probe.sh':c==='http'?'option httpchk GET /healthz':'tcp-check'}; reloaded`);});};
+for(const b of document.querySelectorAll('#haalg button'))b.onclick=()=>{const a=b.dataset.a;if(a===S.lb.algo)return;act('lb:'+a,`HAProxy balance ${a}`,()=>{S.lb.algo=a;log(S,'you','info',`haproxy backend fraud_score: balance ${a}; reloaded`);});};
 $('creds').onclick=()=>act('creds','Rotate credentials',()=>{S.creds=false;log(S,'you','info','Rotated risk-feature-lake credentials for airflow');});
 $('retrain').onclick=()=>{if(S.train){log(S,'airflow','info','train_daily already running');render();return;}act('retrain','Retrain',()=>{S.train={tm:S.creds?4:25,fail:S.creds};log(S,'airflow','info','train_daily triggered manually');});};
 
@@ -643,6 +726,7 @@ const TOOLS=[
    const C=[['checkout-web',.58,sdk?'SDK 5.1: timeout 250 ms, 3 retries, no backoff':'SDK 5.0: timeout 1000 ms, 1 retry, backoff','1.2 KB'],['mobile-app',.27,'timeout 1500 ms','0.9 KB'],['merchant-batch',.14,'timeout 5000 ms','1.4 KB'],['partner-ledgerly',.01,S.poison?'timeout 2000 ms, size limit bypassed':'timeout 2000 ms',S.poison?'48.2 KB':'3.1 KB']];
    return pad('client',18)+pad('req/s',8)+pad('retries',9)+pad('errors',8)+pad('max body',10)+'config\n'+C.map(([n,sh,cfg,mb])=>{const r=o*sh+(n==='checkout-web'?ex:0),rt=n==='checkout-web'&&r?ex/r:.01,er=n==='partner-ledgerly'&&S.poison?1:S.m.err;return pad(n,18)+pad(Math.round(r),8)+pad(Math.round(rt*100)+'%',9)+pad((er*100).toFixed(er<.01?2:0)+'%',8)+pad(mb,10)+cfg;}).join('\n')+`\n\norganic (first-attempt) traffic ${Math.round(o)} req/s, total ${Math.round(S.m.rps)} req/s`;}]
 ];
+TOOLS.push(...Agents.tools().map(([id,l,fn])=>[id,l,S=>fn(S,api)]));
 $('tools').innerHTML=TOOLS.map(([id,l])=>`<button data-tool="${id}">${esc(l)}</button>`).join('');
 $('tools').addEventListener('click',e=>{const id=e.target.dataset&&e.target.dataset.tool;if(!id||!S.m.lat)return;const [,l,fn]=TOOLS.find(x=>x[0]===id);
   $('out').textContent=fn(S);$('outh').textContent=`$ ${l}   (${clock(S.t)})`;
@@ -659,22 +743,12 @@ function warm(S,n){for(let i=0;i<n;i++)tick(S);return S;}
 
 /* ---------- render ---------- */
 function alerts(S){
-  const m=S.m,a=[];
-  if(m.burn>=14.4)a.push(['crit',`SLO fast burn: ${m.burn.toFixed(0)}× budget rate over 5 min`]);
-  else if(m.burn>=6)a.push(['warn',`SLO slow burn: ${m.burn.toFixed(1)}× budget rate`]);
-  const cl=S.pods.filter(p=>p.st==='crash').length;if(cl)a.push(['crit',`${cl} pod${cl>1?'s':''} OOMKilled / CrashLoopBackOff`]);
-  if(m.p99>300)a.push(['warn',`p99 latency ${Math.round(m.p99)} ms (target 300)`]);
-  if(m.err>.01)a.push(['warn',`5xx and timeouts ${(m.err*100).toFixed(1)}%`]);
-  if(m.auc<.9)a.push(['crit',`Estimated AUC ${m.auc.toFixed(3)} below 0.900 quality SLO`]);
-  if(m.psi>.2)a.push(['warn',`Input drift PSI ${m.psi.toFixed(2)} (threshold 0.20)`]);
-  if(S.fresh>48)a.push(['warn',`Model is ${Math.round(S.fresh)} h old (target under 24 h)`]);
-  if(m.fs>100)a.push(['warn',`Feature store p99 ${Math.round(m.fs)} ms`]);
-  const pend=S.pods.filter(p=>p.st==='pend').length;if(pend)a.push(['warn',`${pend} pod${pend>1?'s':''} Pending, waiting for GPU nodes`]);
+  const a=Agents.alerts(S,api);
   const scn=S.scen&&!S.pm?SC[S.scen]:null;if(scn&&scn.alerts)a.unshift(...scn.alerts(S));
-  if(m.org&&m.rps>1.5*420*(1+.08*Math.sin(S.t/37)))a.push(['warn',`Traffic ${(m.rps/(420*(1+.08*Math.sin(S.t/37)))).toFixed(1)}× forecast`]);
   return a;
 }
 
+function waiting(S){const n=Object.values(S.ag).reduce((a,x)=>a+x.props.length,0);return n?` <a href="#agents" class="live">${n} agent proposal${n>1?'s':''} waiting for approval.</a>`:'';}
 function render(){
   const m=S.m;
   $('clock').textContent=clock(S.t);
@@ -686,11 +760,12 @@ function render(){
     $('pager').dataset.k=key;
     $('pager').innerHTML=sc&&!S.pm?`<div class="msg" id="pmsg"></div><button id="hint" ${S.shown>=sc.hints.length?'disabled':''}>Hint (${sc.hints.length-S.shown} left)</button>${sc.hints.slice(0,S.shown).map((x,i)=>`<div class="hint"><b>Hint ${i+1}.</b> ${esc(x)}</div>`).join('')}`:'<div class="msg" id="pmsg"></div>';
   }
-  $('pmsg').innerHTML=sc&&!S.pm?`<span class="live">Paged ${S.t-S.sAt} min ago.</span> <b>${S.hidden?'Unknown incident':esc(sc.name)}:</b> ${esc(sc.page)}${S.stable?` <span class="sub">Looks stable, confirming (${S.stable}/10)…</span>`:''}`:`<b>Quiet shift.</b> fraud-score is serving about ${Math.round(m.rps)} req/s on ${m.good} A100 replicas. Pick a scenario and press Start, or poke the levers to see how the system responds.`;
+  $('pmsg').innerHTML=sc&&!S.pm?`<span class="live">Paged ${S.t-S.sAt} min ago.</span> <b>${S.hidden?'Unknown incident':esc(sc.name)}:</b> ${esc(sc.page)}${S.stable?` <span class="sub">Looks stable, confirming (${S.stable}/10)…</span>`:''}${waiting(S)}`:`<b>Quiet shift.</b> fraud-score is serving about ${Math.round(m.rps)} req/s on ${m.good} A100 replicas. Pick a scenario and press Start, or poke the levers to see how the system responds.${waiting(S)}`;
   // flow
   $('flow').innerHTML=[
     ['Clients',`${Math.round(m.rps)}`,'req/s, card authorisations',m.rps>700],
     ['Gateway',S.shed?`${(m.shedF*100).toFixed(0)}% shed`:`${(m.err*100).toFixed(m.err<.01?2:1)}%`,S.shed?'load shedding on':'errors and timeouts',m.err>.01],
+    (()=>{const sv=Object.values(S.lb.srv),up=sv.filter(x=>x.st==='UP'&&!x.maint).length;return ['HAProxy',`${up}/${sv.length} UP`,`${S.lb.chk==='deep'?'GPU probe':S.lb.chk==='http'?'httpchk /healthz':'TCP check'} · ${S.lb.algo}`,up<sv.length];})(),
     ['Feature store',`${Math.round(m.fs)} ms`,S.cache?'local cache, up to 30 min stale':S.etl?'merchant_category 38% null':'Redis online lookups',m.fs>100||S.etl]
   ].map(([t,v,s,w])=>`<div class="hop${w?' warn':''}"><small>${t}</small><strong>${esc(v)}</strong><small>${esc(s)}</small></div>`).join('');
   // nodes
@@ -699,7 +774,8 @@ function render(){
     const st=n.prov?`provisioning ${n.prov}m`:n.cord?'cordoned':!n.ok?'Xid 79':'Ready';
     const slots=[0,1].map(k=>{const p=ps[k];if(!p)return `<div class="pod free">${n.prov?'':'free'}</div>`;
       const mem=memOf(p),bad=p.st==='ok'&&!n.ok;const c=p.st==='crash'?'crash':bad?'bad':p.st==='start'?'start':'';
-      const lab=p.st==='crash'?(p.rs>1?`CrashLoop ${p.tm}m`:'OOMKilled'):bad?'CUDA errors':p.st==='start'?(p.surge?`replacing ${p.tm}m`:`starting ${p.tm}m`):p.roll>0?'update queued':'serving';
+      const sv=S.lb.srv[p.id],lb=sv&&p.st!=='crash'?(sv.maint?' · LB maint':sv.st!=='UP'?' · LB down':sv.w<100?` · wt ${sv.w}`:''):'';
+      const lab=(p.st==='crash'?(p.rs>1?`CrashLoop ${p.tm}m`:'OOMKilled'):bad?'CUDA errors':p.st==='start'?(p.surge?`replacing ${p.tm}m`:`starting ${p.tm}m`):p.roll>0?'update queued':'serving')+lb;
       return `<div class="pod ${c}"><i>${esc(p.id)}</i>${esc(p.ver)} · b${p.b}<br><span class="${mem>36&&p.st!=='crash'?'hi':''}">${esc(lab)}</span><div class="m" title="${mem.toFixed(1)} of 40 GB"><b style="width:${Math.min(100,mem/40*100)}%"></b></div></div>`;}).join('');
     return `<div class="node ${cls}"><header>${esc(n.id)}<span>${st}</span></header><div class="slots">${slots}</div></div>`;}).join('');
   const pend=S.pods.filter(p=>p.st==='pend').length;
@@ -718,13 +794,17 @@ function render(){
     ['Good requests',(100-m.bad*100).toFixed(m.bad<.01?2:1)+'%',m.bad>.001],
     ['Estimated AUC',m.auc.toFixed(3),m.auc<.9],
     ['Replicas serving',`${m.good} of ${S.target}`,m.good<S.target],
-    ['GPU spend',`$${Math.round(m.cost)}/h`,false]
+    ['GPU spend',`$${Math.round(m.cost)}/h`,false],
+    ['Security posture',`${S.sec.score??'–'}/100`,(S.sec.score??100)<60],
+    ['Alert precision, 60 min',S.obs.prec==null?'–':Math.round(S.obs.prec*100)+'%',S.obs.prec!=null&&S.obs.prec<.5]
   ].map(([t,v,x])=>`<div class="${x?'x':''}"><b>${v}</b><span>${t}</span></div>`).join('');
   const al=alerts(S);
   $('alerts').innerHTML=al.length?al.map(([l,t])=>`<li class="${l}">${esc(t)}</li>`).join(''):'<li class="ok">Nothing firing</li>';
   // controls
   $('rep').textContent=S.target;
   for(const b of document.querySelectorAll('#batch button'))b.setAttribute('aria-pressed',+b.dataset.b===S.batch);
+  for(const b of document.querySelectorAll('#hachk button'))b.setAttribute('aria-pressed',b.dataset.c===S.lb.chk);
+  for(const b of document.querySelectorAll('#haalg button'))b.setAttribute('aria-pressed',b.dataset.a===S.lb.algo);
   $('shed').setAttribute('aria-pressed',S.shed);$('rbud').setAttribute('aria-pressed',S.retryCap);$('cache').setAttribute('aria-pressed',S.cache);$('impute').setAttribute('aria-pressed',S.impute);
   $('rollback').textContent=S.canary?`Abort canary ${S.canary.ver}`:`Roll back to ${S.prev}`;
   $('promote').disabled=!S.canary;
@@ -736,6 +816,7 @@ function render(){
   $('drain').disabled=!n||n.cord||n.prov>0;$('uncordon').disabled=!n||!n.cord;
   const ck=S.changes.map(c=>c.id+c.rev).join();
   if($('chg').dataset.k!==ck){$('chg').dataset.k=ck;$('chg').innerHTML=S.changes.slice().sort((x,y)=>x.ago-y.ago).map(c=>`<li class="${c.rev?'rev':''}"><div><b>${fmtAgo(c.ago)} before page</b> · ${esc(c.who)}<br>${esc(c.what)}</div><button data-rev="${esc(c.id)}" ${c.rev?'disabled':''}>${c.rev?'Reverted':'Revert'}</button></li>`).join('');}
+  Agents.render($('agents'),S,api,clock);
   drawCharts();renderLogs();renderActs();renderPM();
 }
 $('node').onchange=()=>render();
@@ -789,7 +870,8 @@ function renderPM(){
     <div><b>${p.pts}</b><span>score, ${p.hints} hint${p.hints===1?'':'s'}</span></div></div>
   <h3>Root cause</h3><p>${esc(p.root)}</p>
   <h3>A strong response</h3><p>${esc(p.ideal)}</p>
-  <h3>What you did</h3>
+  ${(()=>{const ag=p.acts.filter(a=>a.who&&a.who!=='you'&&a.v!=='look'),ap=ag.filter(a=>/^Approved /.test(a.label)).length;return ag.length?`<h3>Agent loops</h3><p>${ag.length} agent action${ag.length>1?'s':''} (${ap} approved by you, ${ag.length-ap} on their own): ${['fix','help','harm'].map(k=>`${ag.filter(a=>a.v===k).length} ${VL[k].toLowerCase()}`).join(', ')}.</p>`:'';})()}
+  <h3>What you and the agents did</h3>
   <ul id="pmacts" style="list-style:none;padding:0;margin:0 0 16px;display:grid;gap:6px">${p.acts.length?p.acts.map(a=>`<li style="display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--rule);padding:4px 0"><span>+${a.t} min · ${esc(a.label)}</span><span class="chip ${a.v}">${VL[a.v]}</span></li>`).join(''):'<li class="sub">No actions: it resolved on its own.</li>'}</ul>
   <div class="row"><button id="again">Run it again</button><button id="close">Back to quiet shift</button></div></div>`;
 }
@@ -797,12 +879,14 @@ function renderPM(){
 /* ---------- loop ---------- */
 let last=0;
 function frame(ts){
-  if(S&&S.speed&&!S.pm&&ts-last>=1000/S.speed){last=ts;tick(S);render();}
+  if(S&&S.speed&&!S.pm&&ts-last>=1000/S.speed){last=ts;tick(S);Agents.step(S,api);render();}
   requestAnimationFrame(frame);
 }
 const HOT=window.claude?.hot;
 HOT?.snapshot?.(()=>S);
-const boot=d=>{S=d&&d.hist&&d.nodes&&d.changes?d:warm(fresh(),80);render();requestAnimationFrame(frame);};
+Agents.bind($('agents'),()=>S,api,()=>render());
+document.querySelector('.agents>.row').addEventListener('click',e=>{const m=e.target.dataset&&e.target.dataset.all;if(!m||!S)return;for(const a of Agents.mods)Agents.setMode(S,a.id,m,'set by on-call');render();});
+const boot=d=>{S=d&&d.hist&&d.nodes&&d.changes&&d.ag&&d.lb&&d.sec&&d.obs?d:warm(fresh(),80);render();requestAnimationFrame(frame);};
 HOT?.ready?HOT.ready(boot):boot(HOT?.data??null);
 }
 </script>

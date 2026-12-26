@@ -4,7 +4,7 @@ A browser game for practising SRE incident response on a machine-learning servin
 
 Pick an incident, read the alerts, charts and logs, run investigation commands, revert recent changes and pull runbook levers. Once the system has been stable for 10 minutes you get a postmortem: root cause, what a strong response looks like, your time to resolve, the error budget you burned, and a verdict on every action you took.
 
-It's a single HTML file with no build step and no dependencies. Open `index.html` in a browser, or use the hosted version on GitHub Pages.
+It's plain HTML and JavaScript with no build step and no dependencies: `index.html` plus one script per agent loop in `agents/`. Open `index.html` in a browser, or use the hosted version on GitHub Pages.
 
 ## What you can do
 
@@ -12,6 +12,22 @@ It's a single HTML file with no build step and no dependencies. Open `index.html
 - **Investigate:** `kubectl get pods`, `nvidia-smi`, request traces, feature stats by region, model scores by segment and version, crash dumps, gateway stats by client.
 - **Recent changes:** deploys and config changes from the last few days, each of which can be reverted.
 - **SLOs:** an error budget for 99.9% of requests under 300 ms, burn-rate alerts, and a model quality SLO (estimated AUC of at least 0.90).
+
+## Agent loops
+
+Three agents run alongside you. Each is its own module, and each runs its own observe → decide → act → verify loop on its own clock. Every agent has three modes: **Off**, **Advise** (the default: proposals wait for you to approve or dismiss them) and **Auto** (it acts on its own). The postmortem grades agent actions the same way it grades yours, so an agent that makes things worse costs you points.
+
+| Module | What it watches | What it can do |
+| --- | --- | --- |
+| `agents/haproxy.js`: HAProxy availability | An HAProxy tier in front of the pods: health check (TCP, `httpchk /healthz`, or the `gpu_infer_probe.sh` external check), rise/fall, weights, roundrobin or leastconn | Switch to the GPU probe, put failing servers in MAINT, cut weight on a slow node (only if the rest of the fleet can take the load), drain a node that keeps failing, enable a stick-table retry budget, restore healed servers. It never takes more than half the backends out of rotation |
+| `agents/hardening.js`: server hardening | Rotating scanners (nmap, trivy, kube-bench, lynis, Redis and gateway audits) and a CVE feed that publishes new vulnerabilities over time | Adds one security layer per loop, highest CVSS first: NetworkPolicy, sshd hardening, WAF with a body-size limit, Falco, cosign admission, mTLS, Pod Security. During an incident it freezes changes: anything that needs a restart waits, and a critical CVE gets a compensating control (a WAF virtual patch) instead |
+| `agents/observability.js`: alert tuning | Every alert rule, scored against real user impact over the last hour: precision, recall, flapping, detection delay. Rules that are off still run in shadow mode | Adds a `for:` window to flapping rules, raises noisy thresholds, demotes rules that are still noisy to tickets, turns on shadow rules that caught an incident with no false positives, and downgrades another agent from Auto to Advise if its actions keep failing verification or it oscillates. SLO burn-rate alerts are protected |
+
+`agents/runtime.js` is the shared loop: scheduling, proposals and approvals, verification, the trace and the cards. Each card includes the scripts and config behind it (`haproxy.cfg`, the health-check scripts, scanner commands, Prometheus rules).
+
+With every agent on Auto, the agents resolve *Intermittent 5xx*, *Tail latency*, *It won't come back* and *Rolling crashes* on their own, and in *Scaling makes it worse* they handle the dead GPU but leave the scaling to you. They have no playbook for the data and model scenarios, which still need a human.
+
+The HAProxy tier also adds two levers: the health-check type and the balance algorithm. Watch out for leastconn while servers are returning fast 500s.
 
 ## Scenarios
 
@@ -43,4 +59,4 @@ The scenarios are deliberately open-ended, so try not to read the source first.
 
 ## Notes
 
-Everything is simulated: traffic, latency, logs and the cluster. One tick is one minute of cluster time. GPU costs are approximate list prices.
+Everything is simulated: traffic, latency, logs, the cluster, the scanners and the CVEs (the CVE numbers are made up). One tick is one minute of cluster time. GPU costs are approximate list prices.
