@@ -264,7 +264,7 @@
    * cam: target (x, y, z), yaw and pitch (radians), k (zoom). Drag the background to orbit
    * (Shift-drag or right-drag to pan), wheel or pinch to zoom, arrow keys rotate, drag a node to move it. */
   let cv, cx, box, root, tip, W = 0, H = 0, dpr = 1, cam = { x: 0, y: 0, z: 0, yaw: -.6, pitch: .3, k: .9 }, moved = false, hover = -1, focus = -1, depth = 2, q = '', labels = 'near', drag = null,
-    sprites = {}, stars = null, parts = [], last = 0, errRate = 0, hl = null, view = 'layers', spin = true, onSel = null;
+    sprites = {}, stars = null, parts = [], last = 0, errRate = 0, hl = null, view = 'layers', spin = true, spinHold = 0, onSel = null;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduce) spin = false;
   // layers, top to bottom: edge traffic, serving and inference, training fleet, data lake, features and pipelines, security and alerting, control plane
@@ -283,8 +283,39 @@
   function starfield() {
     stars = document.createElement('canvas'); stars.width = W * dpr; stars.height = H * dpr; const g = stars.getContext('2d');
     const bg = g.createRadialGradient(W * dpr * .5, H * dpr * .45, 0, W * dpr * .5, H * dpr * .5, Math.max(W, H) * dpr * .75);
-    bg.addColorStop(0, '#2a1712'); bg.addColorStop(.55, '#160e0b'); bg.addColorStop(1, '#0b0706'); g.fillStyle = bg; g.fillRect(0, 0, stars.width, stars.height);
-    for (let i = 0; i < W * H / 2600; i++) { g.fillStyle = `rgba(255,240,230,${Math.random() * .35})`; const r = Math.random() * 1.1 * dpr; g.fillRect(Math.random() * stars.width, Math.random() * stars.height, r, r); }
+    bg.addColorStop(0, '#0b1430'); bg.addColorStop(.5, '#050a1a'); bg.addColorStop(1, '#010309'); g.fillStyle = bg; g.fillRect(0, 0, stars.width, stars.height);
+    // faint dust that never moves, under the star sphere
+    for (let i = 0; i < W * H / 1800; i++) { g.fillStyle = `rgba(190,215,255,${Math.random() * .12})`; const r = Math.random() * dpr; g.fillRect(Math.random() * stars.width, Math.random() * stars.height, r, r); }
+  }
+  // ---------- deep space: a star sphere around the camera that turns with it, plus nebulae ----------
+  // Stars sit at infinity, so only the camera's rotation moves them: spinning the graph feels like drifting through a cluster.
+  let SKY = null, NEB = null;
+  function makeSky() {
+    SKY = []; const COL = ['#d7e6ff', '#ffffff', '#fff1d6', '#b4ccff', '#ffd9ec', '#c8fff6'];
+    const pole = [Math.sin(.5), Math.cos(.5), 0]; // the galactic plane is tilted a little
+    for (let i = 0; i < 5200; i++) {
+      let u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, s = Math.sqrt(1 - u * u), x = s * Math.cos(th), y = u, z = s * Math.sin(th);
+      if (i % 5 < 2) { const d = x * pole[0] + y * pole[1] + z * pole[2], k = d * (1 - .12); x -= pole[0] * k; y -= pole[1] * k; z -= pole[2] * k; const n = Math.hypot(x, y, z); x /= n; y /= n; z /= n; }
+      const m = Math.random() ** 4; SKY.push([x, y, z, .35 + m * 1.9, Math.random() * 6.283, COL[i % COL.length], .25 + m * .75]);
+    }
+    const blob = (c1, c2) => { const S = 256, cv2 = document.createElement('canvas'); cv2.width = cv2.height = S; const g = cv2.getContext('2d'), gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+      gr.addColorStop(0, c1); gr.addColorStop(.45, c2); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, S, S); return cv2; };
+    const P = [blob('rgba(140,90,255,.30)', 'rgba(70,40,160,.10)'), blob('rgba(60,220,255,.24)', 'rgba(20,90,160,.08)'), blob('rgba(255,90,170,.20)', 'rgba(120,30,90,.07)'), blob('rgba(255,170,90,.16)', 'rgba(120,60,30,.05)')];
+    NEB = [];
+    for (let i = 0; i < 14; i++) { const th = i / 14 * Math.PI * 2 + Math.random() * .4, x = Math.cos(th), z = Math.sin(th), y = (Math.random() - .5) * .25 - x * .4;
+      const n = Math.hypot(x, y, z); NEB.push([x / n, y / n, z / n, .35 + Math.random() * .55, P[i % P.length]]); }
+  }
+  function drawSky(ts) {
+    if (!SKY) makeSky();
+    const cy = Math.cos(cam.yaw * .6), sy = Math.sin(cam.yaw * .6), cp = Math.cos(cam.pitch * .6 - .15), sp = Math.sin(cam.pitch * .6 - .15), F = Math.max(W, H) * .8, ox = W / 2, oy = H / 2, t = ts / 1000;
+    const pr = (x, y, z) => { const x1 = cy * x - sy * z, z1 = sy * x + cy * z, y2 = cp * y - sp * z1, z2 = sp * y + cp * z1; return z2 > .08 ? [ox + x1 / z2 * F, oy + y2 / z2 * F, z2] : null; };
+    cx.globalCompositeOperation = 'lighter';
+    for (const [x, y, z, sc, img] of NEB) { const p = pr(x, y, z); if (!p) continue; const r = F * sc / p[2]; if (p[0] < -r || p[0] > W + r || p[1] < -r || p[1] > H + r) continue; cx.globalAlpha = .9; cx.drawImage(img, p[0] - r, p[1] - r, r * 2, r * 2); }
+    for (const [x, y, z, r, ph, c, a] of SKY) { const p = pr(x, y, z); if (!p || p[0] < 0 || p[0] > W || p[1] < 0 || p[1] > H) continue;
+      const tw = reduce ? 1 : .7 + .3 * Math.sin(t * (1.2 + ph % 1.7) + ph); cx.globalAlpha = a * tw; cx.fillStyle = c;
+      if (r > 1.5) { cx.beginPath(); cx.arc(p[0], p[1], r * .8, 0, 7); cx.fill(); cx.globalAlpha = a * tw * .35; cx.fillRect(p[0] - r * 3, p[1] - .4, r * 6, .8); cx.fillRect(p[0] - .4, p[1] - r * 3, .8, r * 6); }
+      else cx.fillRect(p[0] - r / 2, p[1] - r / 2, r, r); }
+    cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
   }
   function resize() { const r = box.getBoundingClientRect(); W = r.width; H = r.height; dpr = Math.min(2, devicePixelRatio || 1); cv.width = W * dpr; cv.height = H * dpr; starfield(); }
   // world → camera space (rotate about the target by yaw, then pitch)
@@ -346,7 +377,7 @@
     if (!W || !G.N.length || X.length !== G.N.length) return;
     const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts;
     if (!worker) { core.step(); ({ X, Y, Z } = core.get()); }
-    if (spin && view !== '2d' && !drag && hover < 0) cam.yaw += dt * .09;
+    if (spin && view !== '2d' && !drag && hover < 0 && ts > spinHold) cam.yaw += dt * .09 * Math.min(1, (ts - spinHold) / 1500);
     if (!moved && focus < 0) fit(true);
     if (focus >= 0 && moved === 'fly') { cam.x += (X[focus] - cam.x) * .08; cam.y += (Y[focus] - cam.y) * .08; cam.z += ((Z[focus] || 0) - cam.z) * .08; cam.k += (Math.max(cam.k, 1.4) - cam.k) * .05; }
     project();
@@ -354,7 +385,7 @@
     hl = sel; const sq = q ? G.N.map(match) : null;
     const vis = i => sel ? sel.has(i) : sq ? sq[i] : true;
     cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.globalCompositeOperation = 'source-over'; cx.globalAlpha = 1;
-    cx.drawImage(stars, 0, 0, W, H);
+    cx.drawImage(stars, 0, 0, W, H); drawSky(ts);
     // cluster halos (world centroids, projected)
     const cs = {}; G.N.forEach((n, i) => { const c = cs[n.cl] = cs[n.cl] || { x: 0, y: 0, z: 0, n: 0, r: 0 }; c.x += X[i]; c.y += Y[i]; c.z += Z[i] || 0; c.n++; });
     for (const [k, c] of Object.entries(cs)) { c.x /= c.n; c.y /= c.n; c.z /= c.n; G.N.forEach((n, i) => { if (n.cl === k) c.r += Math.hypot(X[i] - c.x, Y[i] - c.y, (Z[i] || 0) - c.z) / c.n; }); const [sx, sy, f] = toS(c.x, c.y, c.z); c.sx = sx; c.sy = sy; c.f = f; }
@@ -413,10 +444,10 @@
       if (view === 'layers' && solo.has(TIER[k])) continue; // the floor label names it
       if ((sel || q) && (c.sx < LL || c.sx > W - IR || ly < IT + 8 || ly > H - IB - 30)) continue;
       const lx = Math.max(LL + 80, Math.min(W - IR - 80, c.sx)), ly2 = Math.max(IT + 14, Math.min(H - IB - 30, ly)); c.lab = [lx, ly2];
-      want.push({ key: 'c' + k, ax: c.sx, ay: c.sy, rx: lx, ry: ly2, text: `${CL[k].name} · ${c.n}`, font: '700 13px "Instrument Sans",system-ui,sans-serif', fs: 13, align: 'center', color: CL[k].c, a: sel || sq ? .35 : .92, k: .08 }); }
-    for (const f of floors) { if (!f.lp) continue; cx.font = '800 13px "Sofia Sans Condensed","Instrument Sans",system-ui,sans-serif';
+      want.push({ key: 'c' + k, ax: c.sx, ay: c.sy, rx: lx, ry: ly2, text: `${CL[k].name} · ${c.n}`, font: '600 13px "Chakra Petch","Instrument Sans",system-ui,sans-serif', fs: 13, align: 'center', color: CL[k].c, a: sel || sq ? .35 : .92, k: .08 }); }
+    for (const f of floors) { if (!f.lp) continue; cx.font = '600 12.5px "Chakra Petch","Sofia Sans Condensed",system-ui,sans-serif';
       const tx = TIERNAME[f.t].toUpperCase() + (f.one ? ` · ${f.n.toLocaleString('en-US')}` : ''), x = Math.max(LL + 8 + cx.measureText(tx).width + tx.length, f.lp[0] - 10), y = f.lp[1]; if (y < IT + 10 || y > H - IB - 8 || f.lp[0] > W - IR) continue;
-      want.push({ key: 'f' + f.t, ax: x, ay: y, rx: x, ry: y, text: tx, font: '800 13px "Sofia Sans Condensed","Instrument Sans",system-ui,sans-serif', fs: 13, align: 'right', color: f.col, a: sel || sq ? .4 : .95, k: .22, track: 1 }); }
+      want.push({ key: 'f' + f.t, ax: x, ay: y, rx: x, ry: y, text: tx, font: '600 12.5px "Chakra Petch","Sofia Sans Condensed",system-ui,sans-serif', fs: 13, align: 'right', color: f.col, a: sel || sq ? .4 : .95, k: .22, track: 1 }); }
     const taken = Object.values(cs).map(c => [c.lab[0] - 70, c.lab[1] - 10, 140, 20]);
     const near = zmin + (zmax - zmin) * (view === '2d' ? 1 : .42);
     let shown = 0; const cap = labels === 'all' ? 400 : sel ? 60 : 28;
@@ -434,7 +465,7 @@
       if (i !== focus && i !== hover && taken.some(r => { const ox2 = Math.min(rc[0] + rc[2], r[0] + r[2]) - Math.max(rc[0], r[0]), oy2 = Math.min(rc[1] + rc[3], r[1] + r[3]) - Math.max(rc[1], r[1]); return ox2 > 0 && oy2 > 0 && ox2 * oy2 > rc[2] * rc[3] * .35; })) continue;
       taken.push(rc); shown++;
       const fog = i === focus || i === hover ? 1 : .45 + .55 * fogOf(i);
-      want.push({ key: 'n' + n.id, i, ax: sx, ay: sy, rx: sx + ox, ry: sy, text: t, font, fs, align: 'left', color: n.st === 'bad' ? '#ffb3ad' : '#f6efe9', a: fog, k: .15, box: true, line: true });
+      want.push({ key: 'n' + n.id, i, ax: sx, ay: sy, rx: sx + ox, ry: sy, text: t, font, fs, align: 'left', color: n.st === 'bad' ? '#ffb3ad' : '#e6f3ff', a: fog, k: .15, box: true, line: true });
     }
     floatLabels(want, ts);
     cx.globalAlpha = 1;
@@ -459,12 +490,15 @@
     M.vx *= .86; M.vy *= .86;
     if (reduce) for (const b of bodies) { b.x = b.d.rx; b.y = b.d.ry; }
     else {
-      const t = ts / 1000, sp = Math.hypot(M.vx, M.vy), R = 130;
+      const t = ts / 1000, sp = Math.hypot(M.vx, M.vy), R = 110;
       for (const b of bodies) { const d = b.d;
-        const hx = d.rx + Math.sin(t * .7 + b.ph) * 1.6, hy = d.ry + Math.cos(t * .9 + b.ph * 1.3) * 1.3;
+        // a slow two-frequency drift, so each label bobs on its own
+        const hx = d.rx + Math.sin(t * .45 + b.ph) * 2.6 + Math.sin(t * 1.1 + b.ph * 2.1) * .8, hy = d.ry + Math.cos(t * .55 + b.ph * 1.3) * 2.2 + Math.sin(t * 1.3 + b.ph * .7) * .6;
         b.vx += (hx - b.x) * d.k; b.vy += (hy - b.y) * d.k;
-        if (M.on && sp > .35) { const [x0, y0, w, h] = rect(b), dx = x0 + w / 2 - M.x, dy = y0 + h / 2 - M.y, dd = Math.hypot(dx, dy) || 1;
-          if (dd < R) { const f = (1 - dd / R) ** 2, g = Math.min(1, sp / 12), m = d.k > .2 ? .25 : 1; b.vx += (dx / dd * 6 * g + M.vx * .3) * f * m; b.vy += (dy / dd * 6 * g + M.vy * .3) * f * m; } }
+        // the cursor: labels lean away as it comes near (unless it's on the label, so you can click it), and a moving cursor shoves harder
+        if (M.on) { const [x0, y0, w, h] = rect(b), inside = M.x >= x0 - 4 && M.x <= x0 + w + 4 && M.y >= y0 - 4 && M.y <= y0 + h + 4;
+          const nx = Math.max(x0, Math.min(x0 + w, M.x)), ny = Math.max(y0, Math.min(y0 + h, M.y)), dx = (x0 + w / 2) - M.x, dy = (y0 + h / 2) - M.y, dd = Math.hypot(nx - M.x, ny - M.y), dc = Math.hypot(dx, dy) || 1;
+          if (!inside && dd < R) { const f = (1 - dd / R) ** 2, g = Math.min(1, sp / 12), m = d.k > .2 ? .3 : 1; b.vx += (dx / dc * (1.6 + 6 * g) + M.vx * .3 * g) * f * m; b.vy += (dy / dc * (1.6 + 6 * g) + M.vy * .3 * g) * f * m; } }
       }
       for (let a = 0; a < bodies.length; a++) for (let c = a + 1; c < bodies.length; c++) {
         const A = bodies[a], B = bodies[c]; if (A.o < .3 || B.o < .3) continue; const ra = rect(A), rb = rect(B);
@@ -474,7 +508,7 @@
         if (oy < ox) { const s = (ra[1] + ra[3] / 2 < rb[1] + rb[3] / 2 ? -1 : 1) * oy * .14; A.vy += s * wa; B.vy -= s * wb; }
         else { const s = (ra[0] + ra[2] / 2 < rb[0] + rb[2] / 2 ? -1 : 1) * ox * .14; A.vx += s * wa; B.vx -= s * wb; }
       }
-      for (const b of bodies) { b.vx *= .76; b.vy *= .76; b.x += b.vx; b.y += b.vy;
+      for (const b of bodies) { b.vx *= .84; b.vy *= .84; b.x += b.vx; b.y += b.vy;
         const dx = b.x - b.d.rx, dy = b.y - b.d.ry, dd = Math.hypot(dx, dy); if (dd > 150) { b.x = b.d.rx + dx / dd * 150; b.y = b.d.ry + dy / dd * 150; b.vx *= .5; b.vy *= .5; } }
     }
     for (const b of bodies) b.s += ((b.d.i != null && (b.d.i === hover || b.d.i === focus) ? 1.1 : 1) - b.s) * (reduce ? 1 : .22);
@@ -483,8 +517,8 @@
       const d = b.d, [x, y, w, h] = rect(b), al = d.a * b.o, hot = d.i != null && d.i === hover;
       if (d.line && Math.hypot(b.x - d.rx, b.y - d.ry) > 9) { const px = Math.max(x, Math.min(x + w, d.ax)), py = Math.max(y, Math.min(y + h, d.ay));
         cx.globalAlpha = .45 * al; cx.strokeStyle = d.color; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(d.ax, d.ay); cx.lineTo(px, py); cx.stroke(); }
-      if (d.box) { cx.globalAlpha = (hot ? .95 : .78) * al; cx.fillStyle = hot ? 'rgba(46,24,17,.95)' : 'rgba(14,9,8,.74)'; cx.beginPath(); if (cx.roundRect) cx.roundRect(x, y, w, h, 5 * b.s); else cx.rect(x, y, w, h); cx.fill();
-        if (hot) { cx.globalAlpha = .8 * al; cx.strokeStyle = '#ff8a5c'; cx.lineWidth = 1; cx.stroke(); } }
+      if (d.box) { cx.globalAlpha = (hot ? .95 : .78) * al; cx.fillStyle = hot ? 'rgba(8,26,46,.95)' : 'rgba(3,9,22,.72)'; cx.beginPath(); if (cx.roundRect) cx.roundRect(x, y, w, h, 5 * b.s); else cx.rect(x, y, w, h); cx.fill();
+        if (hot) { cx.globalAlpha = .9 * al; cx.strokeStyle = '#6cf0ff'; cx.lineWidth = 1; cx.stroke(); } }
       cx.globalAlpha = al; cx.fillStyle = d.color; cx.font = d.font; cx.textAlign = d.align; if ('letterSpacing' in cx) cx.letterSpacing = d.track ? '1px' : '0px';
       if (b.s !== 1) { cx.save(); cx.translate(b.x, b.y); cx.scale(b.s, b.s); cx.fillText(d.text, 0, 0); cx.restore(); } else cx.fillText(d.text, b.x, b.y);
       if (d.i != null && b.o > .5) LH.push([x, y, w, h, d.i]);
@@ -570,7 +604,8 @@
       if (a && view !== '2d') { e.preventDefault(); cam.yaw += a[0]; cam.pitch = Math.max(-1.45, Math.min(1.45, cam.pitch + a[1])); spinOff(); }
       else if (e.key === '+' || e.key === '=') zoom(1.15); else if (e.key === '-') zoom(1 / 1.15);
     });
-    const spinOff = () => { if (spin) { spin = false; root.querySelector('#gspin').setAttribute('aria-pressed', false); } };
+    // touching the graph pauses the spin; it picks up again a few seconds after you let go (the Spin button turns it off for good)
+    const spinOff = () => { spinHold = performance.now() + 5000; };
     root.querySelector('#gq').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); setFocus(-1); });
     root.querySelector('#gq').addEventListener('keydown', e => { if (e.key === 'Enter') { const i = G.N.findIndex(match); if (i >= 0) { const v = q; setFocus(i); q = v; } } });
     root.querySelector('#gdepth').addEventListener('click', e => { const d = +e.target.dataset.d; if (d) { depth = d; status(); } });

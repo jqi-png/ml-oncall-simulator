@@ -3,7 +3,7 @@
  * terminal commands (shown in the console), so they go through the same act() as the levers and
  * are graded the same way. */
 (() => {
-  let el, env, cur = null, collapsed = false, note = '';
+  let el, env, cur = null, collapsed = true, note = ''; // minimized until something is selected
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const num = n => Number(n || 0).toLocaleString('en-US');
   const chip = st => `<span class="chip ${st}">${{ ok: 'healthy', warn: 'needs attention', bad: 'failing', off: 'out of service' }[st] || esc(st)}</span>`;
@@ -108,7 +108,7 @@
     if (same && el.querySelector('.ib')) el.querySelector('.ib').scrollTop = keep;
   }
   function select(id, fromGraph) {
-    cur = id || null; note = '';
+    cur = id || null; note = ''; if (cur) collapsed = false;
     dispatchEvent(new CustomEvent('inspect', { detail: cur }));
     if (!fromGraph) { if (cur) { if (!SysGraph.select(cur)) { /* not in the graph (e.g. a pod hidden in 4-node view): still inspect */ } } else SysGraph.select(null); }
     render();
