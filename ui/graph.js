@@ -12,7 +12,8 @@
  */
 (() => {
   const CL = {
-    path: { name: 'Request path', c: '#ffd166' }, gpu: { name: 'GPU cluster', c: '#ff8a3d' }, model: { name: 'Model lifecycle', c: '#7ee0a1' },
+    edge: { name: 'Edge traffic', c: '#ffe08a' }, path: { name: 'Serving path', c: '#ffd166' }, gpu: { name: 'Inference fleet', c: '#ff8a3d' },
+    train: { name: 'Training', c: '#7ee0a1' }, model: { name: 'Data and features', c: '#58d6c9' },
     sec: { name: 'Security', c: '#5ec8f2' }, obs: { name: 'Alert rules', c: '#c3a6ff' }, agents: { name: 'Agent loops', c: '#f4efe9' }, pm: { name: 'Incidents and lessons', c: '#ff7eb6' },
     live: { name: 'Docker stack', c: '#9be7ff' }
   };
@@ -25,7 +26,7 @@
   /* ---------- layout (worker body; also runs on the main thread as a fallback) ----------
    * 3D: x, y, z. View '2d' flattens z; 'layers' pulls each cluster onto its own depth plane. */
   function layoutCore() {
-    let ids = [], X = new Float32Array(0), Y = X, Z = X, VX = X, VY = X, VZ = X, C = [], R = [], E = [], P = {}, alpha = 1, nc = 8, AX = [], AY = [], AZ = [], view = '3d', tier = [];
+    let ids = [], X = new Float32Array(0), Y = X, Z = X, VX = X, VY = X, VZ = X, C = [], R = [], E = [], P = {}, alpha = 1, nc = 8, AX = [], AY = [], AZ = [], view = 'layers', tier = [];
     const keep = {};
     // a cluster holding most of the graph (the GPU fleet) sits in the middle; the rest orbit it, above and below
     function anchors() {
@@ -37,11 +38,12 @@
         if (c === big) { AX[c] = 0; AY[c] = 0; AZ[c] = 0; }
         else if (big >= 0) { AX[c] = Math.cos(a) * ring * 1.35; AY[c] = Math.sin(a) * ring; AZ[c] = (k % 2 ? 1 : -1) * ring * .45; }
         else { AX[c] = Math.cos(a) * 340; AY[c] = Math.sin(a) * 235; AZ[c] = (k % 2 ? 1 : -1) * 150; }
-        if (view === 'layers') { const t = tier[c] ?? c; AX[c] = AX[c] * .35; AY[c] = AY[c] * .35; AZ[c] = (t - 2) * (big >= 0 ? 260 : 170); }
+        // layers: one horizontal floor per tier, stacked top to bottom; clusters spread out across their floor
+        if (view === 'layers') { const t = tier[c] ?? c, x = AX[c], y = AY[c]; AX[c] = x * .45; AZ[c] = y * .45; AY[c] = (t - 2.5) * (big >= 0 ? 400 : 170); }
         if (view === '2d') AZ[c] = 0;
       }
     }
-    const kz = () => view === '2d' ? 1 : view === 'layers' ? .09 : .035;
+    const kz = () => view === '2d' ? 1 : .035, ky = () => view === 'layers' ? .12 : .035;
     function topo(d) {
       for (let i = 0; i < ids.length; i++) keep[ids[i]] = [X[i], Y[i], Z[i]];
       ids = d.ids; C = d.cl; R = d.r; E = d.e; nc = d.nc; tier = d.tier || tier; P = {}; anchors();
@@ -68,25 +70,27 @@
         const s = C[a] === C[b] ? s0 : s0 * .3, dx = X[b] - X[a], dy = Y[b] - Y[a], dz = Z[b] - Z[a], d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1, f = (d - len) / d * s;
         FX[a] += dx * f; FY[a] += dy * f; FZ[a] += dz * f; FX[b] -= dx * f; FY[b] -= dy * f; FZ[b] -= dz * f;
       }
-      const z0 = kz();
+      const z0 = kz(), y0 = ky();
       for (let i = 0; i < n; i++) {
         if (P[i]) { [X[i], Y[i], Z[i]] = P[i]; VX[i] = VY[i] = VZ[i] = 0; continue; }
         const c = C[i];
-        FX[i] += (AX[c] - X[i]) * .035; FY[i] += (AY[c] - Y[i]) * .035; FZ[i] += (AZ[c] - Z[i]) * z0;
+        FX[i] += (AX[c] - X[i]) * .035; FY[i] += (AY[c] - Y[i]) * y0; FZ[i] += (AZ[c] - Z[i]) * z0;
         VX[i] = (VX[i] + FX[i] * alpha) * .62; VY[i] = (VY[i] + FY[i] * alpha) * .62; VZ[i] = (VZ[i] + FZ[i] * alpha) * .62;
         const v = Math.hypot(VX[i], VY[i], VZ[i]); if (v > 30) { VX[i] *= 30 / v; VY[i] *= 30 / v; VZ[i] *= 30 / v; }
         X[i] += VX[i]; Y[i] += VY[i]; Z[i] = view === '2d' ? Z[i] * .8 : Z[i] + VZ[i];
+        // layers: each node stays in a thin band at its floor's height, whatever links pull it toward
+        if (view === 'layers') { const dy = Y[i] - AY[c], hb = 22; if (dy > hb || dy < -hb) { Y[i] = AY[c] + (dy > 0 ? hb : -hb); VY[i] = 0; } }
       }
       alpha = Math.max(.035, alpha * .992);
       return performance.now() - t0;
     }
     // repulsion for big graphs: a grid over x and y; exact (3D distance) within neighbouring cells, cell centroids beyond
     function grid(n, FX, FY, FZ) {
-      const G = 60; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-      for (let i = 0; i < n; i++) { if (X[i] < x0) x0 = X[i]; if (X[i] > x1) x1 = X[i]; if (Y[i] < y0) y0 = Y[i]; if (Y[i] > y1) y1 = Y[i]; }
+      const G = 60, Q = view === 'layers' ? Z : Y; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (let i = 0; i < n; i++) { if (X[i] < x0) x0 = X[i]; if (X[i] > x1) x1 = X[i]; if (Q[i] < y0) y0 = Q[i]; if (Q[i] > y1) y1 = Q[i]; }
       const cols = Math.min(120, Math.floor((x1 - x0) / G) + 1), rows = Math.min(120, Math.floor((y1 - y0) / G) + 1), M = cols * rows;
       const head = new Int32Array(M).fill(-1), next = new Int32Array(n), cnt = new Float32Array(M), sx = new Float32Array(M), sy = new Float32Array(M), sz = new Float32Array(M), gx = new Int16Array(n), gy = new Int16Array(n);
-      for (let i = 0; i < n; i++) { const a = Math.min(cols - 1, Math.floor((X[i] - x0) / G)), b = Math.min(rows - 1, Math.floor((Y[i] - y0) / G)), c = b * cols + a; gx[i] = a; gy[i] = b; next[i] = head[c]; head[c] = i; cnt[c]++; sx[c] += X[i]; sy[c] += Y[i]; sz[c] += Z[i]; }
+      for (let i = 0; i < n; i++) { const a = Math.min(cols - 1, Math.floor((X[i] - x0) / G)), b = Math.min(rows - 1, Math.floor((Q[i] - y0) / G)), c = b * cols + a; gx[i] = a; gy[i] = b; next[i] = head[c]; head[c] = i; cnt[c]++; sx[c] += X[i]; sy[c] += Y[i]; sz[c] += Z[i]; }
       const occ = []; for (let c = 0; c < M; c++) if (cnt[c]) occ.push(c);
       const kS = 9, kX = 40;
       for (let i = 0; i < n; i++) {
@@ -97,7 +101,7 @@
             for (let j = head[c]; j >= 0; j = next[j]) { if (j === i) continue;
               let dx = X[j] - X[i], dy = Y[j] - Y[i], dz = Z[j] - Z[i], d2 = dx * dx + dy * dy + dz * dz; if (d2 < .01) { dx = Math.random() - .5; dy = Math.random() - .5; dz = Math.random() - .5; d2 = .75; }
               const d = Math.sqrt(d2); let f = (C[i] === C[j] ? kS : kX) / d2 * 6; const m = R[i] + R[j] + 3; if (d < m) f += (m - d) / d * .6; fx -= dx * f; fy -= dy * f; fz -= dz * f; }
-          } else { const dx = sx[c] / cnt[c] - X[i], dy = sy[c] / cnt[c] - Y[i], dz = sz[c] / cnt[c] - Z[i], d2 = dx * dx + dy * dy + dz * dz + 1; const f = kS * cnt[c] / d2; fx -= dx * f; fy -= dy * f; fz -= dz * f * .5; }
+          } else { const dx = sx[c] / cnt[c] - X[i], dy = sy[c] / cnt[c] - Y[i], dz = sz[c] / cnt[c] - Z[i], d2 = dx * dx + dy * dy + dz * dz + 1; const f = kS * cnt[c] / d2; fx -= dx * f; fy -= dy * f * (view === 'layers' ? .3 : 1); fz -= dz * f * (view === 'layers' ? 1 : .5); }
         }
         FX[i] += fx; FY[i] += fy; FZ[i] += fz;
       }
@@ -117,15 +121,15 @@
     const m = S.m || {}, sv = S.lb ? Object.values(S.lb.srv) : [], up = sv.filter(x => x.st === 'UP' && !x.maint).length;
     const live = window.LiveStack && LiveStack.on && LiveStack.state, fleet = S.K > 1, K = S.K || 1;
     // request path
-    add('clients', 'Card clients', 'path', 10, m.rps / K > 700 ? 'warn' : 'ok', [`${Math.round(m.rps || 0).toLocaleString('en-US')} req/s, card authorisations`]);
-    add('gateway', 'API gateway', 'path', 10, m.err > .01 ? 'bad' : m.p99 > 300 ? 'warn' : 'ok', [`errors and timeouts ${((m.err || 0) * 100).toFixed(2)}%`, `p99 ${Math.round(m.p99 || 0)} ms`, S.shed ? 'load shedding on' : '']);
+    add('clients', 'Card clients', 'edge', 10, m.rps / K > 700 ? 'warn' : 'ok', [`${Math.round(m.rps || 0).toLocaleString('en-US')} req/s, card authorisations`]);
+    add('gateway', 'API gateway', 'edge', 10, m.err > .01 ? 'bad' : m.p99 > 300 ? 'warn' : 'ok', [`errors and timeouts ${((m.err || 0) * 100).toFixed(2)}%`, `p99 ${Math.round(m.p99 || 0)} ms`, S.shed ? 'load shedding on' : '']);
     add('haproxy', 'HAProxy', 'path', 10, up < sv.length ? 'warn' : 'ok', [`${up}/${sv.length} servers UP`, S.lb ? `${S.lb.chk} health check · ${S.lb.algo}` : '']);
     add('svc', 'fraud-score service', 'path', 8, (S.pods || []).some(p => p.st === 'crash') ? 'bad' : 'ok', [`${(S.pods || []).filter(p => p.st === 'ok').length} of ${S.target} replicas serving`, `model ${S.ver} · batch ${S.batch}`]);
     add('fstore', 'Feature store', 'path', 8, S.etl ? 'bad' : m.fs > 100 ? 'warn' : 'ok', [`p99 ${Math.round(m.fs || 0)} ms`, S.cache ? 'serving from local cache' : '', S.etl ? 'merchant_category 38% null' : '']);
     add('redis', 'redis-features', 'path', 6, m.fs > 100 ? 'warn' : 'ok', ['online feature lookups']);
     const rps = (m.rps || 0) / K;
     const SRC = [['eu', 'EU merchants', S.skew ? 'warn' : 'ok', .28], ['us', 'US merchants', 'ok', .41], ['apac', 'APAC merchants', 'ok', .19], ['partner', 'Partner API keys', S.bot && !S.keyRot ? 'bad' : 'ok', .12]];
-    for (const [k, l, st, f] of SRC) { add('src:' + k, l, 'path', 5, st, [`about ${Math.round(rps * K * f).toLocaleString('en-US')} req/s`]); link('src:' + k, 'clients', 45, .08, 'flow', rps * f); }
+    for (const [k, l, st, f] of SRC) { add('src:' + k, l, 'edge', 5, st, [`about ${Math.round(rps * K * f).toLocaleString('en-US')} req/s`]); link('src:' + k, 'clients', 45, .08, 'flow', rps * f); }
     link('clients', 'gateway', 90, .05, 'flow', rps); link('gateway', 'haproxy', 80, .05, 'flow', rps * (S.shed ? 1 - (m.shedF || 0) : 1));
     link('haproxy', 'svc', 60, .04);
     // GPU cluster: every node and pod; in a fleet, grouped zone → rack → node → pod
@@ -164,14 +168,19 @@
       add('feat:' + f, f, 'model', 3, bad ? 'bad' : 'ok', [bad ? (S.etl ? '38% null since the ETL rename' : 'EU values skewed vs training') : 'model input feature']); link('fstore', 'feat:' + f, 34, .1); link('feat:' + f, 'v:' + S.ver, 60, .01);
     }
     // model lifecycle
-    add('reg', 'Model registry', 'model', 7, m.auc < .905 ? 'bad' : 'ok', [`serving ${S.ver}`, `AUC estimate ${(m.auc || 0).toFixed(3)}`]);
-    for (const v of Object.keys(S.reg || {})) { add('v:' + v, 'fraud-score:' + v, 'model', v === S.ver ? 5.5 : 4, S.reg[v].corrupt ? 'bad' : 'ok', [v === S.ver ? 'serving' : v === (S.canary && S.canary.ver) ? 'canary' : 'in registry', `offline AUC ${S.reg[v].auc}`]); link('reg', 'v:' + v, 30, .12); }
+    add('reg', 'Model registry', 'train', 7, m.auc < .905 ? 'bad' : 'ok', [`serving ${S.ver}`, `AUC estimate ${(m.auc || 0).toFixed(3)}`]);
+    for (const v of Object.keys(S.reg || {})) { add('v:' + v, 'fraud-score:' + v, 'train', v === S.ver ? 5.5 : 4, S.reg[v].corrupt ? 'bad' : 'ok', [v === S.ver ? 'serving' : v === (S.canary && S.canary.ver) ? 'canary' : 'in registry', `offline AUC ${S.reg[v].auc}`]); link('reg', 'v:' + v, 30, .12); }
     link('v:' + S.ver, 'svc', 70, .04);
     for (const n of N) if (n.id.startsWith('feat:')) link(n.id, 'v:' + S.ver, 60, .01);
-    add('train', 'train_daily', 'model', 6, S.creds ? 'bad' : S.train ? 'warn' : 'ok', [S.train ? `running, ${S.train.tm} min left` : S.creds ? 'failing: expired credentials' : 'nightly, last run ok']);
+    add('train', 'train_daily', 'train', 6, S.creds ? 'bad' : S.train ? 'warn' : 'ok', [S.train ? `running, ${S.train.tm} min left` : S.creds ? 'failing: expired credentials' : 'nightly, last run ok']);
     add('lake', 'risk-feature-lake', 'model', 5, S.creds ? 'warn' : 'ok', ['training data']);
     add('etl', 'merchant-enrichment', 'model', 5, S.etl ? 'bad' : 'ok', [S.etl ? 'v3.2 renamed mcc → merchant_category_code' : 'v3.1']);
     add('val', 'feature-validator', 'model', 4.5, S.etl && !S.impute ? 'warn' : 'ok', [S.impute ? 'action=impute' : 'action=warn']);
+    // training GPU pool: separate from the inference fleet; busy while train_daily runs
+    const TP = fleet ? 32 : 2, run = !!S.train, fail = !!S.creds;
+    for (let k = 1; k <= TP; k++) { const id = 'tn:train-' + String(k).padStart(2, '0');
+      add(id, 'train-' + String(k).padStart(2, '0'), 'train', fleet ? 2.6 : 5, run ? (S.train.fail ? 'bad' : 'ok') : 'off', [run ? `training: ${S.train.tm} min left${S.train.fail ? ', failing on data-lake credentials' : ''}` : fail ? 'idle: train_daily cannot read the data lake' : 'idle until the nightly run', '8× H100 80 GB · training pool']);
+      link('train', id, fleet ? 40 : 30, .12); if (run) link('lake', id, 120, .004, 'flow', 6); }
     link('etl', 'lake', 45, .08); link('lake', 'train', 45, .08); link('train', 'reg', 50, .08); link('etl', 'fstore', 110, .02, 'flow', S.etl ? 40 : 15); link('val', 'fstore', 60, .04);
     // security: layers in force, open findings
     const H = Agents.get('harden');
@@ -214,12 +223,15 @@
   /* ---------- render: a perspective camera that orbits a target ----------
    * cam: target (x, y, z), yaw and pitch (radians), k (zoom). Drag the background to orbit
    * (Shift-drag or right-drag to pan), wheel or pinch to zoom, arrow keys rotate, drag a node to move it. */
-  let cv, cx, box, root, tip, W = 0, H = 0, dpr = 1, cam = { x: 0, y: 0, z: 0, yaw: -.5, pitch: .32, k: .9 }, moved = false, hover = -1, focus = -1, depth = 2, q = '', labels = 'near', drag = null,
-    sprites = {}, stars = null, parts = [], last = 0, errRate = 0, hl = null, view = '3d', spin = true, onSel = null;
+  let cv, cx, box, root, tip, W = 0, H = 0, dpr = 1, cam = { x: 0, y: 0, z: 0, yaw: -.6, pitch: .3, k: .9 }, moved = false, hover = -1, focus = -1, depth = 2, q = '', labels = 'near', drag = null,
+    sprites = {}, stars = null, parts = [], last = 0, errRate = 0, hl = null, view = 'layers', spin = true, onSel = null;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduce) spin = false;
-  const TIER = { path: 0, live: 0, gpu: 1, model: 2, sec: 3, obs: 3, agents: 4, pm: 4 };
-  const FOC = 1100;
+  // layers, front to back: edge traffic, serving and inference, training, data and features, control plane
+  const TIER = { edge: 0, path: 1, gpu: 1, live: 1, train: 2, model: 3, sec: 4, obs: 4, agents: 5, pm: 5 };
+  const TIERNAME = ['Edge traffic', 'Serving and inference', 'Training', 'Data and features', 'Security and alerting', 'Control plane: agents and incidents'];
+  // camera distance: grows with the graph so the near side is never blown up (perspective stays mild)
+  let FOC = 1100;
   let SX = new Float32Array(0), SY = SX, SS = SX, SZ = SX, zmin = 0, zmax = 1, order = [];
   function send(msg) { if (worker) worker.postMessage(msg); else if (msg.t === 'topo') core.topo(msg); else if (msg.t === 'pin') core.pin(msg.i, msg.x, msg.y, msg.z); else if (msg.t === 'unpin') core.unpin(msg.i); else if (msg.t === 'view') core.view(msg.v); }
   function sprite(c) {
@@ -246,11 +258,12 @@
     const dy = cp * y2 + sp * z2, z1 = -sp * y2 + cp * z2;
     return [cam.x + cy * x1 + sy * z1, cam.y + dy, cam.z - sy * x1 + cy * z1];
   }
-  const persp = z => FOC / Math.max(80, FOC + z);
-  let inset = 0; const CXs = () => (W - inset) / 2;
-  function toS(x, y, z) { const [a, b, c] = rot(x, y, z), f = persp(c) * cam.k; return [CXs() + a * f, H / 2 + b * f, f, c]; }
+  const persp = z => FOC / Math.max(FOC * .25, FOC + z);
+  // insets: the parts of the canvas covered by floating panels, so the view centres in what is left
+  let IL = 0, IR = 0, IT = 0, IB = 0, inset = 0; const CXs = () => (IL + W - IR) / 2, CYs = () => (IT + H - IB) / 2;
+  function toS(x, y, z) { const [a, b, c] = rot(x, y, z), f = persp(c) * cam.k; return [CXs() + a * f, CYs() + b * f, f, c]; }
   // a screen point at a given camera depth → world
-  function toW(sx, sy, c) { const f = persp(c) * cam.k; return unrot((sx - CXs()) / f, (sy - H / 2) / f, c); }
+  function toW(sx, sy, c) { const f = persp(c) * cam.k; return unrot((sx - CXs()) / f, (sy - CYs()) / f, c); }
   function project() {
     const n = G.N.length; if (SX.length !== n) { SX = new Float32Array(n); SY = new Float32Array(n); SS = new Float32Array(n); SZ = new Float32Array(n); }
     zmin = 1e9; zmax = -1e9;
@@ -276,9 +289,14 @@
   }
   function fit(lerp) {
     if (!G.N.length || !W) return;
-    let mx = 0, my = 0, mz = 0; const n = G.N.length; for (let i = 0; i < n; i++) { mx += X[i]; my += Y[i]; mz += Z[i] || 0; } mx /= n; my /= n; mz /= n;
-    let rx = 1, ry = 1; for (let i = 0; i < n; i++) { const [a, b] = rot(X[i], Y[i], Z[i] || 0); rx = Math.max(rx, Math.abs(a)); ry = Math.max(ry, Math.abs(b)); }
-    const k = Math.min(2.2, Math.max(.18, Math.min((W - inset) / (2 * rx + 140), H / (2 * ry + 150)) * .92)), t = lerp ? .06 : 1;
+    // centre on the middle of the bounding box (not the mean, which the big fleet floor would drag), then size to the open area
+    const n = G.N.length; let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
+    for (let i = 0; i < n; i++) { const z = Z[i] || 0; if (X[i] < x0) x0 = X[i]; if (X[i] > x1) x1 = X[i]; if (Y[i] < y0) y0 = Y[i]; if (Y[i] > y1) y1 = Y[i]; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = (z0 + z1) / 2;
+    const rad = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2; FOC += (Math.max(1100, rad * 2.6) - FOC) * (lerp ? .06 : 1);
+    // measured after perspective, so near nodes (drawn larger and further out) still fit
+    let rx = 1, ry = 1; for (let i = 0; i < n; i++) { const [a, b, c] = rot(X[i] - mx + cam.x, Y[i] - my + cam.y, (Z[i] || 0) - mz + cam.z), f = persp(c); rx = Math.max(rx, Math.abs(a * f)); ry = Math.max(ry, Math.abs(b * f)); }
+    const k = Math.min(2.2, Math.max(.06, Math.min((W - IL - IR) / (2 * rx + 140), (H - IT - IB) / (2 * ry + 150)) * .86)), t = lerp ? .06 : 1;
     cam.x += (mx - cam.x) * t; cam.y += (my - cam.y) * t; cam.z += (mz - cam.z) * t; cam.k += (k - cam.k) * t;
   }
   const flyTo = i => { focus = i; moved = 'fly'; };
@@ -302,15 +320,26 @@
     for (const [k, c] of Object.entries(cs)) { c.x /= c.n; c.y /= c.n; c.z /= c.n; G.N.forEach((n, i) => { if (n.cl === k) c.r += Math.hypot(X[i] - c.x, Y[i] - c.y, (Z[i] || 0) - c.z) / c.n; }); const [sx, sy, f] = toS(c.x, c.y, c.z); c.sx = sx; c.sy = sy; c.f = f; }
     cx.globalCompositeOperation = 'lighter';
     for (const [k, c] of Object.entries(cs)) { const r = (c.r * 2 + 40) * c.f, g = cx.createRadialGradient(c.sx, c.sy, 0, c.sx, c.sy, Math.max(1, r)); g.addColorStop(0, CL[k].c + '14'); g.addColorStop(1, CL[k].c + '00'); cx.fillStyle = g; cx.beginPath(); cx.arc(c.sx, c.sy, Math.max(1, r), 0, 7); cx.fill(); }
-    // depth planes in layer view
-    if (view === 'layers') { cx.globalCompositeOperation = 'source-over'; const seen = {}; for (const [k, c] of Object.entries(cs)) { const t = TIER[k]; if (seen[t]) continue; seen[t] = 1; cx.globalAlpha = .18; cx.strokeStyle = CL[k].c; cx.lineWidth = 1; cx.beginPath();
-      const R0 = Math.max(160, c.r * 1.6); for (let a = 0; a <= 64; a++) { const th = a / 64 * Math.PI * 2, [sx, sy] = toS(c.x + Math.cos(th) * R0, c.y + Math.sin(th) * R0 * .0 + 0, c.z + Math.sin(th) * R0); a ? cx.lineTo(sx, sy) : cx.moveTo(sx, sy); } cx.stroke(); } }
+    // floors in layer view: one ring per tier, labelled at its left edge
+    const floors = [];
+    if (view === 'layers') {
+      const T = {}; for (const [k, c] of Object.entries(cs)) { const t = TIER[k]; if (t == null) continue; const f = T[t] = T[t] || { x: 0, y: 0, z: 0, n: 0, r: 0, k }; f.x += c.x * c.n; f.y += c.y * c.n; f.z += c.z * c.n; f.n += c.n; }
+      for (const f of Object.values(T)) { f.x /= f.n; f.y /= f.n; f.z /= f.n; }
+      G.N.forEach((n, i) => { const f = T[TIER[n.cl]]; if (f) f.r = Math.max(f.r, Math.hypot(X[i] - f.x, (Z[i] || 0) - f.z)); });
+      cx.globalCompositeOperation = 'source-over';
+      for (const [t, f] of Object.entries(T)) {
+        const R0 = Math.max(120, f.r + 30), col = CL[f.k].c; let lx = 1e9, lp = null;
+        cx.beginPath(); for (let a = 0; a <= 72; a++) { const th = a / 72 * Math.PI * 2, [sx, sy] = toS(f.x + Math.cos(th) * R0, f.y, f.z + Math.sin(th) * R0); a ? cx.lineTo(sx, sy) : cx.moveTo(sx, sy); if (sx < lx) { lx = sx; lp = [sx, sy]; } }
+        cx.globalAlpha = .05; cx.fillStyle = col; cx.fill(); cx.globalAlpha = .3; cx.strokeStyle = col; cx.lineWidth = 1; cx.stroke();
+        floors.push({ t: +t, lp, col });
+      }
+    }
     // edges
     cx.globalCompositeOperation = 'source-over'; cx.lineCap = 'round';
     const lw = Math.sqrt(cam.k);
     for (const e of G.E) {
       const on = vis(e.a) && vis(e.b), fl = e.k === 'flow' && e.w > 0, fog = Math.min(fogOf(e.a), fogOf(e.b));
-      cx.strokeStyle = fl ? CL[G.N[e.a].cl === 'path' ? 'path' : G.N[e.b].cl].c : '#fff';
+      cx.strokeStyle = fl ? CL[G.N[e.a].cl === 'path' || G.N[e.a].cl === 'edge' ? 'path' : G.N[e.b].cl].c : '#fff';
       cx.globalAlpha = (on ? (fl ? .32 : sel || sq ? .35 : .09) : .025) * fog; cx.lineWidth = (fl ? Math.min(3.2, .6 + Math.sqrt(e.w) / 10) : .7) * lw * (SS[e.a] + SS[e.b]) / (2 * cam.k);
       cx.beginPath(); cx.moveTo(SX[e.a], SY[e.a]); cx.lineTo(SX[e.b], SY[e.b]); cx.stroke();
     }
@@ -339,7 +368,9 @@
     // labels, nearest first, so a near label wins a collision with a far one
     cx.globalCompositeOperation = 'source-over'; cx.textBaseline = 'middle';
     for (const [k, c] of Object.entries(cs)) { const ly = c.sy - (c.r * 1.5 + 14) * c.f; c.lab = [c.sx, ly]; cx.globalAlpha = sel || sq ? .35 : .85; cx.fillStyle = CL[k].c; cx.font = '700 13px "Instrument Sans",system-ui,sans-serif'; cx.textAlign = 'center';
-      if ((sel || q) && (c.sx < 0 || c.sx > W - inset || ly < 8 || ly > H - 30)) { c.lab = [-999, -999]; continue; } const lx = Math.max(80, Math.min(W - inset - 80, c.sx)), ly2 = Math.max(14, Math.min(H - 30, ly)); cx.fillText(`${CL[k].name} · ${c.n}`, lx, ly2); c.lab = [lx, ly2]; }
+      if ((sel || q) && (c.sx < IL || c.sx > W - IR || ly < IT + 8 || ly > H - IB - 30)) { c.lab = [-999, -999]; continue; } const lx = Math.max(IL + 80, Math.min(W - IR - 80, c.sx)), ly2 = Math.max(IT + 14, Math.min(H - IB - 30, ly)); cx.fillText(`${CL[k].name} · ${c.n}`, lx, ly2); c.lab = [lx, ly2]; }
+    for (const f of floors) { if (!f.lp) continue; cx.font = '800 13px "Sofia Sans Condensed","Instrument Sans",system-ui,sans-serif'; cx.textAlign = 'right'; cx.globalAlpha = sel || sq ? .4 : .95; cx.fillStyle = f.col;
+      const tx = TIERNAME[f.t].toUpperCase(), x = Math.max(IL + 8 + cx.measureText(tx).width, f.lp[0] - 10), y = f.lp[1]; if (y < IT + 10 || y > H - IB - 8 || f.lp[0] > W - IR) continue; cx.fillText(tx, x, y); }
     cx.textAlign = 'left';
     const taken = Object.values(cs).map(c => [c.lab[0] - 70, c.lab[1] - 10, 140, 20]);
     const near = zmin + (zmax - zmin) * (view === '2d' ? 1 : .42);
@@ -366,7 +397,7 @@
   // orientation gizmo, bottom right
   function drawGizmo() {
     if (view === '2d') return;
-    const ox = W - inset - 44, oy = H - 54, L = 22;
+    const ox = W - IR - 44, oy = H - IB - 30, L = 18;
     for (const [v, c, t] of [[[1, 0, 0], '#ff8a3d', 'x'], [[0, 1, 0], '#7ee0a1', 'y'], [[0, 0, 1], '#5ec8f2', 'z']]) {
       const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), x1 = cy * v[0] - sy * v[2], z1 = sy * v[0] + cy * v[2], y2 = cp * v[1] - sp * z1;
       cx.strokeStyle = c; cx.globalAlpha = .8; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(ox, oy); cx.lineTo(ox + x1 * L, oy + y2 * L); cx.stroke();
@@ -390,7 +421,7 @@
   function setFocus(i) { focus = i; if (i >= 0) moved = 'fly'; status(); if (onSel) onSel(i >= 0 ? G.N[i].id : null); }
   function setView(v) {
     view = v; send({ t: 'view', v }); moved = false;
-    if (v === '2d') { cam.yaw = 0; cam.pitch = 0; } else if (v === 'layers') { cam.yaw = -.35; cam.pitch = .55; } else { cam.yaw = -.5; cam.pitch = .32; }
+    if (v === '2d') { cam.yaw = 0; cam.pitch = 0; } else if (v === 'layers') { cam.yaw = -.6; cam.pitch = .3; } else { cam.yaw = -.5; cam.pitch = .32; }
     for (const b of root.querySelectorAll('#gview button')) b.setAttribute('aria-pressed', b.dataset.v === v);
     root.querySelector('#gspin').hidden = v === '2d'; status();
   }
@@ -455,7 +486,7 @@
     if (!box) return;
     for (const b of root.querySelectorAll('#gdepth button')) b.setAttribute('aria-pressed', +b.dataset.d === depth);
     const n = q ? G.N.filter(match).length : 0, f = focus >= 0 ? G.N[focus] : null;
-    root.querySelector('#gst').textContent = `${G.N.length.toLocaleString('en-US')} nodes · ${G.E.length.toLocaleString('en-US')} links · ${view === '2d' ? '2D' : view === 'layers' ? '3D, one depth layer per tier' : '3D'} · layout ${ms ? ms.toFixed(1) + ' ms a step in a Web Worker' : worker ? 'in a Web Worker' : 'on the main thread'}` +
+    root.querySelector('#gst').textContent = `${G.N.length.toLocaleString('en-US')} nodes · ${G.E.length.toLocaleString('en-US')} links · ${view === '2d' ? '2D' : view === 'layers' ? '3D, one floor per tier' : '3D'} · layout ${ms ? ms.toFixed(1) + ' ms a step in a Web Worker' : worker ? 'in a Web Worker' : 'on the main thread'}` +
       (f ? ` · focus: ${f.label.slice(0, 40)}, ${depth} hop${depth > 1 ? 's' : ''} (${hl ? hl.size : 0} nodes; Esc clears)` : q ? ` · ${n} match${n === 1 ? '' : 'es'} (Enter to inspect the first)` : view === '2d' ? ' · drag to pan, scroll to zoom' : ' · drag to rotate, Shift-drag to pan, scroll to zoom');
   }
   function update(S, api) {
@@ -475,6 +506,7 @@
   // for the inspector: a node, its neighbours, and programmatic selection
   function info(id) { const i = G.ix[id]; if (i == null) return null; return { ...G.N[i], nbrs: (adj[i] || []).map(j => G.N[j]) }; }
   function select(id) { const i = id == null ? -1 : G.ix[id]; if (i == null) return false; setFocus(i); if (i >= 0) cam.k = Math.max(cam.k, 1.6); return true; }
-  function setInset(px) { inset = px; }
-  window.SysGraph = { get cam() { return { ...cam }; }, mount, setInset, update, build, layoutCore, clusters: CL, info, select, set onSelect(f) { onSel = f; }, get focus() { return focus >= 0 ? G.N[focus].id : null; } };
+  function setInset(px) { IR = px; }
+  function setInsets(o) { IL = o.l || 0; IR = o.r || 0; IT = o.t || 0; IB = o.b || 0; }
+  window.SysGraph = { get cam() { return { ...cam }; }, mount, setInset, setInsets, update, build, layoutCore, clusters: CL, info, select, set onSelect(f) { onSel = f; }, get focus() { return focus >= 0 ? G.N[focus].id : null; } };
 })();

@@ -433,6 +433,148 @@ header h1{font-size:24px;margin:0}
   .dock{height:420px}
   .sp>summary{top:49px}
 }
+
+/* ---------- v3: the graph fills the window; everything else floats over it as glass ---------- */
+:root{--sw:372px;--dh:200px;--hh:52px;--ph:0px;--gap:10px;--glass:rgba(17,11,9,.72);--glass2:rgba(17,11,9,.84);--gline:rgba(255,236,226,.13)}
+html,body{height:100%}
+body{overflow:hidden;background:#0b0706}
+header,#pager,.side,.stage .gxbar,.insp,.dock,.gst,.mnav{color-scheme:dark}
+.glass,header,#pager,.side,.stage .gxbar,.insp,.dock,.mnav{background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.25);backdrop-filter:blur(18px) saturate(1.25);border:1px solid var(--gline);box-shadow:0 10px 34px rgba(0,0,0,.38)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){header,#pager,.side,.stage .gxbar,.insp,.dock,.mnav{background:var(--glass2)}}
+header{position:fixed;z-index:20;top:0;left:0;right:0;border-width:0 0 1px;border-radius:0;box-shadow:none;padding:6px 14px;min-height:var(--hh)}
+header h1{font-size:22px}
+header .ctl{gap:6px}
+header .ctl button,header .ctl select{min-height:36px;padding:2px 10px;font-size:14px;background:rgba(255,255,255,.06);border-color:var(--gline)}
+header .ctl button[aria-pressed=true]{background:#f6efe9;color:#120d0b}
+header label.sub{font-size:13px}
+#pager{position:fixed;z-index:19;top:calc(var(--hh) + var(--gap));left:calc(var(--sl) + var(--gap));right:var(--gap);border-radius:8px;background:rgba(58,18,10,.78)}
+#pager:empty{display:none}
+#pager .msg{color:#fff3ee}
+.app{display:block}
+.stage{display:block;background:none}
+.stage .gx{position:fixed;inset:0;z-index:0;display:block}
+.stage .gxc{position:absolute;inset:0;height:auto;min-height:0;border:0}
+.stage .gxbar{position:fixed;z-index:12;top:calc(var(--hh) + var(--ph) + var(--gap));left:calc(var(--sl) + var(--gap));right:calc(var(--ir) + var(--gap));border-radius:8px;padding:6px 10px;flex-wrap:nowrap;gap:10px;justify-content:space-between}
+.stage .gx h2{font-size:19px}
+.stage .gxctl{gap:6px}
+.stage .gxctl button,.stage .gxctl input{min-height:32px;padding:2px 9px;font-size:13px;background:rgba(255,255,255,.06);border-color:var(--gline)}
+.stage .gxctl button[aria-pressed=true]{background:#f6efe9;color:#120d0b;border-color:#f6efe9}
+.stage .gxctl .seg button{border-radius:0}.stage .gxctl .seg button:first-child{border-radius:6px 0 0 6px}.stage .gxctl .seg button:last-child{border-radius:0 6px 6px 0}
+.gst{position:fixed;z-index:11;left:calc(var(--sl) + var(--gap) + 4px);right:calc(var(--ir) + var(--gap));bottom:calc(var(--db) + 6px);font-size:12px;color:#c9b8af;text-shadow:0 1px 3px #000;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* sidebar */
+.side{position:fixed;z-index:15;left:var(--gap);top:calc(var(--hh) + var(--gap));bottom:var(--gap);width:var(--sw);border-radius:10px;overflow:auto;scrollbar-width:thin;
+  --bg:#140e0c;--bar:#f6efe9;--pan:rgba(255,255,255,.05);--soft:rgba(255,255,255,.07);--rule:rgba(255,236,226,.12);--ink:#f6efe9;--mute:#c4b3aa;--pk:rgba(255,106,61,.12);--em:#3fcf8e;--hot:#ff6a3d;color:var(--ink)}
+.side.wide{--sw:min(720px,calc(100vw - 420px))}
+.sidebar-top{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;padding:6px 8px 6px 6px;background:rgba(17,11,9,.6);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid var(--gline)}
+.sidebar-top .row{margin-left:auto;gap:4px}
+.sbt{font:800 15px/1 "Sofia Sans Condensed",system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#c9b8af}
+.side button.sm{min-height:30px;padding:2px 8px;font-size:12px;background:rgba(255,255,255,.05);border-color:var(--gline);color:#f6efe9}
+.side button.sm[aria-pressed=true]{background:rgba(246,239,233,.9);color:#120d0b}
+.side button.ib,.rail button{min-height:36px;min-width:36px;padding:0;display:grid;place-items:center;background:rgba(255,255,255,.05);border:1px solid var(--gline);color:#f6efe9;border-radius:8px}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sp{border-bottom:1px solid var(--gline)}
+.sp>summary{position:static;background:none;padding:8px 12px;min-height:44px;gap:8px;align-items:center}
+.sp>summary::before{display:none}
+.sp>summary .ic{color:#c9b8af}
+.sp[open]>summary .ic{color:#ff8a5c}
+.sp>summary:hover{background:rgba(255,255,255,.05)}
+.spt{font:700 15px/1.2 "Instrument Sans",system-ui,sans-serif;letter-spacing:0}
+.sp[open]>summary .spt{color:#fff}
+.sps{font-size:12px;max-width:52%}
+.sps.bad{color:#ff8a70}
+.spb{padding:0 12px 14px}
+.spb h2,.spb h3{color:#fff}
+.side .sub,.side .note,.side p{color:var(--mute)}
+.side .about{margin:0 0 10px;font-size:13px}.side .about summary{cursor:pointer;color:#ffd166;font-weight:600;min-height:30px;display:flex;align-items:center}
+.side .about p{font-size:13px;margin:6px 0 0}
+/* compact status */
+.spb .flow{gap:6px;margin-bottom:10px}
+.spb .hop{padding:6px 8px;border-radius:6px}
+.spb .hop small{font-size:12px}
+.spb .hop strong{font-size:18px}
+.spb .big{font-size:34px}
+.spb .figs{margin:10px 0;grid-template-columns:repeat(2,minmax(0,1fr))}
+.spb .figs div{padding:5px 0}
+.spb .figs b{font-size:19px}
+.spb .figs span{font-size:12px}
+.spb #alerts li{font-size:13px;padding:4px 8px}
+.spb .pipe{font-size:13px;gap:5px;margin-top:8px}.spb .pipe .tag{padding:2px 6px}
+.spb .meter{height:8px}
+.spb .grp h3{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#c9b8af;margin-bottom:6px}
+.spb button,.spb select,.spb input{min-height:36px;padding:4px 10px;font-size:14px}
+.spb .agent{padding:10px;gap:6px}
+.side .sfoot{font-size:11px;color:#8f7f77}
+/* rail: collapsed sidebar */
+.rail{display:none}
+.side.rail-on{width:56px;overflow:visible}
+.side.rail-on .sidebar-top{justify-content:center;padding:6px;background:none;border:0}
+.side.rail-on .sidebar-top .row,.side.rail-on .sbt,.side.rail-on .sp,.side.rail-on .sfoot{display:none}
+.side.rail-on .rail{display:grid;gap:6px;padding:8px 9px;justify-items:center}
+.side.rail-on #sprail svg{transform:rotate(180deg)}
+.rail button.on{border-color:#ff8a5c;color:#ff8a5c}
+/* inspector */
+.insp,.dock{--bg:#140e0c;--bar:#f6efe9;--pan:rgba(255,255,255,.05);--soft:rgba(255,255,255,.07);--rule:rgba(255,236,226,.12);--ink:#f6efe9;--mute:#c4b3aa;--em:#3fcf8e;--hot:#ff6a3d;color:var(--ink)}
+.insp{position:fixed;z-index:14;top:calc(var(--hh) + var(--ph) + 56px + var(--gap));left:auto;right:var(--gap);bottom:auto;max-height:calc(100vh - var(--hh) - var(--ph) - 56px - var(--db) - 3 * var(--gap));width:330px;border-radius:10px}
+.insp .ib{overflow:auto}
+/* console dock */
+.dock{position:fixed;z-index:13;left:calc(var(--sl) + var(--gap));right:var(--gap);bottom:var(--gap);height:var(--dh);border-radius:10px;overflow:hidden}
+.dock.min{height:42px}
+.dtabs{border-color:var(--gline);background:rgba(0,0,0,.18)}
+.dtabs button{min-height:40px}
+.dpane{background:rgba(8,5,4,.45)}
+.dpane[data-p=map]{background:rgba(8,5,4,.45);color-scheme:dark;--bg:#140e0c;--bar:#f6efe9;--pan:rgba(255,255,255,.05);--ink:#f6efe9;--mute:#c4b3aa;--rule:rgba(255,236,226,.15);--hot:#ff6a3d;color:#f6efe9}
+.dpane .term{background:transparent}
+.trow{background:rgba(0,0,0,.25)}
+.dgrip{top:0;height:6px}
+.mnav{display:none}
+.stage .gxbar{white-space:nowrap}.stage .gxctl{flex-wrap:nowrap}.stage .gxctl #gq{width:170px}
+.stage .gxctl .seg button{padding:2px 8px}
+@media (max-width:1280px){.stage .gx h2{display:none}.stage .gxctl #gq{width:130px}}
+/* phones and small tablets: graph full screen, one bottom sheet at a time */
+@media (max-width:760px){
+  :root{--gap:8px}
+  header{padding:6px 8px;gap:6px}
+  header h1{font-size:18px;flex:1 0 100%}
+  header .ctl{margin-left:0;width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  header .ctl label{display:none}
+  header .ctl select{max-width:44vw}
+  #rand{display:none}
+  #pager{left:var(--gap);top:calc(var(--hh) + var(--gap))}
+  #pager .msg{font-size:13px;flex-basis:100%}
+  .stage .gxbar{left:var(--gap);right:var(--gap);overflow-x:auto;scrollbar-width:none}
+  .stage .gxbar .gxt{display:none}
+  .stage .gxctl{flex-wrap:nowrap}
+  .stage .gxctl #gq{width:140px}
+  .gst{left:var(--gap);right:var(--gap);bottom:66px;font-size:11px}
+  .mnav{display:flex;position:fixed;z-index:30;left:var(--gap);right:var(--gap);bottom:var(--gap);border-radius:12px;padding:5px;gap:5px}
+  .mnav button{flex:1;min-height:44px;background:rgba(255,255,255,.05);border-color:var(--gline);color:#f6efe9;font-size:15px}
+  .mnav button[aria-pressed=true]{background:#f6efe9;color:#120d0b}
+  .side,.insp,.dock{left:var(--gap)!important;right:var(--gap)!important;top:auto!important;bottom:68px!important;width:auto!important;height:min(64vh,560px)!important;max-height:none!important;border-radius:12px;display:none}
+  .insp{height:auto!important;max-height:64vh!important}
+  .insp .ib{max-height:calc(64vh - 120px)}
+  body[data-sheet=side] .side,body[data-sheet=insp] .insp,body[data-sheet=dock] .dock{display:flex;flex-direction:column}
+  body[data-sheet=side] .side{display:block}
+  .side.rail-on{width:auto}
+  #sprail,#spwide{display:none}
+  .dgrip{display:none}
+  .dock.min{height:min(64vh,560px)!important}
+  #dmin{display:none}
+}
+@media (max-width:760px){
+  header{display:grid;grid-template-columns:1fr auto;align-items:center}
+  header h1{grid-column:1;flex:none}
+  #clock{grid-column:2;grid-row:1;font-size:15px;min-width:0}
+  header .ctl{grid-column:1/-1;display:flex;gap:6px}
+  header .ctl>*{flex:none}
+  header .ctl select{max-width:none;width:auto}
+  #scen{max-width:170px!important}
+  header .ctl .seg button{min-height:36px;padding:2px 9px}
+  .stage .gxctl>*{flex:none}
+  .stage .gxctl #gq{width:120px}
+  .stage .gxctl .seg button{min-width:34px}
+  #pager{padding:8px 10px}
+}
+@media (max-width:760px) and (orientation:landscape){.side,.insp,.dock{height:calc(100vh - 140px)!important}}
 </style>
 </head>
 <body>
@@ -473,17 +615,18 @@ header h1{font-size:24px;margin:0}
     <div class="seg" role="group" aria-label="Speed">
       <button id="sp0" title="Pause">Pause</button><button id="sp1">1×</button><button id="sp3">3×</button><button id="sp10">10×</button>
     </div>
-    <span id="clock">09:00</span>
   </div>
+  <span id="clock">09:00</span>
 </header>
 
 <div id="pager"><div class="msg">Loading the cluster…</div></div>
 
 <div class="app" id="app">
 <aside class="side" id="side" aria-label="Panels">
-  <div class="sidebar-top"><span class="sub">Panels</span><div class="row"><button id="spall" title="Open or close every panel">Expand all</button><button id="spwide" aria-pressed="false" title="Widen the sidebar">Wide</button></div></div>
+  <div class="sidebar-top"><button id="sprail" class="ib" aria-expanded="true" title="Collapse the panels to icons" aria-label="Collapse the panels to icons"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M11 4 6 9l5 5"/></svg></button><span class="sbt">Panels</span><div class="row"><button id="spone" class="sm" aria-pressed="true" title="Keep one panel open at a time">One at a time</button><button id="spwide" class="sm" aria-pressed="false" title="Widen the panels">Wide</button></div></div>
+  <nav class="rail" aria-label="Panels"><button data-rail="status" title="Status and SLOs" aria-label="Status and SLOs"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 9h3l2-5 3 10 2-5h4"/></svg></button><button data-rail="levers" title="Runbook levers" aria-label="Runbook levers"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 3v12M9 3v12M14 3v12"/><circle cx="4" cy="11" r="1.8"/><circle cx="9" cy="6" r="1.8"/><circle cx="14" cy="12" r="1.8"/></svg></button><button data-rail="metrics" title="Golden signals" aria-label="Golden signals"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 15V9M7.5 15V4M12 15v-5M16 15V7"/></svg></button><button data-rail="agents" title="Agent loops" aria-label="Agent loops"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M14.5 6.5A6 6 0 1 0 15 11"/><path d="M15 3v4h-4"/></svg></button><button data-rail="reports" title="Incident reports" aria-label="Incident reports"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 2.5h6l3 3V15.5H5z"/><path d="M7.5 9h4M7.5 12h4"/></svg></button><button data-rail="changes" title="Recent changes" aria-label="Recent changes"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="2.6"/><path d="M9 2v4.4M9 11.6V16"/></svg></button><button data-rail="inv" title="Investigate" aria-label="Investigate"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><circle cx="8" cy="8" r="4.6"/><path d="M11.5 11.5l4 4"/></svg></button><button data-rail="live" title="Live Docker stack" aria-label="Live Docker stack"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 6 9 2.5 15.5 6v6L9 15.5 2.5 12z"/><path d="M2.5 6 9 9.5 15.5 6M9 9.5v6"/></svg></button></nav>
   <details class="sp" data-k="status" open>
-    <summary><span class="spt">Status and SLOs</span><span class="sps" id="sum-status"></span></summary>
+    <summary><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 9h3l2-5 3 10 2-5h4"/></svg><span class="spt">Status and SLOs</span><span class="sps" id="sum-status"></span></summary>
     <div class="spb"><div class="sys">
     <div class="flow" id="flow"></div>
     
@@ -500,7 +643,7 @@ header h1{font-size:24px;margin:0}
   </div></div>
   </details>
   <details class="sp" data-k="levers" open>
-    <summary><span class="spt">Runbook levers</span><span class="sps" id="sum-levers"></span></summary>
+    <summary><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 3v12M9 3v12M14 3v12"/><circle cx="4" cy="11" r="1.8"/><circle cx="9" cy="6" r="1.8"/><circle cx="14" cy="12" r="1.8"/></svg><span class="spt">Runbook levers</span><span class="sps" id="sum-levers"></span></summary>
     <div class="spb">
     <div class="grp"><h3>Serving</h3>
       <div class="row"><button id="down" aria-label="Remove replica">−</button><span class="n" id="rep">6</span><button id="up" aria-label="Add replica">+</button><span class="sub" id="repn">replicas (1 A100 each, max 16)</span></div>
@@ -532,35 +675,35 @@ header h1{font-size:24px;margin:0}
   </div>
   </details>
   <details class="sp" data-k="metrics">
-    <summary><span class="spt">Golden signals and model health</span><span class="sps" id="sum-metrics"></span></summary>
+    <summary><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 15V9M7.5 15V4M12 15v-5M16 15V7"/></svg><span class="spt">Golden signals and model health</span><span class="sps" id="sum-metrics"></span></summary>
     <div class="spb">
     <div class="charts" id="charts"></div>
   </div>
   </details>
   <details class="sp" data-k="agents">
-    <summary><span class="spt">Agent loops</span><span class="sps" id="sum-agents"></span></summary>
+    <summary><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M14.5 6.5A6 6 0 1 0 15 11"/><path d="M15 3v4h-4"/></svg><span class="spt">Agent loops</span><span class="sps" id="sum-agents"></span></summary>
     <div class="spb"><section class="agents" aria-label="Agent loops">
   <div class="row agall"><div class="row"><span class="sub">All agents</span><div class="seg" role="group" aria-label="Set every agent's mode"><button data-all="off">Off</button><button data-all="advise">Advise</button><button data-all="auto">Auto</button></div></div></div>
-  <p>Seven agents, each its own module, each running observe → decide → act → verify on its own clock: HAProxy availability, server hardening, alert tuning, <b>capacity</b> (scale and shed ahead of demand) and <b>release and change</b> (ties symptoms to deploys, config, data and canary changes). The <b>orchestrator</b> coordinates them: it opens incidents, picks which agent leads, holds changes that conflict, pages you when nothing helps, and writes the incident report. The <b>postmortem loop</b> reviews each incident and turns what went wrong into lessons the others follow next time. In <b>Advise</b> their proposals wait here for you to approve. In <b>Auto</b> they act on their own, and the postmortem grades their actions the same way it grades yours.</p>
+  <details class="about"><summary>How the loops work</summary><p>Seven agents, each its own module, each running observe → decide → act → verify on its own clock: HAProxy availability, server hardening, alert tuning, <b>capacity</b> (scale and shed ahead of demand) and <b>release and change</b> (ties symptoms to deploys, config, data and canary changes). The <b>orchestrator</b> coordinates them: it opens incidents, picks which agent leads, holds changes that conflict, pages you when nothing helps, and writes the incident report. The <b>postmortem loop</b> reviews each incident and turns what went wrong into lessons the others follow next time. In <b>Advise</b> their proposals wait here for you to approve. In <b>Auto</b> they act on their own, and the postmortem grades their actions the same way it grades yours.</p></details>
   <div class="agrid" id="agents"></div>
 </section></div>
   </details>
   <details class="sp" data-k="reports">
-    <summary><span class="spt">Incident reports</span><span class="sps" id="sum-reports"></span></summary>
+    <summary><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 2.5h6l3 3V15.5H5z"/><path d="M7.5 9h4M7.5 12h4"/></svg><span class="spt">Incident reports</span><span class="sps" id="sum-reports"></span></summary>
     <div class="spb"><section class="reports" aria-label="Incident reports">
-  <p>The orchestrator writes one when an incident resolves and starts a watch loop on the incident's signals; the postmortem loop adds what went well and badly and the lessons it fed back. PM-0001 is the postmortem of these agent loops' own failures while they were being built and tested. The three from earlier in the week are sample reports written for this simulator. Their watch loops are already running, so the Security scenarios get recognised as recurrences.</p>
+  <details class="about"><summary>About these reports</summary><p>The orchestrator writes one when an incident resolves and starts a watch loop on the incident's signals; the postmortem loop adds what went well and badly and the lessons it fed back. PM-0001 is the postmortem of these agent loops' own failures while they were being built and tested. The three from earlier in the week are sample reports written for this simulator. Their watch loops are already running, so the Security scenarios get recognised as recurrences.</p></details>
   <div id="reports"></div>
 </section></div>
   </details>
   <details class="sp" data-k="changes">
-    <summary><span class="spt">Recent changes</span><span class="sps" id="sum-changes"></span></summary>
+    <summary><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="2.6"/><path d="M9 2v4.4M9 11.6V16"/></svg><span class="spt">Recent changes</span><span class="sps" id="sum-changes"></span></summary>
     <div class="spb">
     <p class="note" style="margin-top:-6px">Everything shipped in the last few days. A revert takes effect at once unless the log says otherwise.</p>
     <ul id="chg"></ul>
   </div>
   </details>
   <details class="sp" data-k="inv">
-    <summary><span class="spt">Investigate</span><span class="sps" id="sum-inv"></span></summary>
+    <summary><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><circle cx="8" cy="8" r="4.6"/><path d="M11.5 11.5l4 4"/></svg><span class="spt">Investigate</span><span class="sps" id="sum-inv"></span></summary>
     <div class="spb">
     <div class="row" id="tools"></div>
     <div class="row" style="justify-content:space-between;margin-top:10px"><span class="sub" id="outh">Run a command to see its output here. Output is a snapshot of that minute.</span><button id="copy">Copy</button></div>
@@ -568,7 +711,7 @@ header h1{font-size:24px;margin:0}
   </div>
   </details>
   <details class="sp" data-k="live" id="lstackp" hidden>
-    <summary><span class="spt">Live Docker stack</span><span class="sps" id="sum-live"></span></summary>
+    <summary><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 6 9 2.5 15.5 6v6L9 15.5 2.5 12z"/><path d="M2.5 6 9 9.5 15.5 6M9 9.5v6"/></svg><span class="spt">Live Docker stack</span><span class="sps" id="sum-live"></span></summary>
     <div class="spb"><section class="lsec" id="lstack" aria-label="Live Docker stack"></section></div>
   </details>
   <p class="sfoot">Simulated service, traffic and logs; GPU prices are about list price for a 2×A100 node. One tick is one minute of cluster time.</p>
@@ -579,9 +722,9 @@ header h1{font-size:24px;margin:0}
     <div class="gxt" title="Every service, pod, GPU, rule, layer, agent and lesson. Particles are requests; red ones failed. Click anything to inspect it."><h2>System graph</h2><span class="gxsub">Every service, pod, GPU, rule, layer, agent and lesson. Particles are requests; red ones failed. Click anything to inspect it.</span></div>
     <div class="gxctl">
       <input id="gq" type="search" placeholder="Search: pod, status:bad, cluster:security" aria-label="Search the graph" autocomplete="off">
-      <div class="seg" id="gview" role="group" aria-label="Graph view"><button data-v="2d">2D</button><button data-v="3d" aria-pressed="true">3D</button><button data-v="layers" title="One depth layer per tier: requests, GPUs, models and data, security and alerts, agents and incidents">Layers</button></div>
+      <div class="seg" id="gview" role="group" aria-label="Graph view"><button data-v="2d">2D</button><button data-v="3d">3D</button><button data-v="layers" aria-pressed="true" title="One floor per tier: edge traffic, serving and inference, training, data and features, security and alerting, control plane">Layers</button></div>
       <button id="gspin" aria-pressed="true" title="Rotate slowly">Spin</button>
-      <div class="seg" id="gdepth" role="group" aria-label="Focus depth"><button data-d="1">1 hop</button><button data-d="2" aria-pressed="true">2</button><button data-d="3">3</button><button data-d="4">4</button></div>
+      <div class="seg" id="gdepth" role="group" aria-label="Focus depth in hops" title="How many hops around a selected node stay lit"><button data-d="1">1 hop</button><button data-d="2" aria-pressed="true">2</button><button data-d="3">3</button><button data-d="4">4</button></div>
       <button id="glab" aria-pressed="true" title="Labels: nearest nodes only, all, or none">Labels: near</button><button id="gfit">Fit</button>
     </div>
   </div>
@@ -606,6 +749,8 @@ header h1{font-size:24px;margin:0}
   </section>
 </main>
 </div>
+
+<nav class="mnav" aria-label="Views"><button data-sheet="side" aria-pressed="false">Panels</button><button data-sheet="insp" aria-pressed="false">Inspect</button><button data-sheet="dock" aria-pressed="false">Console</button></nav>
 
 <div id="pm" role="dialog" aria-modal="true" aria-labelledby="pmt"><div class="card" id="pmc"></div></div>
 
@@ -1353,26 +1498,51 @@ const HOT=window.claude?.hot;
 HOT?.snapshot?.(()=>S);
 SysGraph.mount($('gx'));
 /* console dock and sidebar */
-const ui=(()=>{let st={};try{st=JSON.parse(localStorage.getItem('sim-ui')||'{}');}catch(e){}
-  const save=()=>{try{localStorage.setItem('sim-ui',JSON.stringify(st));}catch(e){}};
-  const dock=$('dock'),tabs=[...dock.querySelectorAll('[role=tab]')];
+const ui=(()=>{let st={};try{st=JSON.parse(localStorage.getItem('sim-ui3')||'{}');}catch(e){}
+  const save=()=>{try{localStorage.setItem('sim-ui3',JSON.stringify(st));}catch(e){}};
+  const root=document.documentElement,dock=$('dock'),side=$('side'),insp=$('insp'),tabs=[...dock.querySelectorAll('[role=tab]')],mob=()=>matchMedia('(max-width:760px)').matches;
+  // measure the floating chrome and tell the graph which parts of the window are covered
+  function layout(){
+    const g=10,hh=document.querySelector('header').offsetHeight,pg=$('pager'),pr=pg.getBoundingClientRect(),ph=pr.height&&pg.textContent.trim()?pr.height+g:0;
+    root.style.setProperty('--hh',hh+'px');root.style.setProperty('--ph',ph+'px');
+    const m=mob(),sl=m?0:side.getBoundingClientRect().right,iw=m||insp.hidden?0:insp.offsetWidth+g,db=m?0:dock.offsetHeight+g;
+    root.style.setProperty('--sl',sl+'px');root.style.setProperty('--ir',iw+'px');root.style.setProperty('--db',db+'px');
+    const bar=document.querySelector('.stage .gxbar').getBoundingClientRect();
+    SysGraph.setInsets(m?{l:0,r:0,t:bar.bottom+8,b:76}:{l:sl+g,r:iw+g,t:bar.bottom+g,b:db+g+18});
+  }
+  const ro=new ResizeObserver(()=>layout());for(const e of [document.querySelector('header'),$('pager'),side,insp,dock,document.querySelector('.stage .gxbar')])ro.observe(e);
+  addEventListener('resize',layout);
   function tab(t){for(const b of tabs){const on=b.dataset.t===t;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;}for(const p of dock.querySelectorAll('.dpane'))p.hidden=p.dataset.p!==t;st.tab=t;save();if(dock.classList.contains('min'))mini(false);
-    if(t==='map'&&S)render();if(t==='orch'&&window.OrchView)OrchView.draw(S);if(t==='term')setTimeout(()=>{const i=$('tin');if(i)i.focus();},0);}
-  function mini(v){dock.classList.toggle('min',v);$('dmin').textContent=v?'Expand':'Collapse';$('dmin').setAttribute('aria-expanded',!v);st.min=v;save();}
-  dock.querySelector('.dtabs').addEventListener('click',e=>{const b=e.target.closest('[role=tab]');if(b)tab(b.dataset.t);});
+    if(mob())sheet('dock');
+    if(t==='map'&&S)render();if(t==='orch'&&window.OrchView)OrchView.draw(S,true);if(t==='term'&&!mob())setTimeout(()=>{const i=$('tin');if(i)i.focus();},0);}
+  function mini(v){dock.classList.toggle('min',v);$('dmin').textContent=v?'Expand':'Collapse';$('dmin').setAttribute('aria-expanded',!v);st.min=v;save();layout();}
+  dock.querySelector('.dtabs').addEventListener('click',e=>{const b=e.target.closest('[role=tab]');if(!b)return;if(b.dataset.t===st.tab&&!dock.classList.contains('min')&&!mob()){mini(true);return;}tab(b.dataset.t);});
   dock.querySelector('.dtabs').addEventListener('keydown',e=>{const i=tabs.indexOf(document.activeElement);if(i<0)return;const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(d){e.preventDefault();const n=tabs[(i+d+tabs.length)%tabs.length];n.focus();tab(n.dataset.t);}});
   $('dmin').onclick=()=>mini(!dock.classList.contains('min'));
-  // drag the top edge of the dock to resize it
-  $('dgrip').addEventListener('pointerdown',e=>{e.preventDefault();const y0=e.clientY,h0=dock.getBoundingClientRect().height,mv=ev=>{const h=Math.max(120,Math.min(innerHeight*.75,h0-(ev.clientY-y0)));document.documentElement.style.setProperty('--dh',h+'px');st.dh=h;},upf=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',upf);save();};addEventListener('pointermove',mv);addEventListener('pointerup',upf);});
-  if(st.dh)document.documentElement.style.setProperty('--dh',st.dh+'px');
-  const panels=[...document.querySelectorAll('.sp')];
-  for(const d of panels){if(st.open&&d.dataset.k in st.open)d.open=st.open[d.dataset.k];d.addEventListener('toggle',()=>{st.open=st.open||{};st.open[d.dataset.k]=d.open;save();if(d.open&&S)render();});}
-  $('spall').onclick=()=>{const v=!panels.filter(d=>!d.hidden).every(d=>d.open);for(const d of panels)if(!d.hidden)d.open=v;$('spall').textContent=v?'Collapse all':'Expand all';};
-  $('spwide').onclick=()=>{const v=!$('side').classList.contains('wide');$('side').classList.toggle('wide',v);$('app').style.setProperty('--sw',v?'760px':'420px');$('spwide').setAttribute('aria-pressed',v);st.wide=v;save();};
-  if(st.wide)$('spwide').click();
-  function panel(k){const d=document.querySelector(`.sp[data-k="${k}"]`);if(!d)return;d.hidden=false;d.open=true;d.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});d.querySelector('summary').focus({preventScroll:true});}
-  tab(st.tab||'term');if(st.min)mini(true);
-  return {tab,panel,mini};})();
+  $('dgrip').addEventListener('pointerdown',e=>{e.preventDefault();const y0=e.clientY,h0=dock.getBoundingClientRect().height,mv=ev=>{const h=Math.max(120,Math.min(innerHeight*.7,h0-(ev.clientY-y0)));root.style.setProperty('--dh',h+'px');st.dh=h;},upf=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',upf);save();};addEventListener('pointermove',mv);addEventListener('pointerup',upf);});
+  if(st.dh)root.style.setProperty('--dh',st.dh+'px');
+  // panels: one open at a time by default
+  const panels=[...document.querySelectorAll('.sp')];let one=st.one!==false;
+  const setOne=v=>{one=v;st.one=v;save();$('spone').setAttribute('aria-pressed',v);};setOne(one);
+  for(const d of panels){if(st.open&&d.dataset.k in st.open)d.open=st.open[d.dataset.k];
+    d.addEventListener('toggle',()=>{st.open=st.open||{};st.open[d.dataset.k]=d.open;if(d.open&&one)for(const o of panels)if(o!==d&&o.open){o.open=false;st.open[o.dataset.k]=false;}save();if(d.open&&S)render();railMark();});}
+  if(one){const op=panels.filter(d=>d.open);op.slice(1).forEach(d=>d.open=false);}
+  $('spone').onclick=()=>setOne(!one);
+  $('spwide').onclick=()=>{const v=!side.classList.contains('wide');side.classList.toggle('wide',v);$('spwide').setAttribute('aria-pressed',v);st.wide=v;save();layout();};
+  if(st.wide){side.classList.add('wide');$('spwide').setAttribute('aria-pressed',true);}
+  function rail(v){side.classList.toggle('rail-on',v);$('sprail').setAttribute('aria-expanded',!v);$('sprail').setAttribute('aria-label',v?'Expand the panels':'Collapse the panels to icons');$('sprail').title=v?'Expand the panels':'Collapse the panels to icons';st.rail=v;save();railMark();layout();}
+  function railMark(){for(const b of side.querySelectorAll('[data-rail]')){const d=document.querySelector(`.sp[data-k="${b.dataset.rail}"]`);b.hidden=!d||d.hidden;b.classList.toggle('on',!!(d&&d.open));}}
+  $('sprail').onclick=()=>rail(!side.classList.contains('rail-on'));
+  side.querySelector('.rail').addEventListener('click',e=>{const b=e.target.closest('[data-rail]');if(b){rail(false);panel(b.dataset.rail);}});
+  if(st.rail)rail(true);
+  function panel(k){const d=document.querySelector(`.sp[data-k="${k}"]`);if(!d)return;if(side.classList.contains('rail-on'))rail(false);if(mob())sheet('side');d.hidden=false;d.open=true;d.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});d.querySelector('summary').focus({preventScroll:true});}
+  // phones: one bottom sheet at a time
+  function sheet(k){const cur=document.body.dataset.sheet||'';const v=k===cur?'':k;document.body.dataset.sheet=v;for(const b of document.querySelectorAll('.mnav [data-sheet]'))b.setAttribute('aria-pressed',b.dataset.sheet===v);layout();}
+  document.querySelector('.mnav').addEventListener('click',e=>{const b=e.target.closest('[data-sheet]');if(b)sheet(b.dataset.sheet);});
+  addEventListener('inspect',e=>{if(mob()&&e.detail&&document.body.dataset.sheet!=='insp')sheet('insp');});
+  tab(st.tab||'term');if(mob())sheet('');if(st.min!==false)mini(true);railMark();
+  requestAnimationFrame(layout);
+  return {tab,panel,mini,layout,sheet:k=>{if(document.body.dataset.sheet!==k)sheet(k);}};})();
 OrchView.mount($('orchv'),{S:()=>S,clock,alerts});
 Inspector.mount($('insp'),{S:()=>S,memOf,openPanel:ui.panel,openTab:ui.tab,run:cmd=>{ui.tab('term');Term.exec(cmd);}});Agents.bind($('agents'),()=>S,api,()=>render());Orchestrator.bind($('reports'),()=>S);
 document.querySelector('.agents>.agall').addEventListener('click',e=>{const m=e.target.dataset&&e.target.dataset.all;if(!m||!S)return;for(const a of Agents.mods)Agents.setMode(S,a.id,m,'set by on-call');render();});
