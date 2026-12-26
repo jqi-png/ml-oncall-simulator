@@ -329,7 +329,7 @@ header button:hover{background:#2a1d18}
       </optgroup>
     </select>
     <label for="size" class="sub" style="color:#ccc">Cluster</label>
-    <select id="size"><option value="fleet">1,024 GPU nodes</option><option value="small">4 GPU nodes</option></select>
+    <select id="size"><option value="small">4 GPU nodes</option><option value="fleet">1,024 GPU nodes</option></select>
     <button id="go">Start</button>
     <button id="rand">Surprise me</button>
     <div class="seg" role="group" aria-label="Speed">
@@ -470,7 +470,7 @@ header button:hover{background:#2a1d18}
 const $=i=>document.getElementById(i);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const BUDGET=43.2,HIST=150,NODE_HR=7.35;
-let SIZE='fleet';const maxN=S=>8*S.K;
+let SIZE='small';const maxN=S=>8*S.K;
 const cap=b=>16*b**0.7, baseL=b=>35+2.2*b, memOf=p=>22+0.35*p.b+p.leak;
 const rnd=(a,b)=>a+Math.random()*(b-a);
 const clock=t=>{const m=540+t,d=Math.floor(m/1440);return (d?`+${d}d `:'')+String(Math.floor(m%1440/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
