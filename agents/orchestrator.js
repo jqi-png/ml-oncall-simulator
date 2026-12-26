@@ -58,10 +58,36 @@
       watch: { id: 'W-2047', name: 'Request-smuggling watch', sig: ['clte', 'reload'], any: 1, remedy: [{ agent: 'harden', label: 'Upgrade HAProxy to 2.9.8 (seamless reload)', verdict: 'sec:h2', prop: { kind: 'layer', arg: 'h2', finding: 'cveh2' } }] } }
   ];
 
+  /* PM-0001: the postmortem of this agent system's own failures in pre-production testing */
+  const PM0001 = { id: 'PM-0001', title: 'Agent loops misbehaving in pre-production testing', sev: 'SEV3', dom: 'agents', when: 'Sat 26 Dec, build and test of the agent loops',
+    summary: 'While the HAProxy, hardening, observability and orchestrator loops were being built, scenario sweeps in Auto and Advise and a browser click-through found nine defects in which an agent made an incident worse, stalled, or misreported it. In the worst, the HAProxy loop turned 2 failing servers into 6 by measuring its health probe through the request queue it had just overloaded. None reached users: every one was caught by the test harness before release. Most share one cause: agents acted on signals that their own actions changed, and nobody checked what an action did to the system as a whole.',
+    figs: [['9', 'agent defects found'], ['0', 'reached users'], ['17 × 2', 'scenarios × modes swept per change'], ['5', 'lessons now enforced by the loops']],
+    detect: 'All nine were found by the headless scenario sweep (every scenario, every agent in Auto, then in Advise, graded by the same postmortem engine players see) and one Chrome DevTools click-through that approved proposals by hand. Advise mode was never affected: every defect needed an agent acting on its own, or a human approving a partial plan.',
+    timeline: [
+      ['sweep 1', 'HAProxy loop', 'Intermittent 5xx: ejects 2 failing servers, then all 6 go DOWN and errors reach 100%. The GPU probe timed requests through the queue, which the ejection had overloaded'],
+      ['sweep 1', 'HAProxy loop', 'after the drain, MAINT state follows the rescheduled pods to a healthy node, keeping them out of rotation'],
+      ['sweep 1', 'Observability loop', 'raises a threshold, then demotes the same rule minutes later, judging the new rule on the old rule\'s history; also scores "approvals waiting" against user impact'],
+      ['sweep 2', 'Hardening loop', 'a restart-only proposal waiting for approval sits at the head of its queue; hitless high-CVSS fixes behind it never run'],
+      ['click-through', 'HAProxy loop', 'on-call approves a weight cut on one of two throttled pods; its sibling on the same node takes the load and starts timing out'],
+      ['click-through', 'HAProxy loop', 'weight cut on the throttled node at peak traffic: the four remaining servers run at 97% and p99 hits 2 s'],
+      ['click-through', 'Runtime', 'proposals queued in Advise never run after the switch to Auto; the drain that would fix Tail latency waits forever'],
+      ['sweep 3', 'Hardening + orchestrator', 'Rolling crashes goes from 3 to 17 min: the WAF fix queues behind an unrelated SSH fix with the same CVSS, and the rescan task scans nodes before the gateway'],
+      ['sweep 3', 'Orchestrator', 'escalates a contained SEV1 because it ignored its own replayed fix; reports credit "the page" because the first signal was recorded a minute late']],
+    loop: 'Each defect was fixed and the sweep re-run until all agent-handled scenarios resolved and Advise changed nothing. Five of the fixes generalise, so they are now lessons the loops enforce for every action, not patches to one playbook.',
+    tasks: [['Probe on a priority lane; outlier detection on real request latency', 'agents/haproxy.js', 'done'], ['Server state keyed by pod and node', 'agents/haproxy.js', 'done'], ['Weight cuts per node, with a capacity guard (under 85% after the cut)', 'agents/haproxy.js', 'done'], ['Skip findings already waiting for approval', 'agents/hardening.js', 'done'], ['Run queued proposals when an agent switches to Auto, through the gate', 'agents/runtime.js', 'done'], ['Reset the scoring window after tuning; never score non-impact rules', 'agents/observability.js', 'done'], ['Active-attack findings first; gateway audit first on rescan', 'agents/hardening.js', 'done'], ['Count the orchestrator\'s own actions; credit the first signal from when it started', 'agents/orchestrator.js', 'done'], ['Regression guard: undo a reversible action that makes bad requests jump', 'agents/runtime.js', 'done'], ['Postmortem loop: every incident review feeds lessons back into the agents', 'agents/postmortem.js', 'done']],
+    root: 'Three patterns. (1) Agents judged an action by a signal the action itself changed (probe latency, per-target latency, a rule\'s own history), so a harmful step looked like confirmation. (2) Actions were planned per target, not per failure domain or for the fleet as a whole: one pod instead of the node, one node without checking the others\' headroom. (3) The loop machinery had untested paths: mode changes, queue ordering, and self-accounting.',
+    follow: ['Every reversible action is checked against fleet-wide bad requests after it runs, and undone if they jump (regression guard, now in the runtime).', 'Every incident gets a postmortem review whose lessons are fed back into the loops: avoid, needs approval, learn the on-call\'s fix, keep detection rules, exempt from holds.', 'Keep the Auto and Advise scenario sweep as the release gate for any agent change.', 'Test mode transitions and human partial approvals explicitly; both found defects that sweeps alone missed.'],
+    lessons: [
+      { id: 'L-1', src: 'PM-0001', type: 'guard', status: 'active', used: 0, text: 'Probe health on a priority lane: never judge a server by latency your own ejection just caused.', where: 'agents/haproxy.js' },
+      { id: 'L-2', src: 'PM-0001', type: 'guard', status: 'active', used: 0, text: 'Act per failure domain: cut weight for every slow server on a node, never one of them.', where: 'agents/haproxy.js' },
+      { id: 'L-3', src: 'PM-0001', type: 'guard', status: 'active', used: 0, text: 'Before taking capacity out, check the rest of the fleet stays under 85% utilisation.', where: 'agents/haproxy.js' },
+      { id: 'L-4', src: 'PM-0001', type: 'guard', status: 'active', used: 0, text: 'After a tuning change, score the rule afresh; never judge the new rule by the old rule\'s history.', where: 'agents/observability.js' },
+      { id: 'L-5', src: 'PM-0001', type: 'guard', status: 'active', used: 0, text: 'Regression guard: undo a reversible action if fleet-wide bad requests jump after it, and record why.', where: 'agents/runtime.js' }] };
+
   /* reports and watches outlive a single scenario */
   let archive = null;
   function boot(S) {
-    if (!archive) archive = { reports: SAMPLES.map(r => ({ ...r })), watches: SAMPLES.map(r => ({ ...r.watch, inc: r.id, title: r.title, hits: 0, last: null, made: 'sample' })), n: 2051 };
+    if (!archive) archive = { reports: [{ ...PM0001 }, ...SAMPLES.map(r => ({ ...r }))], watches: SAMPLES.map(r => ({ ...r.watch, inc: r.id, title: r.title, hits: 0, last: null, made: 'sample' })), n: 2051, lessons: PM0001.lessons.map(l => ({ ...l })), ln: PM0001.lessons.length + 1 };
     S.orch.arc = archive;
   }
 
@@ -73,7 +99,11 @@
     ev(S, 'Orchestrator', `opens ${inc.id} (${dom}): ${why}; commander: ${inc.cmd ? Agents.get(inc.cmd).name : 'on-call (no agent owns this domain)'}`);
     Agents.trace(S, 'orch', 'decide', `open ${inc.id} · ${dom} · ${why} · commander ${inc.cmd ? Agents.get(inc.cmd).short : 'on-call'}`);
     if (dom === 'security') { const h = Agents.get('harden'); h.task && h.task(S, 'rescan'); ev(S, 'Orchestrator', 'tasks the hardening loop with an immediate rescan'); Agents.trace(S, 'orch', 'act', 'task hardening: rescan gateway, nodes and images now'); }
-    if (!inc.cmd) escalate(S, api, 'no agent playbook covers model and data incidents');
+    if (!inc.cmd) {
+      const w = A.watches.find(x => x.on && x.remedy.length);
+      if (w) { ev(S, 'Orchestrator', `no agent owns ${dom} incidents, but watch ${w.id} has a learned fix: trying it before paging`); Agents.trace(S, 'orch', 'decide', `${inc.id}: learned fix available from ${w.inc}; replay before escalating`); }
+      else escalate(S, api, 'no agent playbook covers model and data incidents');
+    }
     return inc;
   }
   function ev(S, who, text) { const i = S.orch.inc; if (i) i.ev.push([S.t, who, text]); }
@@ -95,7 +125,7 @@
     const acts = S.acts.slice(inc.a0).filter(a => !(a.who === 'obs' && !/Turn on rule/.test(a.label)));
     const sig = signature(S, inc);
     const firsts = Object.entries(inc.first).filter(([id]) => !GENERIC.includes(id)).sort((a, b) => a[1] - b[1]);
-    const any = Object.entries(inc.first).sort((a, b) => a[1] - b[1]);
+    const any = Object.entries(inc.first).filter(([id]) => !['gpu', 'redis8', 'appr', 'secf'].includes(id)).sort((a, b) => a[1] - b[1]);
     const d0 = (firsts[0] || any[0] || [null, inc.t0]);
     const R = S.obs.rules, how = id => !id ? 'the page' : R[id].origin === 'watch' ? `the post-incident watch rule "${api.ruleName(id)}"` : !R[id].on || R[id].origin === 'agent' ? `the observability loop's shadow rule "${api.ruleName(id)}"` : `alert rule "${api.ruleName(id)}"`;
     const paged = S.pagedAt != null && S.pagedAt >= inc.t0 - 30 ? S.pagedAt : null;
@@ -130,13 +160,14 @@
       for (const id of sig) if (!R[id].on) { R[id].on = true; R[id].origin = 'watch'; }
       r.follow.push(`Post-incident watch ${r.watch.id} started: it watches for ${sig.map(id => api.ruleName(id)).join(' + ')}${remedy.length ? ` and proposes replaying: ${remedy.map(x => x.label).join('; ')}` : ''}.`);
     } else r.follow.push('No post-incident watch: no specific signal separated this incident from normal traffic. The observability loop logged it as a blind spot.');
+    r.ctx = { sig, all: Object.keys(inc.first), dom: inc.dom, a0: inc.a0, t0: inc.t0, paged, auto: !!auto, recur: inc.recur, esc: inc.esc, scen: S.scen || null, burned, dur };
     A.reports.unshift(r);
     Agents.trace(S, 'orch', 'act', `report ${r.id} written${inc.recur ? `; existing watch ${r.watch ? r.watch.id : ''} caught the recurrence` : r.watch ? `; watch ${r.watch.id} started on ${sig.join(' + ')}` : ''}`);
     return r;
   }
 
   Agents.register({
-    id: 'orch', name: 'Orchestrator', short: 'Orchestrator', file: 'agents/orchestrator.js', every: 1, defaultMode: 'advise',
+    id: 'orch', order: 0, name: 'Orchestrator', short: 'Orchestrator', file: 'agents/orchestrator.js', every: 1, defaultMode: 'advise',
     blurb: 'Opens and classifies incidents, names a commander agent, holds conflicting or excessive automated changes, escalates to you, writes the incident report and starts a watch loop for the same signature.',
     init(S) { S.orch = { inc: null, pre: 0, chg: [], dis: null, done: [] }; boot(S); for (const w of S.orch.arc.watches) for (const id of w.sig) if (S.obs.rules[id] && !S.obs.rules[id].on) { S.obs.rules[id].on = true; S.obs.rules[id].origin = 'watch'; } },
 
@@ -179,11 +210,13 @@
         w.on = on;
       }
       // incident lifecycle
-      O.pre = impact || sec.length ? O.pre + 1 : 0;
+      const wOn = O.arc.watches.filter(w => w.on);
+      O.pre = impact || sec.length || wOn.length ? O.pre + 1 : 0;
       let i = O.inc;
-      if (!i && O.pre >= (sec.length ? 1 : 2)) {
+      // a matching watch opens the incident at once, so its replay is part of the record
+      if (!i && O.pre >= (sec.length || wOn.length ? 1 : 2)) {
         const dom = sec.length ? 'security' : model.length ? 'model' : 'availability';
-        i = newInc(S, api, dom, sec.length ? sec.map(id => api.ruleName(id)).join(', ') : model.length ? model.map(id => api.ruleName(id)).join(', ') : `user impact (burn ${S.m.burn.toFixed(0)}×)`);
+        i = newInc(S, api, dom, !sec.length && wOn.length ? `watch ${wOn[0].id} matched (${wOn[0].title})` : sec.length ? sec.map(id => api.ruleName(id)).join(', ') : model.length ? model.map(id => api.ruleName(id)).join(', ') : `user impact (burn ${S.m.burn.toFixed(0)}×)`);
       }
       if (i) {
         if (sec.length && i.dom !== 'security') { i.dom = 'security'; i.cmd = 'harden'; ev(S, 'Orchestrator', 'reclassifies as security; commander: hardening loop'); Agents.trace(S, 'orch', 'decide', `${i.id} reclassified as security (${sec.join(', ')}); commander Hardening`); const h = Agents.get('harden'); h.task && h.task(S, 'rescan'); }
@@ -205,23 +238,37 @@
     decide(S, o) {
       const P = [];
       for (const w of S.orch.arc.watches.filter(x => x.on)) for (const [k, r] of w.remedy.entries()) {
-        if (r.prop.kind === 'layer' && S.sec.layers[r.prop.arg]) continue;
-        P.push({ key: `replay:${w.id}:${k}`, kind: 'replay', arg: w.id, idx: k, verdict: r.verdict, neutral: 'agent', crit: true, label: `Replay ${w.inc} fix: ${r.label}`, why: `Watch ${w.id} matched the signature of ${w.inc} (${w.title}). This fixed it last time.`, verifyIn: 4 });
+        if (r.prop && r.prop.kind === 'layer' && S.sec.layers[r.prop.arg]) continue;
+        if (w.done && w.done[k] != null && S.t - w.done[k] < 30) continue;
+        P.push({ key: `replay:${w.id}:${k}`, kind: 'replay', arg: w.id, idx: k, verdict: r.verdict, neutral: 'agent', crit: true, label: `Replay ${w.inc} fix: ${r.label}`, why: `Watch ${w.id} matched the signature of ${w.inc} (${w.title}). ${r.lever ? `The on-call fixed it this way last time; the postmortem loop learned it (${r.lesson}).` : 'This fixed it last time.'}`, verifyIn: 4 });
       }
       return P;
     },
-    stillValid(S, p) { const w = S.orch.arc.watches.find(x => x.id === p.arg), r = w && w.remedy[p.idx]; return !!(w && w.on && r && !(r.prop.kind === 'layer' && S.sec.layers[r.prop.arg])); },
+    stillValid(S, p) { const w = S.orch.arc.watches.find(x => x.id === p.arg), r = w && w.remedy[p.idx]; return !!(w && w.on && r && !(r.prop && r.prop.kind === 'layer' && S.sec.layers[r.prop.arg]) && !(w.done && w.done[p.idx] != null && S.t - w.done[p.idx] < 30)); },
     apply(S, p, api) {
-      const w = S.orch.arc.watches.find(x => x.id === p.arg), r = w.remedy[p.idx], m = Agents.get(r.agent);
-      api.log(S, 'orchestrator', 'info', `replaying ${w.inc} remediation through the ${m.short} loop: ${r.label}`);
-      m.apply(S, { ...r.prop }, api);
+      const w = S.orch.arc.watches.find(x => x.id === p.arg), r = w.remedy[p.idx];
+      (w.done = w.done || {})[p.idx] = S.t;
+      if (r.lever) { api.log(S, 'orchestrator', 'info', `replaying the on-call's fix from ${w.inc} (learned in ${r.lesson}): ${r.label}`); api.replay(S, r.lever); }
+      else { const m = Agents.get(r.agent); api.log(S, 'orchestrator', 'info', `replaying ${w.inc} remediation through the ${m.short} loop: ${r.label}`); m.apply(S, { ...r.prop }, api); }
       ev(S, 'Orchestrator', `replays ${w.inc} remediation: ${r.label}`);
     },
-    verify(S, rec) { const w = S.orch.arc.watches.find(x => x.id === rec.arg); return w ? !w.on : true; },
+    // a replay worked if the signature went away or bad requests clearly fell
+    verify(S, rec) {
+      const w = S.orch.arc.watches.find(x => x.id === rec.arg);
+      if (!w || !w.on || S.m.bad < .01 || S.m.bad < rec.base.bad * .7) return true;
+      return S.t - rec.at >= 12 ? false : null;
+    },
 
     gate(S, m, p) {
-      if (m.id === 'obs') return null;
+      if (m.id === 'obs' || S.ag.orch.mode !== 'auto') return null;
       const O = S.orch, i = O.inc, n = O.chg.filter(t => t > S.t - 10).length;
+      const why = this.why(S, m, p, O, i, n);
+      const ex = why && Agents.lessonFor && Agents.lessonFor(S, 'exempt', m.id, p);
+      if (ex) { ex.hits = ex.hits || {}; if (!ex.hits[p.key]) { ex.hits[p.key] = 1; ex.used++; Agents.trace(S, 'orch', 'guard', `lesson ${ex.id}: letting "${p.label}" through (${why.split('.')[0].toLowerCase()})`); } return null; }
+      if (why) { O.holds = O.holds || []; if (!O.holds.some(h => h.key === p.key && h.t > S.t - 30)) O.holds.push({ t: S.t, key: p.key, agent: m.id, verdict: p.verdict, kind: p.kind, label: p.label, why }); }
+      return why;
+    },
+    why(S, m, p, O, i, n) {
       const dis = /^(drain|isolate|restart|rollback)/.test(p.verdict || '');
       if (dis && O.dis && S.t - O.dis.t < 5) return `Another disruptive change ("${O.dis.label}") went out ${S.t - O.dis.t} min ago; waiting for it to settle.`;
       if (n >= 5) return 'Change budget spent: 5 automated production changes in the last 10 min.';
@@ -260,9 +307,20 @@ watch:     a new loop on the incident's specific signal signature; its rules are
   /* ---------- the Incident reports section ---------- */
   function md(r) {
     const L = [`# ${r.id}: ${r.title}`, '', `${r.sev} · ${r.dom} · ${r.when}${r.sample ? ' · sample report' : ''}`, '', r.summary, '', r.figs.map(f => `- **${f[0]}** ${f[1]}`).join('\n'), '', '## Detection', r.detect, '', '## Timeline', ...r.timeline.map(x => `- ${x[0]} **${x[1]}**: ${x[2]}`), '', '## Agentic loop and remediation', r.loop, '', '| Task | Owner | Status |', '| --- | --- | --- |', ...r.tasks.map(t => `| ${t.join(' | ')} |`), '', '## Root cause', r.root, '', '## Follow-ups', ...r.follow.map(f => `- ${f}`)];
+    if (r.review) L.push('', '## Postmortem review', '**Went well**', ...r.review.good.map(x => `- ${x}`), '', '**Went badly**', ...r.review.bad.map(x => `- ${x}`));
+    const les = archive ? archive.lessons.filter(l => l.src === r.id) : [];
+    if (les.length) L.push('', '## Lessons fed back into the agent loops', ...les.map(l => `- ${l.id} (${TYPES[l.type] || l.type}, ${l.status}): ${l.text}`));
     if (r.watch) L.push('', '## Observability loop added', `${r.watch.id} ${r.watch.name}: watches ${r.watch.sig.join(' + ')}${r.watch.remedy.length ? `; on a match proposes ${r.watch.remedy.map(x => x.label).join('; ')}` : ''}.`);
     return L.join('\n');
   }
+  function reviewHTML(S, r) {
+    const L = S.orch.arc.lessons.filter(l => l.src === r.id), v = r.review;
+    if (!v && !L.length) return '';
+    const st = { active: 'in force', proposed: 'waiting for approval', rejected: 'rejected' };
+    return `<h4>Postmortem review, fed back into the loops</h4>${v ? `<div class="rv"><div><b>Went well</b><ul>${v.good.map(x => `<li>${esc(x)}</li>`).join('') || '<li>Nothing stood out.</li>'}</ul></div><div><b>Went badly</b><ul>${v.bad.map(x => `<li>${esc(x)}</li>`).join('') || '<li>Nothing stood out.</li>'}</ul></div></div>` : ''}
+      <ul class="lessons">${L.map(l => `<li><span class="chip lt-${l.type}">${esc(TYPES[l.type] || l.type)}</span> <b>${esc(l.id)}</b> ${esc(l.text)} <span class="sub">· ${esc(st[l.status] || l.status)}${l.where ? ' · ' + esc(l.where) : ''}${l.used ? ` · applied ${l.used}×` : ''}</span></li>`).join('') || '<li class="sub">No lessons: nothing to change in the loops.</li>'}</ul>`;
+  }
+  const TYPES = { guard: 'guardrail', avoid: 'avoid', approve: 'needs approval', learn: 'learned fix', detect: 'detection', exempt: 'exempt from holds', note: 'for on-call' };
   function html(S, api, r) {
     const w = S.orch.arc.watches.find(x => x.id === (r.watch && r.watch.id));
     return `<details class="rep" data-id="${esc(r.id)}"><summary><span class="chip sv-${r.sev === 'SEV1' ? 'crit' : r.sev === 'SEV2' ? 'high' : 'low'}">${r.sev}</span> <b>${esc(r.id)}</b> <span class="rt">${esc(r.title)}</span> <span class="sub">${esc(r.dom)} · ${esc(r.when)}${r.sample ? ' · sample report' : ''}</span></summary>
@@ -273,6 +331,7 @@ watch:     a new loop on the incident's specific signal signature; its rules are
       <table class="mini"><thead><tr><th>task</th><th>owner</th><th>status</th></tr></thead><tbody>${r.tasks.map(t => `<tr><td>${esc(t[0])}</td><td>${esc(t[1])}</td><td>${esc(t[2])}</td></tr>`).join('') || '<tr><td colspan="3">No actions recorded.</td></tr>'}</tbody></table>
       <h4>Root cause</h4><p>${esc(r.root)}</p>
       <h4>Follow-ups</h4><ul>${r.follow.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
+      ${reviewHTML(S, r)}
       ${r.watch ? `<h4>Observability loop added</h4><p><b>${esc(r.watch.id)} ${esc(r.watch.name)}.</b> Watches ${r.watch.sig.map(id => `"${esc(api.ruleName(id))}"`).join(' + ')} from now on${r.watch.remedy.length ? `; on a match it raises a recurrence alert and proposes: ${esc(r.watch.remedy.map(x => x.label).join('; '))}` : '; on a match it raises a recurrence alert'}. Status: ${w ? (w.on ? '<b class="hi">matching now</b>' : w.hits ? `matched ${w.hits}× this session` : 'watching, no match yet') : 'not running'}.</p>` : ''}</div>
       <div><h4>Timeline</h4><ol class="tl">${r.timeline.map(x => `<li><time>${esc(x[0])}</time><b>${esc(x[1])}</b> ${esc(x[2])}</li>`).join('')}</ol></div></div>
       <button data-copyrep="${esc(r.id)}">Copy as Markdown</button></div></details>`;

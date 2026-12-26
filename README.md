@@ -15,7 +15,7 @@ It's plain HTML and JavaScript with no build step and no dependencies: `index.ht
 
 ## Agent loops
 
-Four agents run alongside you: an orchestrator and three specialists. Each is its own module, and each runs its own observe → decide → act → verify loop on its own clock. Every agent has three modes: **Off**, **Advise** (the default: proposals wait for you to approve or dismiss them) and **Auto** (it acts on its own). The postmortem grades agent actions the same way it grades yours, so an agent that makes things worse costs you points.
+Five agents run alongside you: an orchestrator, three specialists and a postmortem loop that feeds each incident's lessons back into the others. Each is its own module, and each runs its own observe → decide → act → verify loop on its own clock. Every agent has three modes: **Off**, **Advise** (the default: proposals wait for you to approve or dismiss them) and **Auto** (it acts on its own). The postmortem grades agent actions the same way it grades yours, so an agent that makes things worse costs you points.
 
 | Module | What it watches | What it can do |
 | --- | --- | --- |
@@ -24,6 +24,27 @@ Four agents run alongside you: an orchestrator and three specialists. Each is it
 | `agents/observability.js`: alert tuning | Every alert rule, scored against real user impact over the last hour: precision, recall, flapping, detection delay. Rules that are off still run in shadow mode | Adds a `for:` window to flapping rules, raises noisy thresholds, demotes rules that are still noisy to tickets, turns on shadow rules that caught an incident with no false positives, and downgrades another agent from Auto to Advise if its actions keep failing verification or it oscillates. SLO burn-rate alerts are protected |
 
 | `agents/orchestrator.js`: orchestrator | User impact, every alert rule (including shadow rules), security signals, and the post-incident watches | Opens and classifies incidents (availability, security, model and data) and names a commander agent. In Auto it gates every other agent's automated changes: at most 5 in 10 minutes, no disruptive change within 5 minutes of another, and no hardening during a non-security incident unless critical. It pages you when nothing has helped after 8 minutes, and writes the incident report when the incident resolves |
+
+| `agents/postmortem.js`: postmortem feedback | Every resolved incident, through the orchestrator's report | Writes what went well and what went badly, and turns each finding into a lesson the other loops enforce from then on (see below) |
+
+### Postmortem feedback loop
+
+Every resolved incident gets a review, and every finding becomes a lesson. In Advise you adopt each lesson; in Auto they're adopted at once.
+
+| Lesson | Made from | How the loops enforce it |
+| --- | --- | --- |
+| Avoid | An agent action that made the incident worse | Held the next time the same signals fire |
+| Needs approval | An agent action that did nothing, failed its check, or was undone by the regression guard | Waits for a human the next time |
+| Learned fix | The on-call's fix, when the incident had a specific signal | Added to the incident's watch loop, so the orchestrator replays it on a recurrence |
+| Detection | Specific rules that fired but weren't paging when the page found the incident | Switched on for good |
+| Exempt | A fix the orchestrator held up although it worked | Skips the change budget and locks next time |
+| For on-call | Human mistakes and blind spots | Shown in the report; the loops can't enforce these |
+
+Lessons and watches last for the whole session. So if you fix *Catch-rate drop* by hand and then run it again, the orchestrator replays your fix itself. If a learned fix misfires on a lookalike incident, the next review turns it into a "needs approval" lesson.
+
+The runtime also has a regression guard: if fleet-wide bad requests jump after a reversible HAProxy action, the action is undone at once and reported to the postmortem loop.
+
+**PM-0001** is the postmortem of these agent loops' own failures while they were being built: nine defects found by the scenario sweeps and a browser click-through, none released. Its five generalisable fixes are listed as guardrail lessons.
 
 ### Incident reports and watch loops
 

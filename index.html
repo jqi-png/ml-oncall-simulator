@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MLOps SRE playground</title>
-<meta name="claude:search" content="An on-call simulator for an ML model serving system: a fraud-scoring API on a GPU cluster with a feature store, training pipeline and model registry. Start an incident, from GPU out-of-memory crashes and data drift to harder ones like thermal throttling, retry storms, a query of death or a misleading canary. Read metrics and logs, run kubectl, nvidia-smi and traces, revert changes and pull runbook levers, then get a graded postmortem. Four agent loops (an orchestrator, HAProxy health checks, server hardening, alert tuning) can advise you or act on their own, and the orchestrator writes incident reports, including security incidents. Like a game day.">
+<meta name="claude:search" content="An on-call simulator for an ML model serving system: a fraud-scoring API on a GPU cluster with a feature store, training pipeline and model registry. Start an incident, from GPU out-of-memory crashes and data drift to harder ones like thermal throttling, retry storms, a query of death or a misleading canary. Read metrics and logs, run kubectl, nvidia-smi and traces, revert changes and pull runbook levers, then get a graded postmortem. Four agent loops (an orchestrator, HAProxy health checks, server hardening, alert tuning) can advise you or act on their own, and the orchestrator writes incident reports, including security incidents. A postmortem loop reviews each incident and feeds the lessons back into the agents. Like a game day.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
@@ -188,6 +188,15 @@ footer{padding:14px var(--gut);font-size:13px;color:var(--mute);border-top:2px s
 .tl time{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mute);margin-right:6px}
 .tl b{margin-right:4px}
 .rb>button{margin-top:12px}
+.rv{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:8px;font-size:14px}
+@media(max-width:600px){.rv{grid-template-columns:minmax(0,1fr)}}
+.lessons{list-style:none;padding:0;margin:0;display:grid;gap:4px;font-size:13px}
+.lessons li{border:2px solid var(--rule);padding:4px 8px;background:var(--pan)}
+.lessons li.proposed{border-style:dashed}
+.chip.lt-avoid{background:var(--hot);color:#fff;border-color:var(--hot)}
+.chip.lt-approve{background:var(--pk);color:var(--ink)}
+.chip.lt-learn{background:var(--em);color:light-dark(#04140d,#e8f3ed);border-color:var(--em)}
+.chip.lt-guard,.chip.lt-note{border-style:dashed}
 .agent{border:2px solid var(--rule);background:var(--pan);padding:12px;display:flex;flex-direction:column;gap:8px}
 .agent.off{opacity:.65}
 .agent.degraded{outline:3px solid var(--hot);outline-offset:2px}
@@ -335,13 +344,13 @@ table.mini tr.shadow td{color:var(--mute);font-style:italic}
 
 <section class="agents" aria-label="Agent loops">
   <div class="row"><h2 style="margin:0">Agent loops</h2><div class="row"><span class="sub">All agents</span><div class="seg" role="group" aria-label="Set every agent's mode"><button data-all="off">Off</button><button data-all="advise">Advise</button><button data-all="auto">Auto</button></div></div></div>
-  <p>Four agents, each its own module, each running observe → decide → act → verify on its own clock. The <b>orchestrator</b> coordinates the other three: it opens incidents, picks which agent leads, holds changes that conflict, pages you when nothing helps, and writes the incident report. In <b>Advise</b> their proposals wait here for you to approve. In <b>Auto</b> they act on their own, and the postmortem grades their actions the same way it grades yours.</p>
+  <p>Five agents, each its own module, each running observe → decide → act → verify on its own clock. The <b>orchestrator</b> coordinates the other three: it opens incidents, picks which agent leads, holds changes that conflict, pages you when nothing helps, and writes the incident report. The <b>postmortem loop</b> reviews each incident and turns what went wrong into lessons the others follow next time. In <b>Advise</b> their proposals wait here for you to approve. In <b>Auto</b> they act on their own, and the postmortem grades their actions the same way it grades yours.</p>
   <div class="agrid" id="agents"></div>
 </section>
 
 <section class="reports" aria-label="Incident reports">
   <h2>Incident reports</h2>
-  <p>The orchestrator writes one when an incident resolves, and starts a watch loop on the incident's signals. The three from earlier in the week are sample reports written for this simulator. Their watch loops are already running, so the Security scenarios get recognised as recurrences.</p>
+  <p>The orchestrator writes one when an incident resolves and starts a watch loop on the incident's signals; the postmortem loop adds what went well and badly and the lessons it fed back. PM-0001 is the postmortem of these agent loops' own failures while they were being built and tested. The three from earlier in the week are sample reports written for this simulator. Their watch loops are already running, so the Security scenarios get recognised as recurrences.</p>
   <div id="reports"></div>
 </section>
 
@@ -378,6 +387,7 @@ table.mini tr.shadow td{color:var(--mute);font-style:italic}
 <script src="agents/hardening.js"></script>
 <script src="agents/observability.js"></script>
 <script src="agents/orchestrator.js"></script>
+<script src="agents/postmortem.js"></script>
 <script>
 {
 const $=i=>document.getElementById(i);
@@ -717,6 +727,28 @@ function tick(S){
   if(!sc&&S.t%23===0)log(S,'gateway','info',`200 OK ${Math.round(rps)} req/s, p50 ${Math.round(p50)} ms`);
 }
 
+/* fixes the postmortem loop can learn from the on-call and the orchestrator can replay */
+const REPLAY={
+  shedOn:S=>{S.shed=true;log(S,'gateway','info','load shedding on (replayed)');},
+  rbudOn:S=>{S.retryCap=true;log(S,'gateway','info','retry budget on (replayed)');},
+  cacheOn:S=>{S.cache=true;log(S,'feature-store','info','serving from local feature cache (replayed)');},
+  imputeOn:S=>{S.impute=true;log(S,'feature-validator','info','action=impute (replayed)');},
+  etl:S=>{if(S.etl){S.etl=false;log(S,'upstream','info','merchant-enrichment reverted to v3.1 (replayed)');}},
+  creds:S=>{S.creds=false;log(S,'airflow','info','risk-feature-lake credentials rotated (replayed)');},
+  retrain:S=>{if(!S.train){S.train={tm:S.creds?4:25,fail:S.creds};log(S,'airflow','info','train_daily triggered (replayed)');}},
+  rollback:S=>doRollback(S),
+  promote:S=>{if(S.canary)promote(S);},
+  up:S=>{S.target=Math.min(16,S.target+4);log(S,'k8s','info',`scaled to ${S.target} replicas (replayed)`);},
+  'chk:deep':S=>{S.lb.chk='deep';},'lb:roundrobin':S=>{S.lb.algo='roundrobin';},
+  'sec:ratelimit':S=>{S.sec.layers.ratelimit=true;},rotkey:S=>{S.keyRot=true;S.sec.layers.rotkey=true;},noh2:S=>{S.noh2=true;},
+  batch8:S=>{S.batch=8;rolling(S,{b:8});},batch16:S=>{S.batch=16;rolling(S,{b:16});},batch32:S=>{S.batch=32;rolling(S,{b:32});}
+};
+function replayFix(S,id){
+  if(REPLAY[id])return REPLAY[id](S);
+  const [k,a]=id.split(':');
+  if(k==='rev'){const c=S.changes.find(x=>x.id===a&&!x.rev);if(!c)return;c.rev=true;const sc=S.scen?SC[S.scen]:null,f=sc&&sc.rv&&sc.rv[a];if(f)f(S);else log(S,'orchestrator','info','Reverted: '+c.what);return;}
+  if(k==='drain'||k==='isolate'){const i=S.nodes.findIndex(n=>n.id===a);if(i<0)return;drainNode(S,i);if(k==='isolate'){S.nodes[i].quar=true;if(S.nodes[i].mine&&S.miner){S.miner=false;S.sec.layers.quarantine=true;}}}
+}
 function pageNow(S,why){const sc=S.scen&&!S.pm?SC[S.scen]:null;if(!sc||S.paged)return;S.paged=true;S.pagedAt=S.t;log(S,'pagerduty','err','PAGE: '+(why?why+' ':'')+sc.page);}
 function promote(S){const v=S.canary.ver;S.canary=null;S.prev=S.ver;S.ver=v;rolling(S,{ver:v});log(S,'deploy','info',`${v} promoted to 100%; rolling update started`);}
 
@@ -738,7 +770,7 @@ function act(id,label,fn,who,neutral){
   let v=null;
   if(sc){v=sc.v[id]??sc.v[id.split(':')[0]];if(typeof v==='function')v=v(S);v=v||neutral||'noop';}
   fn();
-  if(sc){S.acts.push({t:S.t-S.sAt,label,v,who:who||'you'});if(v==='harm')S.harms++;}
+  if(sc){S.acts.push({t:S.t-S.sAt,label,v,who:who||'you',id});if(v==='harm')S.harms++;}
   render();
 }
 const VL={fix:'Fixed it',help:'Mitigated',noop:'No effect',harm:'Made it worse',look:'Investigated',agent:'Housekeeping',sec:'Hardening'};
@@ -749,7 +781,8 @@ const api={
   drain:(S,i)=>drainNode(S,i),
   incidentOpen:S=>!!(S.scen&&!S.pm),
   impact:S=>{const sc=S.scen&&!S.pm?SC[S.scen]:null;return !!(sc&&!sc.fixed(S))||S.m.burn>=2||S.m.auc<.905;},
-  snap:S=>({err:S.m.err,p99:S.m.p99,burn:S.m.burn,amp:S.amp,auc:S.m.auc})
+  snap:S=>({err:S.m.err,p99:S.m.p99,burn:S.m.burn,amp:S.amp,auc:S.m.auc,bad:S.m.bad}),
+  replay:(S,id)=>replayFix(S,id),canReplay:id=>!!REPLAY[id]||/^(rev|drain|isolate):/.test(id||'')
 };
 
 $('up').onclick=()=>act('up',`Scale to ${Math.min(16,S.target+1)}`,()=>{S.target=Math.min(16,S.target+1);log(S,'you','info',`kubectl scale deploy/fraud-score --replicas=${S.target}`);});
@@ -955,7 +988,7 @@ function renderPM(){
     <div><b>${p.burned.toFixed(1)} min</b><span>budget burned (${(p.burned/BUDGET*100).toFixed(0)}% of month)</span></div>
     <div><b>${Math.round(p.peak)}×</b><span>peak burn rate</span></div>
     <div><b>${p.pts}</b><span>score, ${p.hints} hint${p.hints===1?'':'s'}</span></div></div>
-  ${p.report?`<p><b>${esc(p.report)}</b> written by the orchestrator. See Incident reports, below the agent loops.</p>`:''}
+  ${p.report?`<p><b>${esc(p.report)}</b> written by the orchestrator${p.lessons!=null?`, and reviewed by the postmortem loop: ${p.lessons} lesson${p.lessons===1?'':'s'} for the agent loops`:''}. See Incident reports, below the agent loops.</p>`:''}
   <h3>Root cause</h3><p>${esc(p.root)}</p>
   <h3>A strong response</h3><p>${esc(p.ideal)}</p>
   ${(()=>{const ag=p.acts.filter(a=>a.who&&a.who!=='you'&&a.v!=='look'),ap=ag.filter(a=>/^Approved /.test(a.label)).length;return ag.length?`<h3>Agent loops</h3><p>${ag.length} agent action${ag.length>1?'s':''} (${ap} approved by you, ${ag.length-ap} on their own): ${['fix','help','harm'].map(k=>`${ag.filter(a=>a.v===k).length} ${VL[k].toLowerCase()}`).join(', ')}.</p>`:'';})()}

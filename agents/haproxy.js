@@ -141,6 +141,15 @@
       }
     },
 
+    undoable: r => ['eject', 'weight', 'algo', 'chk'].includes(r.kind),
+    undo(S, r, api) {
+      const L = S.lb, p = r.prop;
+      if (r.kind === 'eject' && L.srv[p.arg]) L.srv[p.arg].maint = false;
+      if (r.kind === 'weight') for (const id of p.arg) if (L.srv[id]) L.srv[id].w = 100;
+      if (r.kind === 'algo') L.algo = p.arg === 'roundrobin' ? 'leastconn' : 'roundrobin';
+      if (r.kind === 'chk') L.chk = 'http';
+      api.log(S, 'haproxy', 'info', `undo: ${r.label}`);
+    },
     verify(S, r) {
       switch (r.kind) {
         case 'eject': return S.m.err < .01 || S.m.err < r.base.err * .75;

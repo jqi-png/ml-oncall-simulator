@@ -51,9 +51,10 @@ window.Agents = (() => {
   // events: modules can listen with on(S, ev, data, api)
   const emit = (S, api, ev, data) => mods.forEach(m => m.on && m.on(S, ev, data, api));
   // the coordinator (a module with gate()) in auto can hold another agent's automated change
+  // every other module with a gate() may hold the change; each gate decides when it is active
   function gate(S, api, m, p) {
-    const g = mods.find(x => x.gate && x !== m && S.ag[x.id] && S.ag[x.id].mode === 'auto');
-    return g ? g.gate(S, m, p, api) : null;
+    for (const g of mods) if (g.gate && g !== m && S.ag[g.id]) { const why = g.gate(S, m, p, api); if (why) return why; }
+    return null;
   }
   function hold(S, m, p, why) {
     const A = S.ag[m.id], q = A.props.find(x => x.key === p.key);
@@ -70,8 +71,8 @@ window.Agents = (() => {
     trace(S, m.id, 'act', `${by === 'human' ? 'approved by on-call: ' : ''}${p.label}`);
     A.done++;
     A.hist.push({ t: S.t, key: p.key });
-    A.pend.push({ key: p.key, kind: p.kind, arg: p.arg, label: p.label, at: S.t, due: S.t + (p.verifyIn || 4), base: api.snap(S) });
     const { held, ...clean } = p;
+    A.pend.push({ key: p.key, kind: p.kind, arg: p.arg, label: p.label, at: S.t, due: S.t + (p.verifyIn || 4), base: api.snap(S), prop: clean, by });
     emit(S, api, 'exec', { agent: m.id, prop: clean, by, label: p.label, v });
   }
 
@@ -86,6 +87,16 @@ window.Agents = (() => {
       // VERIFY earlier actions
       for (const r of A.pend.slice()) {
         if (S.t < r.due) continue;
+        // regression guard (lesson from PM-0001): a reversible action after which bad requests
+        // jumped is undone at once and reported, whatever the module's own verify says
+        if (m.undo && m.undoable && m.undoable(r) && S.m.bad > r.base.bad + .03 && S.m.bad > r.base.bad * 1.5) {
+          A.pend.splice(A.pend.indexOf(r), 1); A.fail++;
+          m.undo(S, r, api);
+          trace(S, m.id, 'guard', `regression: bad requests ${(r.base.bad * 100).toFixed(1)}% → ${(S.m.bad * 100).toFixed(1)}% after "${r.label}"; undone`);
+          api.log(S, m.id + '-agent', 'warn', `regression guard undid "${r.label}" (bad requests ${(r.base.bad * 100).toFixed(1)}% → ${(S.m.bad * 100).toFixed(1)}%)`);
+          emit(S, api, 'regression', { agent: m.id, rec: r });
+          continue;
+        }
         const v = m.verify ? m.verify(S, r, api) : true;
         if (v === null && S.t < r.due + 10) continue;
         A.pend.splice(A.pend.indexOf(r), 1);
@@ -121,9 +132,10 @@ window.Agents = (() => {
     const m = get(id), A = S.ag[id], i = A.props.findIndex(p => p.key === key); if (i < 0) return;
     const [p] = A.props.splice(i, 1); exec(S, api, m, p, 'human');
   }
-  function dismiss(S, id, key) {
+  function dismiss(S, api, id, key) {
     const A = S.ag[id], i = A.props.findIndex(p => p.key === key); if (i < 0) return;
     const [p] = A.props.splice(i, 1); trace(S, id, 'guard', `on-call dismissed: ${p.label}`);
+    emit(S, api, 'dismiss', { agent: id, key });
   }
 
   /* ---------- UI ---------- */
@@ -147,7 +159,7 @@ window.Agents = (() => {
     </article>`;
   }
   function render(el, S, api, clock) {
-    const html = [...mods].sort((a, b) => (b.gate ? 1 : 0) - (a.gate ? 1 : 0)).map(m => card(S, api, m, clock)).join('');
+    const html = [...mods].sort((a, b) => (a.order ?? 1) - (b.order ?? 1)).map(m => card(S, api, m, clock)).join('');
     if (el._h === html) return;
     // keep open <details> and trace scroll positions across re-renders
     const open = [...el.querySelectorAll('details')].map(d => d.open), sc = [...el.querySelectorAll('.trace')].map(t => t.scrollTop);
@@ -160,7 +172,7 @@ window.Agents = (() => {
       const b = e.target.closest('button'); if (!b) return; const S = getS(), id = b.dataset.ag; if (!id || S.pm) return;
       if (b.dataset.mode) setMode(S, id, b.dataset.mode, 'set by on-call');
       else if (b.dataset.approve) approve(S, api, id, b.dataset.approve);
-      else if (b.dataset.dismiss) dismiss(S, id, b.dataset.dismiss);
+      else if (b.dataset.dismiss) dismiss(S, api, id, b.dataset.dismiss);
       rerender();
     });
   }
