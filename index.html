@@ -822,9 +822,54 @@ a{color:var(--hud)}
 .stage .gxctl #gq{width:150px}
 @media (max-width:1560px){.stage .gx h2{display:none}}
 .am.bot{display:block}
+
+/* boot sequence */
+#boot{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 45%,rgba(10,24,52,.92),rgba(1,3,9,.97) 70%);transition:opacity .6s var(--ease),filter .6s var(--ease)}
+#boot.gone{opacity:0;filter:blur(6px);pointer-events:none}
+.bt{position:relative;text-align:center;font-family:var(--hf);color:#dff6ff}
+.bt-ring{position:absolute;left:50%;top:38px;width:360px;height:360px;margin:-180px 0 0 -180px;border-radius:50%;border:1px solid rgba(108,240,255,.25);box-shadow:0 0 60px rgba(108,240,255,.12),inset 0 0 60px rgba(108,240,255,.08);animation:btRing 2.6s var(--ease) both}
+.bt-ring::before,.bt-ring::after{content:"";position:absolute;inset:18px;border-radius:50%;border:1px dashed rgba(108,240,255,.3);animation:btSpin 9s linear infinite}
+.bt-ring::after{inset:-14px;border:1px solid transparent;border-top-color:var(--hud);border-right-color:rgba(108,240,255,.4);animation-duration:2.2s;filter:drop-shadow(0 0 6px var(--hud))}
+.bt-logo{position:relative;font-weight:700;font-size:54px;letter-spacing:.5em;margin-right:-.5em;color:#fff;text-shadow:0 0 30px rgba(108,240,255,.8),0 0 4px var(--hud);animation:btLogo 1.4s var(--ease) both}
+.bt-sub{position:relative;margin-top:10px;font-size:12px;letter-spacing:.5em;color:var(--hud);animation:btFade .8s .5s both}
+.bt-l{position:relative;list-style:none;margin:34px auto 0;padding:0;text-align:left;width:300px;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#9fc4dc}
+.bt-l li{display:flex;justify-content:space-between;padding:3px 0;opacity:0;animation:btFade .35s both}
+.bt-l li::after{content:"OK";color:var(--hud);text-shadow:0 0 8px var(--hud)}
+.bt-l li:nth-child(1){animation-delay:.7s}.bt-l li:nth-child(2){animation-delay:1s}.bt-l li:nth-child(3){animation-delay:1.3s}.bt-l li:nth-child(4){animation-delay:1.6s}.bt-l li:nth-child(5){animation-delay:1.9s}
+.bt-bar{position:relative;margin:20px auto 0;width:300px;height:2px;background:rgba(108,240,255,.15);overflow:hidden}
+.bt-bar b{position:absolute;inset:0;background:linear-gradient(90deg,#3fcde8,#9ef7ff);box-shadow:0 0 12px var(--hud);transform-origin:left;animation:btBar 2.4s var(--ease) both}
+.bt-skip{position:relative;margin-top:16px;font-size:10px;letter-spacing:.3em;text-transform:uppercase;color:rgba(159,196,220,.5);animation:btFade .5s 1s both}
+@keyframes btRing{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
+@keyframes btSpin{to{transform:rotate(360deg)}}
+@keyframes btLogo{from{letter-spacing:1.4em;opacity:0;filter:blur(8px)}to{letter-spacing:.5em;opacity:1;filter:none}}
+@keyframes btFade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes btBar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+/* the deck slides in once booted */
+html:not(.booted) header,html:not(.booted) .side,html:not(.booted) .insp,html:not(.booted) .dock,html:not(.booted) .stage .gxbar,html:not(.booted) #pager{opacity:0}
+html.booted:not(.instant) header{animation:inTop .6s var(--ease) both}
+html.booted:not(.instant) #pager,html.booted:not(.instant) .stage .gxbar{animation:inTop .6s .1s var(--ease) both}
+html.booted:not(.instant) .side{animation:inLeft .7s .15s var(--ease) both}
+html.booted:not(.instant) .insp{animation:inRight .7s .25s var(--ease) both}
+html.booted:not(.instant) .dock{animation:inBottom .7s .3s var(--ease) both}
+@keyframes inTop{from{opacity:0;transform:translateY(-14px)}to{opacity:1;transform:none}}
+@keyframes inLeft{from{opacity:0;transform:translateX(-24px)}to{opacity:1;transform:none}}
+@keyframes inRight{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes inBottom{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}
+@media (max-width:760px){.bt-logo{font-size:34px}.bt-ring{width:260px;height:260px;margin:-130px 0 0 -130px}}
 </style>
 </head>
 <body>
+<div id="boot" aria-hidden="true"><div class="bt">
+  <div class="bt-ring"></div>
+  <div class="bt-logo">AREA XVI</div><div class="bt-sub">ML ON-CALL · FLIGHT DECK</div>
+  <ol class="bt-l"><li>Star tracker aligned</li><li>Inference fleet · 1,024 nodes</li><li>Training fleet · 128 H100 nodes</li><li>Data lake · 4.5 PB on line</li><li>Seven agent loops on station</li></ol>
+  <div class="bt-bar"><b></b></div><div class="bt-skip">click or press any key</div>
+</div></div>
+<script>(function(){var b=document.getElementById('boot'),k='area16-boot';var skip=matchMedia('(prefers-reduced-motion: reduce)').matches;try{skip=skip||sessionStorage.getItem(k)}catch(e){}
+function done(){if(!b)return;b.classList.add('gone');document.documentElement.classList.add('booted');setTimeout(function(){b&&b.remove();b=null},700);try{sessionStorage.setItem(k,1)}catch(e){}}
+if(skip){b.remove();b=null;document.documentElement.classList.add('booted','instant');return}
+setTimeout(done,2600);addEventListener('pointerdown',done,{once:true});addEventListener('keydown',done,{once:true});})();</script>
+
 <header>
   <h1>Area XVI <span class="h1s">ML on-call</span></h1>
   <div class="ctl">

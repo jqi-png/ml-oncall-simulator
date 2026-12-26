@@ -311,6 +311,13 @@
     const pr = (x, y, z) => { const x1 = cy * x - sy * z, z1 = sy * x + cy * z, y2 = cp * y - sp * z1, z2 = sp * y + cp * z1; return z2 > .08 ? [ox + x1 / z2 * F, oy + y2 / z2 * F, z2] : null; };
     cx.globalCompositeOperation = 'lighter';
     for (const [x, y, z, sc, img] of NEB) { const p = pr(x, y, z); if (!p) continue; const r = F * sc / p[2]; if (p[0] < -r || p[0] > W + r || p[1] < -r || p[1] > H + r) continue; cx.globalAlpha = .9; cx.drawImage(img, p[0] - r, p[1] - r, r * 2, r * 2); }
+    // warp: when the camera swings or zooms fast, stars streak along the motion
+    const wy = reduce ? 0 : WARP.y * .6, wk = reduce ? 0 : WARP.k, warp = Math.abs(wy) > .0025 || Math.abs(wk) > .006;
+    if (warp) { const c2 = Math.cos(cam.yaw * .6 - wy * 9), s2 = Math.sin(cam.yaw * .6 - wy * 9), zs = Math.exp(-wk * 14);
+      cx.lineWidth = 1; cx.lineCap = 'round';
+      for (let j = 0; j < SKY.length; j += 2) { const [x, y, z, r, , c, a] = SKY[j], p = pr(x, y, z); if (!p || p[0] < 0 || p[0] > W || p[1] < 0 || p[1] > H) continue;
+        const x1 = c2 * x - s2 * z, z1 = s2 * x + c2 * z, y2 = cp * y - sp * z1, z2 = sp * y + cp * z1; if (z2 <= .08) continue;
+        const qx = ox + (x1 / z2 * F) * zs, qy = oy + (y2 / z2 * F) * zs; cx.globalAlpha = Math.min(.8, a * .9); cx.strokeStyle = c; cx.beginPath(); cx.moveTo(qx, qy); cx.lineTo(p[0], p[1]); cx.stroke(); } }
     for (const [x, y, z, r, ph, c, a] of SKY) { const p = pr(x, y, z); if (!p || p[0] < 0 || p[0] > W || p[1] < 0 || p[1] > H) continue;
       const tw = reduce ? 1 : .7 + .3 * Math.sin(t * (1.2 + ph % 1.7) + ph); cx.globalAlpha = a * tw; cx.fillStyle = c;
       if (r > 1.5) { cx.beginPath(); cx.arc(p[0], p[1], r * .8, 0, 7); cx.fill(); cx.globalAlpha = a * tw * .35; cx.fillRect(p[0] - r * 3, p[1] - .4, r * 6, .8); cx.fillRect(p[0] - .4, p[1] - r * 3, .8, r * 6); }
@@ -379,13 +386,13 @@
     if (!worker) { core.step(); ({ X, Y, Z } = core.get()); }
     if (spin && view !== '2d' && !drag && hover < 0 && ts > spinHold) cam.yaw += dt * .09 * Math.min(1, (ts - spinHold) / 1500);
     if (!moved && focus < 0) fit(true);
-    if (focus >= 0 && moved === 'fly') { cam.x += (X[focus] - cam.x) * .08; cam.y += (Y[focus] - cam.y) * .08; cam.z += ((Z[focus] || 0) - cam.z) * .08; cam.k += (Math.max(cam.k, 1.4) - cam.k) * .05; }
+    if (focus >= 0 && moved === 'fly') { cam.x += (X[focus] - cam.x) * .08; cam.y += (Y[focus] - cam.y) * .08; cam.z += ((Z[focus] || 0) - cam.z) * .08; cam.k += (Math.max(cam.k, 1.4) - cam.k) * .06; }
     project();
     const sel = focus >= 0 ? hood(focus, depth) : hover >= 0 ? hood(hover, 1) : null;
     hl = sel; const sq = q ? G.N.map(match) : null;
     const vis = i => sel ? sel.has(i) : sq ? sq[i] : true;
     cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.globalCompositeOperation = 'source-over'; cx.globalAlpha = 1;
-    cx.drawImage(stars, 0, 0, W, H); drawSky(ts);
+    motion(); cx.drawImage(stars, 0, 0, W, H); drawSky(ts);
     // cluster halos (world centroids, projected)
     const cs = {}; G.N.forEach((n, i) => { const c = cs[n.cl] = cs[n.cl] || { x: 0, y: 0, z: 0, n: 0, r: 0 }; c.x += X[i]; c.y += Y[i]; c.z += Z[i] || 0; c.n++; });
     for (const [k, c] of Object.entries(cs)) { c.x /= c.n; c.y /= c.n; c.z /= c.n; G.N.forEach((n, i) => { if (n.cl === k) c.r += Math.hypot(X[i] - c.x, Y[i] - c.y, (Z[i] || 0) - c.z) / c.n; }); const [sx, sy, f] = toS(c.x, c.y, c.z); c.sx = sx; c.sy = sy; c.f = f; }
@@ -467,9 +474,66 @@
       const fog = i === focus || i === hover ? 1 : .45 + .55 * fogOf(i);
       want.push({ key: 'n' + n.id, i, ax: sx, ay: sy, rx: sx + ox, ry: sy, text: t, font, fs, align: 'left', color: n.st === 'bad' ? '#ffb3ad' : '#e6f3ff', a: fog, k: .15, box: true, line: true });
     }
+    if (hover >= 0 && hover !== focus) reticle(hover, ts, false); if (focus >= 0) reticle(focus, ts, true);
+    ripples(ts);
     floatLabels(want, ts);
+    instruments();
     cx.globalAlpha = 1;
     drawGizmo();
+  }
+  // ---------- flight-deck effects: reticles, ripples, warp streaks, instruments ----------
+  const RIP = []; let PY = 0, PK = 1, WARP = { y: 0, k: 0 };
+  const HF = '"Chakra Petch","Instrument Sans",system-ui,sans-serif';
+  function ripple(x, y, col) { if (!reduce) RIP.push({ x, y, t0: performance.now(), col: col || '#6cf0ff' }); if (RIP.length > 8) RIP.shift(); }
+  function motion() { // camera angular and zoom speed this frame, smoothed; drives the warp streaks
+    const dy = cam.yaw - PY, dk = Math.log(cam.k / (PK || cam.k)); PY = cam.yaw; PK = cam.k;
+    WARP.y = WARP.y * .7 + dy * .3; WARP.k = WARP.k * .7 + dk * .3;
+  }
+  function reticle(i, ts, lock) {
+    const x = SX[i], y = SY[i]; if (!(x > -50 && x < W + 50 && y > -50 && y < H + 50)) return;
+    const n = G.N[i], r = n.r * SS[i] + (lock ? 14 : 9), t = ts / 1000, col = n.st === 'bad' ? '#ff6b7a' : n.st === 'warn' ? '#ffc65c' : '#6cf0ff';
+    cx.save(); cx.globalCompositeOperation = 'lighter'; cx.strokeStyle = col; cx.fillStyle = col; cx.shadowColor = col; cx.shadowBlur = 8;
+    // four rotating brackets
+    const a0 = (reduce ? 0 : t * (lock ? .9 : 1.6)) % (Math.PI * 2); cx.lineWidth = 1.6; cx.globalAlpha = lock ? .95 : .8;
+    for (let q = 0; q < 4; q++) { const a = a0 + q * Math.PI / 2; cx.beginPath(); cx.arc(x, y, r, a - .38, a + .38); cx.stroke(); }
+    if (lock) {
+      // a counter-rotating dashed ring, tick marks, a breathing scan and a readout
+      cx.globalAlpha = .55; cx.lineWidth = 1; cx.setLineDash([3, 5]); cx.lineDashOffset = reduce ? 0 : -t * 22; cx.beginPath(); cx.arc(x, y, r + 7, 0, 7); cx.stroke(); cx.setLineDash([]);
+      cx.globalAlpha = .9; for (let q = 0; q < 4; q++) { const a = q * Math.PI / 2 + Math.PI / 4; cx.beginPath(); cx.moveTo(x + Math.cos(a) * (r + 11), y + Math.sin(a) * (r + 11)); cx.lineTo(x + Math.cos(a) * (r + 17), y + Math.sin(a) * (r + 17)); cx.stroke(); }
+      if (!reduce) { const p = (t * .6) % 1; cx.globalAlpha = .5 * (1 - p); cx.lineWidth = 1.2; cx.beginPath(); cx.arc(x, y, r + p * 46, 0, 7); cx.stroke(); }
+      cx.shadowBlur = 0; cx.globalAlpha = .95; cx.font = `600 10.5px ${HF}`; cx.textAlign = 'left'; cx.textBaseline = 'alphabetic';
+      if ('letterSpacing' in cx) cx.letterSpacing = '1.5px';
+      const lx = x + r + 22, ly = y - r - 10; cx.beginPath(); cx.moveTo(x + (r + 17) * .7071, y - (r + 17) * .7071); cx.lineTo(lx - 4, ly + 4); cx.lineTo(lx + 110, ly + 4); cx.globalAlpha = .55; cx.lineWidth = 1; cx.stroke();
+      cx.globalAlpha = .95; cx.fillText(`LOCK · ${n.st === 'bad' ? 'FAULT' : n.st === 'warn' ? 'CAUTION' : n.st === 'off' ? 'IDLE' : 'NOMINAL'}`, lx, ly);
+      cx.globalAlpha = .6; cx.fillText((CL[n.cl] ? CL[n.cl].name : n.cl).toUpperCase(), lx, ly + 16);
+      if ('letterSpacing' in cx) cx.letterSpacing = '0px';
+    }
+    cx.restore();
+  }
+  function ripples(ts) {
+    for (let j = RIP.length - 1; j >= 0; j--) { const R = RIP[j], p = (ts - R.t0) / 900; if (p >= 1) { RIP.splice(j, 1); continue; }
+      cx.save(); cx.globalCompositeOperation = 'lighter'; cx.strokeStyle = R.col; cx.shadowColor = R.col; cx.shadowBlur = 10;
+      for (const [d, w] of [[0, 1.8], [.18, 1]]) { const q = Math.max(0, p - d); if (!q) continue; cx.globalAlpha = (1 - q) ** 2 * .8; cx.lineWidth = w; cx.beginPath(); cx.arc(R.x, R.y, 6 + q * 90, 0, 7); cx.stroke(); }
+      cx.restore(); }
+  }
+  // instruments: a heading tape along the bottom of the graph, with pitch, zoom and target readouts
+  function instruments() {
+    if (view === '2d' || W < 700) return;
+    const cxm = (LL + W) / 2, y = H - IB - 30, half = 170, deg = ((cam.yaw * 180 / Math.PI) % 360 + 360) % 360;
+    cx.save(); cx.globalCompositeOperation = 'source-over'; cx.font = `600 10px ${HF}`; cx.textAlign = 'center'; cx.textBaseline = 'alphabetic';
+    if ('letterSpacing' in cx) cx.letterSpacing = '1px';
+    const g = cx.createLinearGradient(cxm - half, 0, cxm + half, 0); g.addColorStop(0, 'rgba(108,240,255,0)'); g.addColorStop(.5, 'rgba(108,240,255,.9)'); g.addColorStop(1, 'rgba(108,240,255,0)');
+    cx.strokeStyle = g; cx.fillStyle = g; cx.lineWidth = 1;
+    cx.beginPath(); cx.moveTo(cxm - half, y); cx.lineTo(cxm + half, y); cx.globalAlpha = .5; cx.stroke(); cx.globalAlpha = 1;
+    for (let d = Math.ceil((deg - 60) / 5) * 5; d <= deg + 60; d += 5) { const px = cxm + (d - deg) / 60 * half, big = d % 30 === 0;
+      cx.beginPath(); cx.moveTo(px, y); cx.lineTo(px, y - (big ? 8 : d % 10 === 0 ? 5 : 3)); cx.stroke();
+      if (big) { const v = ((d % 360) + 360) % 360; cx.fillText(v === 0 ? 'N' : v === 90 ? 'E' : v === 180 ? 'S' : v === 270 ? 'W' : String(v).padStart(3, '0'), px, y - 12); } }
+    cx.fillStyle = '#6cf0ff'; cx.shadowColor = '#6cf0ff'; cx.shadowBlur = 8; cx.beginPath(); cx.moveTo(cxm, y + 2); cx.lineTo(cxm - 5, y + 9); cx.lineTo(cxm + 5, y + 9); cx.closePath(); cx.fill(); cx.shadowBlur = 0;
+    cx.font = `600 10.5px ${HF}`; cx.fillStyle = 'rgba(200,236,255,.85)';
+    cx.textAlign = 'right'; cx.fillText(`HDG ${String(Math.round(deg)).padStart(3, '0')}°`, cxm - half - 14, y + 4);
+    cx.textAlign = 'left'; cx.fillText(`PITCH ${cam.pitch >= 0 ? '+' : '−'}${Math.abs(Math.round(cam.pitch * 180 / Math.PI))}°   ZOOM ${cam.k.toFixed(2)}×   ${G.N.length.toLocaleString('en-US')} CONTACTS`, cxm + half + 14, y + 4);
+    if ('letterSpacing' in cx) cx.letterSpacing = '0px';
+    cx.restore();
   }
   // ---------- floating labels ----------
   // Each label is a body: a spring pulls it to its place beside its node, it drifts a little so it never looks pinned,
@@ -590,7 +654,7 @@
     const up = e => {
       pts.delete(e.pointerId); if (pts.size < 2) pinch = 0;
       if (drag && drag.i != null) send({ t: 'unpin', i: drag.i });
-      if (drag && !drag.moved && down) { const i = down[2]; setFocus(i >= 0 && i !== focus ? i : -1); showTip(focus, e.offsetX, e.offsetY); }
+      if (drag && !drag.moved && down) { const i = down[2]; ripple(i >= 0 ? SX[i] : e.offsetX, i >= 0 ? SY[i] : e.offsetY, i >= 0 && G.N[i].st === 'bad' ? '#ff6b7a' : '#6cf0ff'); setFocus(i >= 0 && i !== focus ? i : -1); showTip(focus, e.offsetX, e.offsetY); }
       drag = null; down = null; cv.style.cursor = view === '2d' ? 'move' : 'grab';
     };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
@@ -626,12 +690,14 @@
   }
   function update(S, api) {
     if (!box) return;
-    const prev = focus >= 0 ? G.N[focus].id : null;
+    const prev = focus >= 0 ? G.N[focus].id : null, oldIx = {}; G.N.forEach((n, i) => oldIx[n.id] = i); const oX = X, oY = Y, oZ = Z;
     G = build(S, api); adj = G.N.map(() => []); for (const e of G.E) { adj[e.a].push(e.b); adj[e.b].push(e.a); } hc.k = ''; errRate = S.m ? S.m.err || 0 : 0; window.__simSpeed = S.speed || 1;
     const s = G.N.map(n => n.id).join() + '|' + G.E.map(e => e.a + '-' + e.b).join();
     if (s !== sig) {
       const heat = sig ? .3 : 1; sig = s;
-      if (X.length !== G.N.length) { X = new Float32Array(G.N.length); Y = new Float32Array(G.N.length); Z = new Float32Array(G.N.length); }
+      // keep every surviving node where it was until the worker answers, so the camera and the picture don't jump
+      if (X.length !== G.N.length) { X = new Float32Array(G.N.length); Y = new Float32Array(G.N.length); Z = new Float32Array(G.N.length);
+        G.N.forEach((n, i) => { const j = oldIx[n.id]; if (j != null && j < oX.length) { X[i] = oX[j]; Y[i] = oY[j]; Z[i] = oZ[j] || 0; } }); }
       send({ t: 'topo', ids: G.N.map(n => n.id), cl: G.N.map(n => CK.indexOf(n.cl)), tier: CK.map(k => TIER[k]), r: G.N.map(n => n.r), e: G.E.map(e => [e.a, e.b, e.len, e.s]), nc: CK.length, heat });
       parts = [];
     }
