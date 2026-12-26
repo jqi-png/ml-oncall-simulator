@@ -1,11 +1,12 @@
 # Local mock stack for the MLOps SRE playground:
 #   docker compose -f docker/compose.yml up --build      then open http://localhost:8088
+# kwok runs the 1,024-node fleet as a real Kubernetes API with fake kubelets.
 # web (nginx) serves the simulator and proxies /api to control; haproxy balances six mock model
 # servers; loadgen sends traffic; control reads HAProxy and runs the live health-check agent loop.
 name: mlops-sre-playground
 
 x-score: &score
-  build: ./mock
+  build: { context: ./mock, target: base }
   environment: { ROLE: score }
   restart: on-failure
   networks: [stack]
@@ -38,19 +39,29 @@ services:
   score-6: { <<: *score, container_name: score-6, environment: { ROLE: score, NAME: score-6 } }
 
   loadgen:
-    build: ./mock
+    build: { context: ./mock, target: base }
     container_name: loadgen
     environment: { ROLE: loadgen, RATE: "60" }
     depends_on: [haproxy]
     networks: [stack]
 
+  # KWOK: a real Kubernetes control plane (etcd, API server, scheduler, controller manager) whose
+  # kubelets are faked, so 1,024 GPU nodes and 1,536 pods cost a few hundred MB, not a data centre.
+  # The control service seeds it with the simulator's fleet and mirrors the simulator into it.
+  # From your machine: kubectl -s http://127.0.0.1:8081 get nodes -l batch=B7
+  kwok:
+    image: registry.k8s.io/kwok/cluster:v0.8.0-k8s.v1.36.1
+    container_name: kwok
+    ports: ["127.0.0.1:8081:8080"]
+    networks: [stack]
+
   control:
-    build: ./mock
+    build: { context: ./mock, target: control }
     container_name: control
-    environment: { ROLE: control, AGENT_MODE: advise, COMPOSE_PROJECT: mlops-sre-playground }
+    environment: { ROLE: control, AGENT_MODE: advise, COMPOSE_PROJECT: mlops-sre-playground, KUBE: "http://kwok:8080" }
     # The terminal's `docker ps` / `docker exec` need the Docker socket, which is off by default:
     # see docker/compose.docker-exec.yml.
-    depends_on: [haproxy, loadgen]
+    depends_on: [haproxy, loadgen, kwok]
     networks: [stack]
 
 networks:

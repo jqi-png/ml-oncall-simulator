@@ -2,6 +2,7 @@
  * two cells per node (one per GPU / pod slot). Hover for details; click a node, a rack label or a
  * zone label to put it in the Cluster selector. */
 (() => {
+ function make() {
   let cv, cx, tip, W = 0, H = 0, dpr = 1, S0 = null, hit = [], onPick = null;
   let probe = null;
   const css = (el, v) => { if (!probe) { probe = document.createElement('span'); probe.hidden = true; el.parentElement.append(probe); } probe.style.color = `var(${v})`; return getComputedStyle(probe).color; };
@@ -68,5 +69,8 @@
     const sv = S.pods.filter(p => p.st === 'ok').length;
     cx.fillText(`${S.nodes.length.toLocaleString('en-US')} nodes · ${(S.nodes.length * 2).toLocaleString('en-US')} A100s · ${sv.toLocaleString('en-US')} of ${S.target.toLocaleString('en-US')} pods serving`, 0, H - 14);
   }
-  window.FleetView = { mount, draw };
+  return { mount, draw };
+ }
+  const d = make();
+  window.FleetView = { mount: d.mount, draw: d.draw, create: make };
 })();

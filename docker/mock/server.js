@@ -76,6 +76,7 @@ if (ROLE === 'loadgen') {
 
 /* ---------------- control: the page's API ---------------- */
 if (ROLE === 'control') {
+  const kube = require('./kube.js');
   const SERVERS = (process.env.SERVERS || 'score-1,score-2,score-3,score-4,score-5,score-6').split(',');
   const PROJECT = process.env.COMPOSE_PROJECT || 'mlops-sre-playground', SOCK = '/var/run/docker.sock';
   const ALLOWED = new Set([...SERVERS, 'haproxy', 'loadgen', 'web', 'control']);
@@ -86,7 +87,7 @@ if (ROLE === 'control') {
     return csv.slice(1).filter(Boolean).map(l => Object.fromEntries(l.split(',').map((v, i) => [head[i], v]))).filter(r => r.pxname === 'fraud_score' && r.svname !== 'BACKEND' && r.svname !== 'FRONTEND');
   };
   // live HAProxy agent loop: deep-probe every server, MAINT the ones failing 3 probes, restore after 2 good ones
-  const agent = { mode: process.env.AGENT_MODE || 'advise', fail: {}, ok: {}, props: [], trace: [] };
+  const agent = { mode: process.env.AGENT_MODE || 'advise', fail: {}, ok: {}, props: [], trace: [], recent: {} };
   const tr = m => { agent.trace.push({ t: new Date().toISOString().slice(11, 19), m }); if (agent.trace.length > 40) agent.trace.shift(); };
   async function loop() {
     let S = []; try { S = await stat(); } catch { return; }
@@ -99,8 +100,8 @@ if (ROLE === 'control') {
       let p = null;
       if (agent.fail[name] >= 3 && !maint && out < Math.floor(SERVERS.length / 2)) p = { key: 'maint:' + name, op: 'maint', server: name, why: `deep probe failed ${agent.fail[name]}× in a row (/v1/score)` };
       if (agent.ok[name] >= 2 && maint && agent.props.every(x => x.key !== 'maint:' + name)) p = { key: 'ready:' + name, op: 'ready', server: name, why: 'deep probe passes again' };
-      if (!p) continue;
-      if (agent.mode === 'auto') { await action(p); tr(`act: ${p.op} ${name} (${p.why})`); }
+      if (!p || Date.now() - (agent.recent[p.key] || 0) < 10000) continue;
+      if (agent.mode === 'auto') { agent.recent[p.key] = Date.now(); await action(p); tr(`act: ${p.op} ${name} (${p.why})`); }
       else if (agent.mode === 'advise' && !agent.props.some(x => x.key === p.key)) { agent.props.push(p); tr(`propose: ${p.op} ${name} (${p.why})`); }
     }
     agent.props = agent.props.filter(p => { const r = S.find(x => x.svname === p.server); return r && (p.op === 'maint' ? !/MAINT/.test(r.status) : /MAINT/.test(r.status)); });
@@ -142,7 +143,11 @@ if (ROLE === 'control') {
   http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     try {
-      if (u.pathname === '/api/health') return json(res, 200, { ok: true, stack: 'mlops-sre-playground mock stack', servers: SERVERS });
+      if (u.pathname === '/api/health') return json(res, 200, { ok: true, stack: 'mlops-sre-playground mock stack', servers: SERVERS, kwok: await kube.ping() });
+      if (u.pathname === '/api/kube/state') return json(res, 200, await kube.state());
+      if (u.pathname === '/api/kube/sync' && req.method === 'POST') { const a = await readBody(req); if (!Array.isArray(a.nodes) || a.nodes.length > 20000) return json(res, 400, { error: 'nodes: an array of at most 20,000' }); return json(res, 200, await kube.sync({ nodes: a.nodes, replicas: Math.max(0, Math.min(20000, +a.replicas || 0)) })); }
+      if (u.pathname === '/api/kube/reset' && req.method === 'POST') return json(res, 200, await kube.reset());
+      if (u.pathname === '/api/kubectl' && req.method === 'POST') { const a = await readBody(req); return json(res, 200, { out: await kube.kubectl(a.args) }); }
       if (u.pathname === '/api/state') {
         const [S, L, H] = await Promise.all([stat().catch(() => []), get('loadgen', 7100, '/stats').then(r => JSON.parse(r.body)).catch(() => ({})),
           Promise.all(SERVERS.map(n => get(n, 8080, '/admin/state', { timeout: 600 }).then(r => JSON.parse(r.body)).catch(() => ({ name: n, down: true }))))]);
@@ -150,7 +155,7 @@ if (ROLE === 'control') {
           servers: SERVERS.map((n, i) => { const r = S.find(x => x.svname === n) || {}, h = H[i] || {}, l = (L.servers || {})[n] || {};
             return { name: n, status: r.status || 'unknown', weight: r.weight != null ? +r.weight : null, check: r.check_status || '', chkdur: r.check_duration || '', hrsp5xx: +(r.hrsp_5xx || 0), fault: h.fault || null, down: !!h.down, rate: l.rps || 0, err: l.err || 0, p99: l.p99 || h.p99 || 0 }; }) });
       }
-      if (u.pathname === '/api/action' && req.method === 'POST') { const a = await readBody(req); if (a.op === 'approve') { const p = agent.props.find(x => x.key === a.key); if (!p) return json(res, 404, { error: 'no such proposal' }); agent.props = agent.props.filter(x => x !== p); await action(p); tr(`approved: ${p.op} ${p.server}`); return json(res, 200, { ok: true }); } const r = await action(a); return json(res, 200, { ok: true, result: String(r).trim() }); }
+      if (u.pathname === '/api/action' && req.method === 'POST') { const a = await readBody(req); if (a.op === 'approve') { const p = agent.props.find(x => x.key === a.key); if (!p) return json(res, 404, { error: 'no such proposal' }); agent.props = agent.props.filter(x => x !== p); agent.recent[p.key] = Date.now(); await action(p); tr(`approved: ${p.op} ${p.server}`); return json(res, 200, { ok: true }); } const r = await action(a); return json(res, 200, { ok: true, result: String(r).trim() }); }
       if (u.pathname === '/api/docker' && req.method === 'POST') { const a = await readBody(req); if (!fs.existsSync(SOCK)) return json(res, 200, { out: 'docker: off. The terminal can run docker ps / docker exec only if you start the stack with docker/compose.docker-exec.yml (it mounts the Docker socket).' }); return json(res, 200, { out: a.cmd === 'ps' ? await dockerPs() : await dockerExec(a.container, a.exec) }); }
       if (u.pathname === '/api/haproxy' && req.method === 'POST') { const a = await readBody(req); if (!/^(show (stat|servers state|info|backend|errors)|help)/.test(a.cmd || '')) return json(res, 400, { error: 'read-only runtime API commands only: show stat, show servers state, show info' }); return json(res, 200, { out: await rt(a.cmd) }); }
       json(res, 404, { error: 'not found' });

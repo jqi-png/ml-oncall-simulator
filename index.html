@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MLOps SRE playground</title>
-<meta name="claude:search" content="An on-call simulator for an ML model serving system: a fraud-scoring API on a GPU cluster with a feature store, training pipeline and model registry. Start an incident, from GPU out-of-memory crashes and data drift to harder ones like thermal throttling, retry storms, a query of death or a misleading canary. Read metrics and logs, run kubectl, nvidia-smi and traces, revert changes and pull runbook levers, then get a graded postmortem. A 1,024-node GPU fleet (or a 4-node cluster) with a rack heatmap. Five agent loops (an orchestrator, HAProxy health checks, server hardening, alert tuning, postmortem feedback) can advise you or act on their own, and the orchestrator writes incident reports, including security incidents. A postmortem loop reviews each incident and feeds the lessons back into the agents. A live force-directed graph of the whole system, glowing clusters with request particles, sits at the top. Like a game day.">
+<meta name="claude:search" content="An on-call simulator for an ML model serving system: a fraud-scoring API on a 1,024-node GPU fleet (or a 4-node cluster). A rotatable 3D force-directed graph of the whole system with an inspector that drills down zone, rack, node and pod; collapsible side panels; a console dock with a bastion terminal (kubectl, exec into pods, ssh to nodes), logs, a rack heatmap and an agent orchestration view. Seven agent loops (HAProxy availability, hardening, alert tuning, capacity, release and change, an orchestrator, postmortem feedback). An optional Docker stack runs real HAProxy and mock model servers, plus the fleet on a real Kubernetes API with KWOK.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Sofia+Sans+Condensed:wght@700;800&display=swap" rel="stylesheet">
@@ -295,6 +295,144 @@ header button:hover{background:#2a1d18}
 .gtip{position:absolute;z-index:2;max-width:320px;background:rgba(22,14,12,.95);border:1px solid #4a3a33;border-radius:8px;padding:9px 11px;font-size:13px;line-height:1.4;display:grid;gap:2px;pointer-events:none;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .gtip[hidden]{display:none}.gtip b{font-size:14px;color:#fff}.gtip .gk{color:#c9b8af}
 .gst{position:absolute;left:var(--gut);right:16px;bottom:10px;font-size:13px;color:#a8968c;pointer-events:none}
+
+/* ---------- app layout: the graph is the stage; panels in a sidebar; a console dock below ---------- */
+:root{--sw:420px;--dh:250px}
+header{padding:8px 16px;gap:8px 16px}
+header h1{font-size:24px;margin:0}
+#pager:empty{display:none}
+#pager{padding:6px 16px;gap:6px 14px}
+#pager .msg{font-size:15px;line-height:1.35}
+#pager button{min-height:34px;padding:2px 12px;font-size:14px}
+#pager .hint{font-size:14px;padding:6px 10px;max-height:30vh;overflow:auto}
+:root{--dh:250px}
+.stage .gxbar{flex-wrap:nowrap}
+.stage .gxsub{display:none}
+.gxt{flex-direction:row;align-items:baseline;gap:10px}
+.gxctl{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+@media (max-width:1250px){.stage .gxbar{flex-wrap:wrap}.gxctl{flex-wrap:wrap}}
+.app{display:grid;grid-template-columns:var(--sw) minmax(0,1fr)}
+.side{background:var(--bg);border-right:1px solid var(--rule);overflow:auto;overscroll-behavior:contain}
+.sidebar-top{position:sticky;top:0;z-index:3;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 14px;background:var(--bg);border-bottom:1px solid var(--rule)}
+.sidebar-top button{min-height:32px;padding:2px 10px;font-size:13px}
+.sp{border-bottom:1px solid var(--rule)}
+.sp>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:10px 14px;min-height:44px;position:sticky;top:49px;z-index:2;background:var(--bg)}
+.sp>summary::-webkit-details-marker{display:none}
+.sp>summary::before{content:'';width:7px;height:7px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(-45deg);transition:transform .15s;flex:none;align-self:center;margin-right:2px}
+.sp[open]>summary::before{transform:rotate(45deg)}
+.sp>summary:hover{background:var(--soft)}
+.spt{font:800 19px/1.1 "Sofia Sans Condensed",system-ui,sans-serif;letter-spacing:.01em;flex:1}
+.sps{font-size:13px;color:var(--mute);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
+.sps.bad{color:var(--hot);font-weight:600}
+.spb{padding:2px 14px 16px}
+.spb .sys,.spb .slo{padding:0;background:none;border:0}
+.spb .slo{margin-top:14px}
+.spb .flow{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.spb .flow .hop::before{display:none}
+.spb .agents,.spb .reports,.spb .lsec{padding:0;border:0;background:none}
+.spb .agrid{grid-template-columns:minmax(0,1fr)}
+.side.wide .agrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.spb .charts{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+.spb .grp{margin-bottom:12px}
+.sfoot{font-size:12px;color:var(--mute);padding:12px 14px;margin:0}
+.side.wide{--sw:760px}
+.stage{display:flex;flex-direction:column;min-width:0;background:#120d0b}
+.stage .gx{flex:1;display:flex;flex-direction:column;min-height:0}
+.stage .gxbar{padding:8px 14px;gap:8px 14px;align-items:center;border-bottom:1px solid #2e221e}
+.gxt{display:flex;flex-direction:column;min-width:0}
+.stage .gx h2{font-size:24px;margin:0;line-height:1.1}
+.stage .gxsub{font-size:13px;max-width:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stage .gxctl button,.stage .gxctl input{min-height:34px;font-size:14px;padding:2px 10px}
+.stage .gxctl #gq{width:min(280px,30vw)}
+.stage .gxc{flex:1;height:auto;min-height:260px;border-top:0}
+.gst{left:14px;right:370px}
+/* inspector */
+.insp{position:absolute;top:10px;right:10px;bottom:10px;width:340px;z-index:3;display:flex;flex-direction:column;background:rgba(18,12,10,.92);border:1px solid #4a3a33;border-radius:8px;color:#f6efe9;box-shadow:0 12px 40px rgba(0,0,0,.45);overflow:hidden;backdrop-filter:blur(6px)}
+.insp.min{bottom:auto}
+.insp .ih{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border-bottom:1px solid #2e221e}
+.insp .ih h3{margin:0;font:800 20px/1.1 "Sofia Sans Condensed",system-ui,sans-serif;color:#fff;overflow-wrap:anywhere;flex:1}
+.insp .ib{overflow:auto;padding:10px 12px 12px;display:grid;gap:12px;align-content:start}
+.insp .crumb{display:flex;flex-wrap:wrap;gap:2px 4px;font-size:13px;color:#a8968c;padding:8px 12px 0}
+.insp .crumb button{background:none;border:0;padding:2px 4px;min-height:28px;color:#ffd166;font-size:13px;text-decoration:underline;text-underline-offset:2px}
+.insp .crumb span{align-self:center}
+.insp .kind{font-size:12px;color:#c9b8af;text-transform:uppercase;letter-spacing:.06em}
+.insp .chip{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;background:#2a1d18;color:#f6efe9;border:1px solid #4a3a33}
+.insp .chip.bad{background:#ff3b30;border-color:#ff3b30;color:#fff}.insp .chip.warn{background:#ffb020;color:#120d0b;border-color:#ffb020}.insp .chip.off{background:#3a2d28;color:#c9b8af}.insp .chip.ok{background:#1f3a2a;border-color:#2f5a41;color:#b9f3cd}
+.insp dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;font-size:13px}.insp dt{color:#a8968c}.insp dd{margin:0;overflow-wrap:anywhere}
+.insp h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#a8968c}
+.insp .acts{display:flex;flex-wrap:wrap;gap:6px}
+.insp .acts button,.insp .ih button{min-height:34px;padding:2px 10px;font-size:13px;background:#1d1411;color:#f6efe9;border:1px solid #4a3a33}
+.insp .acts button:hover{background:#2a1d18}
+.insp .acts button.danger{border-color:#ff6a3d;color:#ffb3a0}
+.insp .list{display:grid;gap:2px;margin:0;padding:0;list-style:none;font-size:13px}
+.insp .list button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;justify-content:space-between;gap:8px;width:100%;padding:5px 6px;border-radius:4px;min-height:30px;align-items:center}
+.insp .list button:hover,.insp .list button:focus-visible{background:#2a1d18;outline:2px solid #ff6a3d;outline-offset:-2px}
+.insp .list .st{font-size:12px;color:#a8968c;text-align:right;max-width:58%}
+.insp .list button>span:first-child{overflow-wrap:anywhere}
+.insp .cells{display:grid;grid-template-columns:repeat(8,1fr);gap:3px}
+.insp .cells button{all:unset;cursor:pointer;aspect-ratio:1.6;border-radius:3px;background:#3a2d28;min-height:20px}
+.insp .cells button:focus-visible,.insp .cells button:hover{outline:2px solid #fff}
+.insp .cells .ok{background:#f6efe9cc}.insp .cells .warn{background:#ffb020}.insp .cells .bad{background:#ff3b30}.insp .cells .off{background:#3a2d28;box-shadow:inset 0 0 0 1px #8a7a74}
+.insp .bars{display:grid;gap:4px}.insp .bar{display:grid;grid-template-columns:52px 1fr 56px;gap:8px;align-items:center;font-size:13px}
+.insp .bar i{display:block;height:8px;border-radius:4px;background:linear-gradient(90deg,#ff3b30 var(--b),#f6efe9aa var(--b))}
+.insp .hint{font-size:13px;color:#c9b8af;line-height:1.45}
+.insp .hint kbd{font:inherit;background:#2a1d18;border:1px solid #4a3a33;border-radius:4px;padding:0 4px}
+.insp .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:#7ee0a1;vertical-align:1px}.insp .dot.warn{background:#ffb020}.insp .dot.bad{background:#ff3b30}.insp .dot.off{background:#6a5a54}
+.insp .lnk{background:none;border:0;padding:0;min-height:0;color:#ffd166;text-decoration:underline;text-underline-offset:2px;font-size:13px;cursor:pointer}
+.dpane[hidden]{display:none!important}
+.dpane[data-p=orch]{padding:8px 10px}
+.ovs{width:100%;height:100%}
+#orchv{height:100%}
+.ov{height:100%;display:flex;flex-direction:column}
+.ovs{display:block;flex:1;min-height:0}
+.ovd{margin:4px 2px 0;font-size:13px;color:#c9b8af;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ovt{fill:#f6efe9;font:700 12px "Instrument Sans",system-ui,sans-serif}
+.ovlab{paint-order:stroke;stroke:#140e0c;stroke-width:3px}
+.ovsub{fill:#a8968c;font:500 11px "Instrument Sans",system-ui,sans-serif}
+.ovl{fill:#f6efe9;font:600 11px "Instrument Sans",system-ui,sans-serif;paint-order:stroke;stroke:#140e0c;stroke-width:3px}
+.ovm,.ovn{cursor:pointer}.ovm:hover{filter:brightness(1.6)}
+.ovflow{animation:ovf 1.2s linear infinite}@keyframes ovf{to{stroke-dashoffset:-16}}
+.insp .done{font-size:13px;color:#b9f3cd}
+/* console dock */
+.dock{height:var(--dh);flex:none;display:flex;flex-direction:column;border-top:1px solid #2e221e;background:#0f0a09;color:#f3ece8;color-scheme:dark;position:relative}
+.dock.min{height:auto}
+.dock.min .dpane{display:none}
+.dtabs{display:flex;align-items:center;gap:2px;padding:0 10px;border-bottom:1px solid #2e221e;flex:none;overflow-x:auto}
+.dtabs button{flex:none;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:#c9b8af;min-height:40px;padding:0 12px;font-size:14px;font-weight:600;white-space:nowrap}
+.dtabs button[aria-selected=true]{color:#fff;border-bottom-color:#ff6a3d}
+.dtabs button:hover{color:#fff;background:#1d1411}
+.dtabs .dmin{margin-left:auto;font-weight:500}
+.dgrip{position:absolute;left:0;right:0;top:-4px;height:8px;cursor:ns-resize;z-index:4}
+.dn{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#ff6a3d;color:#120d0b;font-size:12px;line-height:18px}
+.dn:empty{display:none}
+.dpane{flex:1;min-height:0;overflow:auto;padding:10px 14px}
+.dpane[data-p=term]{padding:0;display:flex;flex-direction:column}
+.dpane #term{flex:1;display:flex;flex-direction:column;margin:0;border:0;border-radius:0;min-height:0}
+.dpane .term{height:auto;flex:1;min-height:0}
+.dpane[data-p=logs] #logs{max-height:none}
+.dpane[data-p=logs] .row{justify-content:space-between}
+.dpane[data-p=logs] input,.dpane[data-p=logs] #logs,.dpane[data-p=acts]{color:#f3ece8}
+.dpane[data-p=logs] input{background:#1d1411;border-color:#4a3a33}
+.dpane[data-p=map]{background:var(--bg);color:var(--ink);color-scheme:light dark}
+.dpane[data-p=acts] .sub,.dpane[data-p=logs] .sub{color:#a8968c}
+@media (min-width:1000px){
+  html,body{height:100%}
+  html{overflow:hidden}
+  body{display:flex;flex-direction:column;overflow:hidden}
+  .app{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
+  .stage{min-height:0}
+}
+@media (max-width:999px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  .side{order:2;border-right:0;border-top:1px solid var(--rule)}
+  .stage{order:1}
+  .stage .gxc{height:70vh;flex:none}
+  .insp{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:46%}
+  .insp.min{max-height:none}
+  .gst{right:14px}
+  .dock{height:420px}
+  .sp>summary{top:49px}
+}
 </style>
 </head>
 <body>
@@ -341,26 +479,17 @@ header button:hover{background:#2a1d18}
 
 <div id="pager"><div class="msg">Loading the cluster…</div></div>
 
-<section class="gx" id="gx" aria-label="System graph">
-  <div class="gxbar">
-    <div><h2>The whole system, live</h2><p class="gxsub">Every service, pod, GPU, alert rule, security layer, agent loop, incident and lesson, laid out by a force simulation in a Web Worker. Particles are requests; red ones failed. Click a node to focus on its neighbourhood.</p></div>
-    <div class="gxctl">
-      <input id="gq" type="search" placeholder="Search: pod, status:bad, cluster:security" aria-label="Search the graph" autocomplete="off">
-      <div class="seg" id="gdepth" role="group" aria-label="Focus depth"><button data-d="1">1 hop</button><button data-d="2" aria-pressed="true">2</button><button data-d="3">3</button><button data-d="4">4</button></div>
-      <button id="glab" aria-pressed="true">Labels</button><button id="gfit">Fit</button>
-    </div>
-  </div>
-  <div class="gxc"><canvas role="img" aria-label="Force-directed graph of the simulated ML serving system"></canvas><div class="gtip" hidden></div><div class="gst" id="gst"></div></div>
-</section>
-
-<div class="top">
-  <section class="sys" aria-label="System">
+<div class="app" id="app">
+<aside class="side" id="side" aria-label="Panels">
+  <div class="sidebar-top"><span class="sub">Panels</span><div class="row"><button id="spall" title="Open or close every panel">Expand all</button><button id="spwide" aria-pressed="false" title="Widen the sidebar">Wide</button></div></div>
+  <details class="sp" data-k="status" open>
+    <summary><span class="spt">Status and SLOs</span><span class="sps" id="sum-status"></span></summary>
+    <div class="spb"><div class="sys">
     <div class="flow" id="flow"></div>
-    <div class="nodes" id="nodes"></div>
+    
     <div class="tray" id="tray"></div>
     <div class="pipe" id="pipe"></div>
-  </section>
-  <section class="slo" aria-label="Service level objectives">
+  </div><div class="slo">
     <h3>Error budget left this month</h3>
     <div class="big" id="budget">–</div>
     <div class="meter" id="bmeter"><b></b></div>
@@ -368,12 +497,11 @@ header button:hover{background:#2a1d18}
     <div class="figs" id="figs"></div>
     <h3>Alerts</h3>
     <ul id="alerts"></ul>
-  </section>
-</div>
-
-<div class="mid">
-  <section aria-label="Runbook levers">
-    <h2>Runbook levers</h2>
+  </div></div>
+  </details>
+  <details class="sp" data-k="levers" open>
+    <summary><span class="spt">Runbook levers</span><span class="sps" id="sum-levers"></span></summary>
+    <div class="spb">
     <div class="grp"><h3>Serving</h3>
       <div class="row"><button id="down" aria-label="Remove replica">−</button><span class="n" id="rep">6</span><button id="up" aria-label="Add replica">+</button><span class="sub" id="repn">replicas (1 A100 each, max 16)</span></div>
       <div class="row" style="margin-top:8px"><span class="sub">Batch size</span><div class="seg" id="batch"><button data-b="8">8</button><button data-b="16">16</button><button data-b="32">32</button><button data-b="64">64</button></div></div>
@@ -401,57 +529,83 @@ header button:hover{background:#2a1d18}
       <div class="row"><button id="creds">Rotate data-lake credentials</button><button id="retrain">Retrain now</button></div>
       <div class="note" id="trainnote"></div>
     </div>
-  </section>
-  <section aria-label="Metrics">
-    <h2>Golden signals and model health</h2>
+  </div>
+  </details>
+  <details class="sp" data-k="metrics">
+    <summary><span class="spt">Golden signals and model health</span><span class="sps" id="sum-metrics"></span></summary>
+    <div class="spb">
     <div class="charts" id="charts"></div>
-  </section>
-</div>
-
-<section class="lsec" id="lstack" aria-label="Live Docker stack" hidden></section>
-
-<section class="agents" aria-label="Agent loops">
-  <div class="row"><h2 style="margin:0">Agent loops</h2><div class="row"><span class="sub">All agents</span><div class="seg" role="group" aria-label="Set every agent's mode"><button data-all="off">Off</button><button data-all="advise">Advise</button><button data-all="auto">Auto</button></div></div></div>
-  <p>Five agents, each its own module, each running observe → decide → act → verify on its own clock. The <b>orchestrator</b> coordinates the other three: it opens incidents, picks which agent leads, holds changes that conflict, pages you when nothing helps, and writes the incident report. The <b>postmortem loop</b> reviews each incident and turns what went wrong into lessons the others follow next time. In <b>Advise</b> their proposals wait here for you to approve. In <b>Auto</b> they act on their own, and the postmortem grades their actions the same way it grades yours.</p>
+  </div>
+  </details>
+  <details class="sp" data-k="agents">
+    <summary><span class="spt">Agent loops</span><span class="sps" id="sum-agents"></span></summary>
+    <div class="spb"><section class="agents" aria-label="Agent loops">
+  <div class="row agall"><div class="row"><span class="sub">All agents</span><div class="seg" role="group" aria-label="Set every agent's mode"><button data-all="off">Off</button><button data-all="advise">Advise</button><button data-all="auto">Auto</button></div></div></div>
+  <p>Seven agents, each its own module, each running observe → decide → act → verify on its own clock: HAProxy availability, server hardening, alert tuning, <b>capacity</b> (scale and shed ahead of demand) and <b>release and change</b> (ties symptoms to deploys, config, data and canary changes). The <b>orchestrator</b> coordinates them: it opens incidents, picks which agent leads, holds changes that conflict, pages you when nothing helps, and writes the incident report. The <b>postmortem loop</b> reviews each incident and turns what went wrong into lessons the others follow next time. In <b>Advise</b> their proposals wait here for you to approve. In <b>Auto</b> they act on their own, and the postmortem grades their actions the same way it grades yours.</p>
   <div class="agrid" id="agents"></div>
-</section>
-
-<section class="reports" aria-label="Incident reports">
-  <h2>Incident reports</h2>
+</section></div>
+  </details>
+  <details class="sp" data-k="reports">
+    <summary><span class="spt">Incident reports</span><span class="sps" id="sum-reports"></span></summary>
+    <div class="spb"><section class="reports" aria-label="Incident reports">
   <p>The orchestrator writes one when an incident resolves and starts a watch loop on the incident's signals; the postmortem loop adds what went well and badly and the lessons it fed back. PM-0001 is the postmortem of these agent loops' own failures while they were being built and tested. The three from earlier in the week are sample reports written for this simulator. Their watch loops are already running, so the Security scenarios get recognised as recurrences.</p>
   <div id="reports"></div>
-</section>
-
-<div class="inv">
-  <section aria-label="Recent changes">
-    <h2>Recent changes</h2>
+</section></div>
+  </details>
+  <details class="sp" data-k="changes">
+    <summary><span class="spt">Recent changes</span><span class="sps" id="sum-changes"></span></summary>
+    <div class="spb">
     <p class="note" style="margin-top:-6px">Everything shipped in the last few days. A revert takes effect at once unless the log says otherwise.</p>
     <ul id="chg"></ul>
-  </section>
-  <section aria-label="Investigate">
-    <h2>Investigate</h2>
+  </div>
+  </details>
+  <details class="sp" data-k="inv">
+    <summary><span class="spt">Investigate</span><span class="sps" id="sum-inv"></span></summary>
+    <div class="spb">
     <div class="row" id="tools"></div>
     <div class="row" style="justify-content:space-between;margin-top:10px"><span class="sub" id="outh">Run a command to see its output here. Output is a snapshot of that minute.</span><button id="copy">Copy</button></div>
     <pre id="out"></pre>
-  </section>
-</div>
-
-<section class="tsec" aria-label="Terminal">
-  <div class="row" style="justify-content:space-between"><h2 style="margin:0">Terminal</h2><span class="sub">kubectl, <code>kubectl exec -it &lt;pod&gt; -- bash</code>, <code>ssh &lt;node&gt;</code>, pipes. Changes made here are graded like the levers.</span></div>
-  <div id="term"></div>
+  </div>
+  </details>
+  <details class="sp" data-k="live" id="lstackp" hidden>
+    <summary><span class="spt">Live Docker stack</span><span class="sps" id="sum-live"></span></summary>
+    <div class="spb"><section class="lsec" id="lstack" aria-label="Live Docker stack"></section></div>
+  </details>
+  <p class="sfoot">Simulated service, traffic and logs; GPU prices are about list price for a 2×A100 node. One tick is one minute of cluster time.</p>
+</aside>
+<main class="stage" id="stage">
+  <section class="gx" id="gx" aria-label="System graph">
+  <div class="gxbar">
+    <div class="gxt" title="Every service, pod, GPU, rule, layer, agent and lesson. Particles are requests; red ones failed. Click anything to inspect it."><h2>System graph</h2><span class="gxsub">Every service, pod, GPU, rule, layer, agent and lesson. Particles are requests; red ones failed. Click anything to inspect it.</span></div>
+    <div class="gxctl">
+      <input id="gq" type="search" placeholder="Search: pod, status:bad, cluster:security" aria-label="Search the graph" autocomplete="off">
+      <div class="seg" id="gview" role="group" aria-label="Graph view"><button data-v="2d">2D</button><button data-v="3d" aria-pressed="true">3D</button><button data-v="layers" title="One depth layer per tier: requests, GPUs, models and data, security and alerts, agents and incidents">Layers</button></div>
+      <button id="gspin" aria-pressed="true" title="Rotate slowly">Spin</button>
+      <div class="seg" id="gdepth" role="group" aria-label="Focus depth"><button data-d="1">1 hop</button><button data-d="2" aria-pressed="true">2</button><button data-d="3">3</button><button data-d="4">4</button></div>
+      <button id="glab" aria-pressed="true" title="Labels: nearest nodes only, all, or none">Labels: near</button><button id="gfit">Fit</button>
+    </div>
+  </div>
+  <div class="gxc"><canvas role="img" aria-label="Force-directed graph of the simulated ML serving system"></canvas><div class="gtip" hidden></div><div class="gst" id="gst"></div><aside class="insp" id="insp" aria-label="Inspector" aria-live="polite"></aside></div>
 </section>
-
-<div class="bot">
-  <section aria-label="Logs">
-    <div class="row" style="justify-content:space-between"><h2 style="margin:0">Logs</h2><input id="logq" type="search" placeholder="Filter, e.g. OOM or node-3" aria-label="Filter logs"></div>
+  <section class="dock" id="dock" aria-label="Console">
+    <div class="dtabs" role="tablist" aria-label="Console">
+      <div class="dgrip" id="dgrip" title="Drag to resize" aria-hidden="true"></div>
+      <button role="tab" data-t="term" aria-selected="true">Terminal</button><button role="tab" data-t="logs" aria-selected="false">Logs</button><button role="tab" data-t="map" aria-selected="false">Cluster map</button><button role="tab" data-t="orch" aria-selected="false">Orchestration</button><button role="tab" data-t="acts" aria-selected="false">Your response <span id="actn" class="dn"></span></button>
+      <button id="dmin" class="dmin" aria-expanded="true" title="Collapse or expand the console">Collapse</button>
+    </div>
+    <div class="dpane" data-p="term"><div id="term"></div></div>
+    <div class="dpane" data-p="logs" hidden><div class="section">
+    <div class="row" style="justify-content:space-between"><span class="sub">Cluster and agent logs, newest first</span><input id="logq" type="search" placeholder="Filter, e.g. OOM or node-3" aria-label="Filter logs"></div>
     <ul id="logs"></ul>
-  </section>
-  <section aria-label="Your response">
-    <h2>Your response</h2>
+  </div></div>
+    <div class="dpane" data-p="map" hidden><div class="nodes" id="nodes"></div></div>
+    <div class="dpane" data-p="orch" hidden><div id="orchv"></div></div>
+    <div class="dpane" data-p="acts" hidden>
     <ul id="acts"><li class="sub">Actions you take during an incident show up here, then get judged in the postmortem.</li></ul>
+  </div>
   </section>
+</main>
 </div>
-<footer>Simulated service, traffic and logs; GPU prices are about list price for a 2×A100 node. One tick is one minute of cluster time.</footer>
 
 <div id="pm" role="dialog" aria-modal="true" aria-labelledby="pmt"><div class="card" id="pmc"></div></div>
 
@@ -461,10 +615,14 @@ header button:hover{background:#2a1d18}
 <script src="agents/observability.js"></script>
 <script src="agents/orchestrator.js"></script>
 <script src="agents/postmortem.js"></script>
+<script src="agents/capacity.js"></script>
+<script src="agents/release.js"></script>
 <script src="ui/graph.js"></script>
 <script src="ui/fleet.js"></script>
 <script src="ui/term.js"></script>
 <script src="ui/live.js"></script>
+<script src="ui/inspect.js"></script>
+<script src="ui/orchview.js"></script>
 <script>
 {
 const $=i=>document.getElementById(i);
@@ -565,7 +723,8 @@ function rolling(S,nx){
   let k=0;
   for(const p of S.pods){
     if(p.st==='pend'){Object.assign(p,nx);continue;}
-    p.nx={...nx};p.roll=1+2*k++;
+    // waves of K pods (one per node of a 4-node slice), so a fleet rolls in the same 12 min as the small cluster
+    p.nx={...nx};p.roll=1+2*Math.floor(k++/(S.K||1));
   }
 }
 
@@ -938,7 +1097,7 @@ const api={
   incidentOpen:S=>!!(S.scen&&!S.pm),
   impact:S=>{const sc=S.scen&&!S.pm?SC[S.scen]:null;return !!(sc&&!sc.fixed(S))||S.m.burn>=2||S.m.auc<.905;},
   snap:S=>({err:S.m.err,p99:S.m.p99,burn:S.m.burn,amp:S.amp,auc:S.m.auc,bad:S.m.bad}),
-  replay:(S,id)=>replayFix(S,id),cover:(S,ix)=>cover(S,ix),selNodes:(S,sel)=>selNodes(S,sel),descSel:(S,sel,ix)=>descSel(S,sel,ix),canReplay:id=>!!REPLAY[id]||/^(rev|drain|isolate):/.test(id||'')
+  memOf,nodeHr:NODE_HR,replay:(S,id)=>replayFix(S,id),cover:(S,ix)=>cover(S,ix),selNodes:(S,sel)=>selNodes(S,sel),descSel:(S,sel,ix)=>descSel(S,sel,ix),canReplay:id=>!!REPLAY[id]||/^(rev|drain|isolate):/.test(id||'')
 };
 
 $('up').onclick=()=>act('up',`Scale to ${Math.min(16*S.K,S.target+S.K)}`,()=>{S.target=Math.min(16*S.K,S.target+S.K);log(S,'you','info',`kubectl scale deploy/fraud-score --replicas=${S.target}`);});
@@ -1011,7 +1170,9 @@ Term.mount($('term'),{S:()=>S,act,log,rolling,clock,memOf,selNodes,descSel,drain
   quarantine:(sel,ix)=>{const go=ix.filter(i=>!S.nodes[i].quar&&!S.nodes[i].prov);if(!go.length)return;act('isolate:'+sel,`Quarantine ${descSel(S,sel,ix)}`,()=>{for(const i of go){drainNode(S,i);S.nodes[i].cord=true;S.nodes[i].quar=true;}if(S.miner&&!S.nodes.some(n=>n.mine&&!n.quar)){S.miner=false;S.sec.layers.quarantine=true;}log(S,'you','info',`quarantine ${sel}: cordoned, egress denied, disk snapshot, model cache wiped`);});},
   tool:id=>{const t=TOOLS.find(x=>x[0]===id);return t?t[2](S):null;},
   look:line=>{const k=line.split('|')[0].trim().split(/\s+/).slice(0,3).join(' ');if(k===lastLook)return;lastLook=k;S.acts.push({t:S.t-S.sAt,label:'Ran '+line.slice(0,80),v:'look'});renderActs();},
+  kube:()=>window.LiveStack&&LiveStack.kwok?LiveStack.kubectl:null,
   get docker(){return window.LiveStack&&LiveStack.on?LiveStack.docker:null;}});
+if(window.LiveStack)LiveStack.getS=()=>S;
 $('tools').innerHTML=TOOLS.map(([id,l])=>`<button data-tool="${id}">${esc(l)}</button>`).join('');
 $('tools').addEventListener('click',e=>{const id=e.target.dataset&&e.target.dataset.tool;if(!id||!S.m.lat)return;const [,l,fn]=TOOLS.find(x=>x[0]===id);
   let o=fn(S);const ls=o.split('\n');if(ls.length>140)o=ls.slice(0,140).join('\n')+`\n… ${ls.length-140} more lines. The terminal below has grep, head and wc.`;
@@ -1037,7 +1198,7 @@ function alerts(S){
 function waiting(S){const n=Object.values(S.ag).reduce((a,x)=>a+x.props.length,0);return n?` <a href="#agents" class="live">${n} agent proposal${n>1?'s':''} waiting for approval.</a>`:'';}
 function render(){
   const m=S.m;
-  SysGraph.update(S,api);
+  SysGraph.update(S,api);if(window.Inspector)Inspector.tick();if(window.OrchView)OrchView.draw(S);
   $('clock').textContent=clock(S.t);
   [['sp0',0],['sp1',1],['sp3',3],['sp10',10]].forEach(([i,v])=>$(i).setAttribute('aria-pressed',S.speed===v));
   // pager
@@ -1056,7 +1217,7 @@ function render(){
     ['Feature store',`${Math.round(m.fs)} ms`,S.cache?'local cache, up to 30 min stale':S.etl?'merchant_category 38% null':'Redis online lookups',m.fs>100||S.etl]
   ].map(([t,v,s,w])=>`<div class="hop${w?' warn':''}"><small>${t}</small><strong>${esc(v)}</strong><small>${esc(s)}</small></div>`).join('');
   // nodes: cards for the small cluster, a rack heatmap for the fleet
-  if(S.K>1){if($('nodes').dataset.mode!=='fleet'){$('nodes').dataset.mode='fleet';$('nodes').className='';FleetView.mount($('nodes'),sel=>{$('nsel').value=sel;render();});}FleetView.draw(S);}
+  if(S.K>1){if($('nodes').dataset.mode!=='fleet'){$('nodes').dataset.mode='fleet';$('nodes').className='';FleetView.mount($('nodes'),sel=>{$('nsel').value=sel;const z=sel.match(/^zone=(.*)/),r=sel.match(/^rack=(.*)/);Inspector.select(z?'z:'+(z[1].length===1?'us-east-1'+z[1]:z[1]):r?'rk:'+r[1]:'n:'+sel);render();});}FleetView.draw(S);}
   else{if($('nodes').dataset.mode!=='small'){$('nodes').dataset.mode='small';$('nodes').className='nodes';}
   $('nodes').innerHTML=S.nodes.map((n,i)=>{
     const ps=onNode(S,i);const cls=n.prov?'prov':n.cord?'cord':!n.ok?'sick':'';
@@ -1089,6 +1250,18 @@ function render(){
   ].map(([t,v,x])=>`<div class="${x?'x':''}"><b>${v}</b><span>${t}</span></div>`).join('');
   const al=alerts(S);
   $('alerts').innerHTML=al.length?al.map(([l,t])=>`<li class="${l}">${esc(t)}</li>`).join(''):'<li class="ok">Nothing firing</li>';
+  // one-line summaries on the collapsed sidebar panels
+  {const sm=(k,t,bad)=>{const e=$('sum-'+k);if(e){e.textContent=t;e.classList.toggle('bad',!!bad);}};
+   const crit=al.filter(a=>a[0]==='crit'||a[0]==='bad').length;
+   sm('status',`${al.length?al.length+' alert'+(al.length>1?'s':''):'no alerts'} · budget ${S.used<=BUDGET?(left*100).toFixed(0)+'%':'over'}`,al.length&&crit||left<.4);
+   sm('levers',`${S.target.toLocaleString('en-US')} replicas · batch ${S.batch}${S.shed?' · shedding':''}`);
+   sm('metrics',`p99 ${Math.round(m.p99)} ms · ${(m.bad*100).toFixed(m.bad<.01?2:1)}% bad`,m.p99>300||m.bad>.01);
+   const pr=Agents.mods.reduce((a,x)=>a+(S.ag[x.id]?S.ag[x.id].props.length:0),0),au=Agents.mods.filter(x=>S.ag[x.id]&&S.ag[x.id].mode==='auto').length;
+   sm('agents',`${Agents.mods.length} loops · ${au} on Auto${pr?` · ${pr} proposal${pr>1?'s':''}`:''}`,pr);
+   sm('reports',S.orch&&S.orch.inc?`${S.orch.inc.id} open`:`${S.orch&&S.orch.arc?S.orch.arc.reports.length:0} reports`,S.orch&&S.orch.inc);
+   sm('changes',`${S.changes.filter(c=>!c.rev).length} recent`);
+   sm('inv',`${TOOLS.length} tools`);
+   $('actn').textContent=S.acts.length||'';}
   // controls
   $('rep').textContent=S.target.toLocaleString('en-US');$('repn').textContent=S.K>1?`replicas (1 A100 each, ±${S.K} a click, max ${(16*S.K).toLocaleString('en-US')})`:'replicas (1 A100 each, max 16)';$('size').value=S.size||'small';
   for(const b of document.querySelectorAll('#batch button'))b.setAttribute('aria-pressed',+b.dataset.b===S.batch);
@@ -1178,8 +1351,31 @@ function frame(ts){
 }
 const HOT=window.claude?.hot;
 HOT?.snapshot?.(()=>S);
-SysGraph.mount($('gx'));Agents.bind($('agents'),()=>S,api,()=>render());Orchestrator.bind($('reports'),()=>S);
-document.querySelector('.agents>.row').addEventListener('click',e=>{const m=e.target.dataset&&e.target.dataset.all;if(!m||!S)return;for(const a of Agents.mods)Agents.setMode(S,a.id,m,'set by on-call');render();});
+SysGraph.mount($('gx'));
+/* console dock and sidebar */
+const ui=(()=>{let st={};try{st=JSON.parse(localStorage.getItem('sim-ui')||'{}');}catch(e){}
+  const save=()=>{try{localStorage.setItem('sim-ui',JSON.stringify(st));}catch(e){}};
+  const dock=$('dock'),tabs=[...dock.querySelectorAll('[role=tab]')];
+  function tab(t){for(const b of tabs){const on=b.dataset.t===t;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;}for(const p of dock.querySelectorAll('.dpane'))p.hidden=p.dataset.p!==t;st.tab=t;save();if(dock.classList.contains('min'))mini(false);
+    if(t==='map'&&S)render();if(t==='orch'&&window.OrchView)OrchView.draw(S);if(t==='term')setTimeout(()=>{const i=$('tin');if(i)i.focus();},0);}
+  function mini(v){dock.classList.toggle('min',v);$('dmin').textContent=v?'Expand':'Collapse';$('dmin').setAttribute('aria-expanded',!v);st.min=v;save();}
+  dock.querySelector('.dtabs').addEventListener('click',e=>{const b=e.target.closest('[role=tab]');if(b)tab(b.dataset.t);});
+  dock.querySelector('.dtabs').addEventListener('keydown',e=>{const i=tabs.indexOf(document.activeElement);if(i<0)return;const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(d){e.preventDefault();const n=tabs[(i+d+tabs.length)%tabs.length];n.focus();tab(n.dataset.t);}});
+  $('dmin').onclick=()=>mini(!dock.classList.contains('min'));
+  // drag the top edge of the dock to resize it
+  $('dgrip').addEventListener('pointerdown',e=>{e.preventDefault();const y0=e.clientY,h0=dock.getBoundingClientRect().height,mv=ev=>{const h=Math.max(120,Math.min(innerHeight*.75,h0-(ev.clientY-y0)));document.documentElement.style.setProperty('--dh',h+'px');st.dh=h;},upf=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',upf);save();};addEventListener('pointermove',mv);addEventListener('pointerup',upf);});
+  if(st.dh)document.documentElement.style.setProperty('--dh',st.dh+'px');
+  const panels=[...document.querySelectorAll('.sp')];
+  for(const d of panels){if(st.open&&d.dataset.k in st.open)d.open=st.open[d.dataset.k];d.addEventListener('toggle',()=>{st.open=st.open||{};st.open[d.dataset.k]=d.open;save();if(d.open&&S)render();});}
+  $('spall').onclick=()=>{const v=!panels.filter(d=>!d.hidden).every(d=>d.open);for(const d of panels)if(!d.hidden)d.open=v;$('spall').textContent=v?'Collapse all':'Expand all';};
+  $('spwide').onclick=()=>{const v=!$('side').classList.contains('wide');$('side').classList.toggle('wide',v);$('app').style.setProperty('--sw',v?'760px':'420px');$('spwide').setAttribute('aria-pressed',v);st.wide=v;save();};
+  if(st.wide)$('spwide').click();
+  function panel(k){const d=document.querySelector(`.sp[data-k="${k}"]`);if(!d)return;d.hidden=false;d.open=true;d.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});d.querySelector('summary').focus({preventScroll:true});}
+  tab(st.tab||'term');if(st.min)mini(true);
+  return {tab,panel,mini};})();
+OrchView.mount($('orchv'),{S:()=>S,clock,alerts});
+Inspector.mount($('insp'),{S:()=>S,memOf,openPanel:ui.panel,openTab:ui.tab,run:cmd=>{ui.tab('term');Term.exec(cmd);}});Agents.bind($('agents'),()=>S,api,()=>render());Orchestrator.bind($('reports'),()=>S);
+document.querySelector('.agents>.agall').addEventListener('click',e=>{const m=e.target.dataset&&e.target.dataset.all;if(!m||!S)return;for(const a of Agents.mods)Agents.setMode(S,a.id,m,'set by on-call');render();});
 const boot=d=>{S=d&&d.hist&&d.nodes&&d.changes&&d.ag&&d.lb&&d.sec&&d.obs&&d.orch&&d.orch.arc&&d.orch.arc.lessons&&Agents.mods.every(m=>d.ag[m.id])&&d.pmx?d:warm(fresh(),80);if(S.K==null){S.K=1;S.size='small';}SIZE=S.size;Orchestrator.restore(S);render();requestAnimationFrame(frame);};
 HOT?.ready?HOT.ready(boot):boot(HOT?.data??null);
 }

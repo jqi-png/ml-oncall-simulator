@@ -8,11 +8,11 @@
  * When the page is served by the Docker stack, `docker ps` and `docker exec <container> <cmd>` run for real.
  */
 (() => {
-  let out, inp, pr, env, hist = [], hi = 0, ctx = null; // ctx: null (bastion) | {kind:'pod'|'node', id}
+  let out, inp, pr, env, hist = [], hi = 0, ctx = null, kctx = 'sim'; // ctx: null (bastion) | {kind:'pod'|'node', id}
   const pad = (x, n) => String(x).padEnd(n), num = n => n.toLocaleString('en-US');
   const S = () => env.S();
 
-  function prompt() { return ctx ? (ctx.kind === 'pod' ? `root@${ctx.id}:/app# ` : `root@${ctx.id}:~# `) : 'oncall@bastion:~$ '; }
+  function prompt() { return ctx ? (ctx.kind === 'pod' ? `root@${ctx.id}:/app# ` : `root@${ctx.id}:~# `) : kctx === 'kwok-fleet' ? 'oncall@bastion (kwok-fleet):~$ ' : 'oncall@bastion:~$ '; }
   function print(t, cls) { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = t; out.append(d); while (out.childElementCount > 1500) out.firstChild.remove(); out.scrollTop = out.scrollHeight; }
   function words(s) { const w = []; s.replace(/"([^"]*)"|'([^']*)'|(\S+)/g, (m, a, b, c) => { w.push(a ?? b ?? c); return ''; }); return w; }
   function split(line) { const parts = []; let cur = '', q = null; for (const ch of line) { if (q) { if (ch === q) q = null; cur += ch; } else if (ch === '"' || ch === "'") { q = ch; cur += ch; } else if (ch === '|') { parts.push(cur); cur = ''; } else cur += ch; } parts.push(cur); return parts.map(x => x.trim()).filter(Boolean); }
@@ -204,8 +204,22 @@
     const s = S(), c = w[0];
     switch (c) {
       case 'help': return HELP;
-      case 'kubectl': case 'k': return kubectl(['kubectl', ...w.slice(1)]);
-      case 'ssh': { const id = (w[1] || '').replace(/^.*@/, ''), i = findNode(id); if (i < 0) return `ssh: Could not resolve hostname ${id || '(none)'}`; if (s.nodes[i].prov) return `ssh: connect to host ${id} port 22: Connection refused (provisioning)`; ctx = { kind: 'node', id }; return `Welcome to Ubuntu 22.04.4 LTS (${id}, ${s.nodes[i].zone}, rack ${s.nodes[i].rack})`; }
+      case 'kubectl': case 'k': {
+        if (w[1] === 'config') {
+          const has = !!(env.kube && env.kube());
+          if (w[2] === 'use-context') { if (w[3] === 'sim' || w[3] === 'simulator') { kctx = 'sim'; return 'Switched to context "sim" (the simulated cluster: incidents, grading, exec and ssh).'; } if (w[3] === 'kwok-fleet' || w[3] === 'kwok') { if (!has) return 'error: no context "kwok-fleet": start the Docker stack (see the README) to get a real Kubernetes API with KWOK'; kctx = 'kwok-fleet'; return 'Switched to context "kwok-fleet": a real Kubernetes API server (KWOK fakes the kubelets), mirrored from the simulator. Commands run real kubectl. exec and ssh stay simulated: KWOK pods have no containers.'; } return `error: no context exists with the name: "${w[3] || ''}"`; }
+          if (w[2] === 'current-context') return kctx;
+          if (w[2] === 'get-contexts') return `CURRENT   NAME         SERVER
+${kctx === 'sim' ? '*' : ' '}         sim          (simulator, in this page)
+${has ? (kctx === 'kwok-fleet' ? '*' : ' ') + '         kwok-fleet   http://kwok:8080 (Docker stack)' : '          kwok-fleet   (not running: start the Docker stack)'}`;
+          return 'usage: kubectl config get-contexts | current-context | use-context sim|kwok-fleet';
+        }
+        if (kctx === 'kwok-fleet' && env.kube && env.kube() && !/^(exec|debug|attach|cp|port-forward)$/.test(w[1] || '')) return env.kube()(w.slice(1));
+        return kubectl(['kubectl', ...w.slice(1)]);
+      }
+      case 'ssh': { const id = (w[1] || '').replace(/^.*@/, ''), i = findNode(id); if (i < 0) return `ssh: Could not resolve hostname ${id || '(none)'}`; if (s.nodes[i].prov) return `ssh: connect to host ${id} port 22: Connection refused (provisioning)`;
+        const rest = w.slice(2).filter((x, k) => !(k === 0 && x === '--')); if (rest.length) { const save = ctx; ctx = { kind: 'node', id }; const r = nodeShell(rest); ctx = save; return r; }
+        ctx = { kind: 'node', id }; return `Welcome to Ubuntu 22.04.4 LTS (${id}, ${s.nodes[i].zone}, rack ${s.nodes[i].rack})`; }
       case 'quarantine': { const sel = w[1] === '-l' ? w[2] : w[1], ix = env.selNodes(s, sel); if (!ix.length) return 'usage: quarantine <node> | quarantine -l rack=c05'; env.quarantine(sel, ix); return `${ix.length} node${ix.length > 1 ? 's' : ''} quarantined: cordoned, egress denied, disks snapshotted, model caches wiped`; }
       case 'echo': if (line.includes('socat')) { const t = env.tool('hastat'); return t || 'no stats'; } return w.slice(1).join(' ');
       case 'socat': return env.tool('hastat');
@@ -234,10 +248,11 @@ kubectl cordon|uncordon|drain <node> | -l rack=b03 | -l batch=B7 | -l zone=c
 kubectl scale deploy/fraud-score --replicas=N      kubectl rollout restart|undo|status deploy/fraud-score
 kubectl set env deploy/fraud-score MAX_BATCH_SIZE=16
 kubectl exec -it <pod> -- bash        (ps, nvidia-smi, curl -s localhost:8080/metrics, cat /etc/fraud-score/serving.yaml, env, ss)
-ssh <node>                            (nvidia-smi -q, dmesg, ipmitool sdr type fan, ps aux, ss -tnp, journalctl -u kubelet)
+ssh <node> [-- cmd]                   (nvidia-smi -q, dmesg, ipmitool sdr type fan, ps aux, ss -tnp, journalctl -u kubelet)
 quarantine <node> | -l rack=c05       echo "show stat" | socat stdio /run/haproxy.sock
 trace-requests · feature-stats · model-scores · crash-dumps · gateway-stats · findings · alert-rules · lessons · redis-cli info memory
 docker ps · docker exec <container> <cmd>   (only when the page is served by the Docker stack)
+kubectl config use-context kwok-fleet | sim   (kwok-fleet: real kubectl against the KWOK cluster in the Docker stack)
 Pipes: | grep [-i -v -c] PATTERN | head [-n N] | tail [-n N] | wc -l | sort [-r] | uniq -c | awk '{print $N}'
 Keys: ↑ ↓ history · Tab completes commands, pods and nodes · Ctrl+L clears · exit leaves a pod or node shell`;
 
@@ -281,5 +296,7 @@ Keys: ↑ ↓ history · Tab completes commands, pods and nodes · Ctrl+L clears
       else if (ev.key === 'c' && ev.ctrlKey && !getSelection().toString()) { print(prompt() + inp.value + '^C', 'tc'); inp.value = ''; }
     });
   }
-  window.Term = { mount, run: l => run(l), get ctx() { return ctx; } };
+  // run as if typed at the bastion in the simulator context (the inspector's buttons use this)
+  async function exec(line) { const c = ctx, k = kctx; ctx = null; kctx = 'sim'; try { await run(line); } finally { ctx = c; kctx = k; pr.textContent = prompt(); } }
+  window.Term = { mount, run: l => run(l), exec, get ctx() { return ctx; }, get kctx() { return kctx; } };
 })();

@@ -20,7 +20,7 @@
   const SEC = ['body', 'keyspike', 'smallamt', 'gpumis', 'egress', 'clte', 'reload'];
   const MODEL = ['auc', 'psi', 'null', 'eu', 'cscore', 'cmix', 'train', 'age'];
   const GENERIC = ['burn_fast', 'burn_slow', 'p99', 'err', 'burn1h', 'gpu', 'redis8', 'traffic', 'appr', 'secf', 'lbdown', 'pend'];
-  const CMD = { security: 'harden', availability: 'haproxy', model: null };
+  const CMD = { security: 'harden', availability: 'haproxy', model: 'rel' };
   const REPLAYABLE = ['chk', 'rbud', 'algo', 'layer'];
   const firing = (S, id) => !!(S.obs.rules[id] && S.obs.rules[id].firing);
 
@@ -289,7 +289,7 @@
     source: `# agents/orchestrator.js, every minute
 open:      2 min of user impact, or any security signal (keyspike, smallamt, gpumis, egress, clte, reload, body)
 classify:  security signal -> security, commander hardening loop (rescan at once)
-           AUC / drift / data rules -> model, commander on-call (escalate at once)
+           AUC / drift / data rules -> model, commander release and change loop
            otherwise -> availability, commander HAProxy loop
 gate:      every automated change from another agent, when the orchestrator is in Auto
            - at most 5 production changes in 10 min (alert tuning exempt)
