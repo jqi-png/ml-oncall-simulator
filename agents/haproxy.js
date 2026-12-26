@@ -86,13 +86,38 @@
         P.push({ key: 'algo:rr', kind: 'algo', arg: 'roundrobin', verdict: 'lb:roundrobin', label: 'Switch balance to roundrobin', why: 'Failing servers answer fast with 500s, so leastconn sends them more traffic than healthy ones.' });
       if (o.failing.length && L.chk !== 'deep')
         P.push({ key: 'chk', kind: 'chk', verdict: 'chk:deep', label: 'Use gpu_infer_probe.sh as the health check', why: `${o.failing.length} server(s) fail a real GPU inference but pass httpchk /healthz, which never touches the GPU.` });
-      for (const x of o.failing) if (!x.s.maint && room())
+      // a fleet acts per failure domain: one change for every failing server, node or rack, not one each
+      const fleet = S.K > 1, groups = ix => fleet ? (ix.length ? [api.cover(S, ix)] : []) : ix.map(i => ({ sel: S.nodes[i].id, ix: [i] }));
+      if (fleet) {
+        const ej = o.failing.filter(x => !x.s.maint).slice(0, Math.max(0, Math.floor(o.total / 2) - out)).map(x => x.p.id);
+        if (ej.length) P.push({ key: 'eject:bulk', kind: 'eject', arg: ej, verdict: 'lb:eject', label: `Put ${ej.length} servers failing the GPU probe in MAINT`, why: `gpu_infer_probe.sh fails on ${o.failing.length} servers (${new Set(o.failing.map(x => x.p.node)).size} nodes); together they serve 500s to about ${(o.failing.length / Math.max(1, o.up) * 100).toFixed(1)}% of traffic.` });
+      } else for (const x of o.failing) if (!x.s.maint && room())
         P.push({ key: 'eject:' + x.p.id, kind: 'eject', arg: x.p.id, verdict: 'lb:eject', label: `Put ${x.p.id} (${S.nodes[x.p.node].id}) in MAINT`, why: `gpu_infer_probe.sh → ${x.r.code}; it is serving 500s to about ${Math.round(100 / Math.max(1, o.up))}% of traffic.` });
-      S.nodes.forEach((n, i) => {
-        if (L.badN[i] >= 3 && !n.cord && n.prov === 0)
-          P.push({ key: 'drain:' + n.id, kind: 'drain', arg: i, verdict: 'drain:' + n.id, label: `Cordon and drain ${n.id}`, why: `Every pod on ${n.id} has failed the GPU probe for ${L.badN[i]} loops: a node fault, not a pod fault. Its pods reschedule on healthy GPUs.`, verifyIn: 3 });
-      });
-      for (const x of o.res) {
+      const badN = S.nodes.map((n, i) => L.badN[i] >= 3 && !n.cord && n.prov === 0 ? i : -1).filter(i => i >= 0);
+      for (const g of groups(badN)) {
+        const d = api.descSel(S, g.sel, g.ix);
+        P.push({ key: 'drain:' + g.sel, kind: 'drain', arg: g.ix, verdict: 'drain:' + g.sel, label: `Cordon and drain ${d}`, why: g.ix.length > 1 ? `${badN.length} nodes have failed the GPU probe on every pod for 3+ loops, and ${g.sel} covers them: a failure domain, not ${badN.length} separate faults. One drain, one change.` : `Every pod on ${g.sel} has failed the GPU probe for ${L.badN[g.ix[0]]} loops: a node fault, not a pod fault. Its pods reschedule on healthy GPUs.`, verifyIn: 3 });
+      }
+      if (fleet) {
+        // latency outliers, grouped
+        const on = [...new Set(o.res.filter(x => (L.out[x.p.id] || 0) >= 3 && x.s.w === 100 && !x.s.maint).map(x => x.p.node))];
+        for (const g of groups(on)) {
+          const ids = o.res.filter(y => g.ix.includes(y.p.node) && y.s.w === 100 && !y.s.maint).map(y => y.p.id), set = new Set(ids);
+          const rest = o.res.filter(y => !set.has(y.p.id) && y.s.st === 'UP' && !y.s.maint && y.r.gpu).reduce((a, y) => a + api.capOf(y.p) * y.s.w / 100, 0);
+          const after = S.m.rps / (rest + .25 * o.res.filter(y => set.has(y.p.id)).reduce((a, y) => a + api.capOf(y.p), 0));
+          if (!ids.length) continue;
+          if (after > .85) { if (!(S.t - (L.diag['cap' + g.sel] ?? -99) < 10)) { L.diag['cap' + g.sel] = S.t; Agents.trace(S, 'haproxy', 'guard', `not cutting weight on ${g.sel}: the other servers would run at ${Math.round(after * 100)}% and start queueing`); } }
+          else P.push({ key: 'weight:' + g.sel, kind: 'weight', arg: ids, verdict: 'lb:weight', label: `Set weight 25 on the ${ids.length} servers in ${api.descSel(S, g.sel, g.ix)}`, why: `Latency outliers vs fleet median ${Math.round(o.med)} ms for 3+ loops. All of them sit in ${g.sel}.` });
+        }
+        const hot = [...new Set(o.res.filter(x => (x.s.w < 100 || (L.out[x.p.id] || 0) >= 3) && S.nodes[x.p.node].slow > 1 && !S.nodes[x.p.node].cord).map(x => x.p.node))];
+        for (const g of groups(hot)) {
+          if (!L.diag[g.sel]) { L.diag[g.sel] = 1; Agents.trace(S, 'haproxy', 'observe', `diagnose: node_gpu_check.sh on ${S.nodes[g.ix[0]].id} (${g.sel}) → Clocks: HW Slowdown Active (thermal), ~880 MHz`); }
+          P.push({ key: 'drain:' + g.sel, kind: 'drain', arg: g.ix, verdict: 'drain:' + g.sel, label: `Cordon and drain ${api.descSel(S, g.sel, g.ix)}`, why: 'Its GPUs are thermally throttled, so the outliers will not recover on their own. The spare racks can take its pods.', verifyIn: 3 });
+        }
+        const back = o.res.filter(x => (x.s.maint || x.s.w < 100) && x.r.gpu && S.nodes[x.p.node].ok && (S.nodes[x.p.node].slow || 1) === 1 && !S.nodes[x.p.node].cord).map(x => x.p.id);
+        if (back.length) P.push({ key: 'restore:bulk', kind: 'restore', arg: back, verdict: 'lb:restore', neutral: 'agent', label: `Restore ${back.length} healed servers to full weight`, why: 'GPU probe passes and their idle latency matches the fleet again.' });
+      }
+      if (!fleet) for (const x of o.res) {
         const c = L.out[x.p.id] || 0, n = S.nodes[x.p.node];
         if (c >= 3 && x.s.w === 100 && !x.s.maint) {
           // act per node: cutting one server's weight just pushes its load onto a slow sibling
@@ -105,7 +130,7 @@
         }
         if ((x.s.w < 100 || c >= 3) && n.slow > 1 && !n.cord) {
           if (!L.diag[n.id]) { L.diag[n.id] = 1; Agents.trace(S, 'haproxy', 'observe', `diagnose: nvidia-smi on ${n.id} → Clocks: HW Slowdown Active (thermal), ~880 MHz`); }
-          P.push({ key: 'drain:' + n.id, kind: 'drain', arg: x.p.node, verdict: 'drain:' + n.id, label: `Cordon and drain ${n.id}`, why: `Its GPUs are thermally throttled, so the outlier will not recover on its own. A spare node can take its pods.`, verifyIn: 3 });
+          P.push({ key: 'drain:' + n.id, kind: 'drain', arg: [x.p.node], verdict: 'drain:' + n.id, label: `Cordon and drain ${n.id}`, why: `Its GPUs are thermally throttled, so the outlier will not recover on its own. A spare node can take its pods.`, verifyIn: 3 });
         }
         if ((x.s.maint || x.s.w < 100) && x.r.gpu && n.ok && (n.slow || 1) === 1 && !n.cord)
           P.push({ key: 'restore:' + x.p.id, kind: 'restore', arg: x.p.id, verdict: 'lb:restore', neutral: 'agent', label: `Restore ${x.p.id} to full weight`, why: 'GPU probe passes and its idle latency matches the fleet again.' });
@@ -117,10 +142,10 @@
     stillValid(S, p) {
       const s = S.lb.srv[p.arg];
       switch (p.kind) {
-        case 'eject': return s && !s.maint;
+        case 'eject': return Array.isArray(p.arg) ? p.arg.some(id => S.lb.srv[id] && !S.lb.srv[id].maint) : s && !s.maint;
         case 'weight': return p.arg.some(id => S.lb.srv[id] && S.lb.srv[id].w === 100);
-        case 'restore': return s && (s.maint || s.w < 100);
-        case 'drain': return S.nodes[p.arg] && !S.nodes[p.arg].cord;
+        case 'restore': return Array.isArray(p.arg) ? p.arg.some(id => S.lb.srv[id] && (S.lb.srv[id].maint || S.lb.srv[id].w < 100)) : s && (s.maint || s.w < 100);
+        case 'drain': return [].concat(p.arg).some(i => S.nodes[i] && !S.nodes[i].cord);
         case 'chk': return S.lb.chk !== 'deep';
         case 'rbud': return !S.retryCap;
         case 'algo': return S.lb.algo !== p.arg;
@@ -132,10 +157,10 @@
       const L = S.lb, s = L.srv[p.arg];
       switch (p.kind) {
         case 'chk': L.chk = 'deep'; api.log(S, 'haproxy', 'info', 'backend fraud_score: option external-check, external-check command /etc/haproxy/checks/gpu_infer_probe.sh; reloaded (hitless, -sf)'); break;
-        case 'eject': if (s) s.maint = true; api.log(S, 'haproxy', 'info', `echo "set server fraud_score/${p.arg} state maint" | socat stdio /run/haproxy.sock`); break;
-        case 'weight': for (const id of p.arg) { if (L.srv[id]) L.srv[id].w = 25; api.log(S, 'haproxy', 'info', `echo "set server fraud_score/${id} weight 25" | socat stdio /run/haproxy.sock`); } break;
-        case 'restore': if (s) { s.maint = false; s.w = 100; } api.log(S, 'haproxy', 'info', `set server fraud_score/${p.arg} state ready; weight 100`); break;
-        case 'drain': api.drain(S, p.arg); break;
+        case 'eject': if (Array.isArray(p.arg)) { for (const id of p.arg) if (L.srv[id]) L.srv[id].maint = true; api.log(S, 'haproxy', 'info', `for s in ${p.arg[0]} … (${p.arg.length} servers); do echo "set server fraud_score/$s state maint"; done | socat stdio /run/haproxy.sock`); } else { if (s) s.maint = true; api.log(S, 'haproxy', 'info', `echo "set server fraud_score/${p.arg} state maint" | socat stdio /run/haproxy.sock`); } break;
+        case 'weight': for (const id of p.arg) if (L.srv[id]) L.srv[id].w = 25; api.log(S, 'haproxy', 'info', p.arg.length > 2 ? `set server fraud_score/<${p.arg.length} servers> weight 25 via the runtime API` : p.arg.map(id => `echo "set server fraud_score/${id} weight 25" | socat stdio /run/haproxy.sock`).join('; ')); break;
+        case 'restore': for (const id of [].concat(p.arg)) if (L.srv[id]) { L.srv[id].maint = false; L.srv[id].w = 100; } api.log(S, 'haproxy', 'info', Array.isArray(p.arg) ? `set server fraud_score/<${p.arg.length} servers> state ready; weight 100` : `set server fraud_score/${p.arg} state ready; weight 100`); break;
+        case 'drain': for (const i of [].concat(p.arg)) api.drain(S, i); break;
         case 'rbud': S.retryCap = true; api.log(S, 'haproxy', 'info', 'http-request deny deny_status 429 if { req.hdr(x-retry-attempt) -m found } { sc0_http_req_rate(retries) gt 10pct }'); break;
         case 'algo': L.algo = p.arg; api.log(S, 'haproxy', 'info', `backend fraud_score: balance ${p.arg}; reloaded`); break;
       }
@@ -144,7 +169,7 @@
     undoable: r => ['eject', 'weight', 'algo', 'chk'].includes(r.kind),
     undo(S, r, api) {
       const L = S.lb, p = r.prop;
-      if (r.kind === 'eject' && L.srv[p.arg]) L.srv[p.arg].maint = false;
+      if (r.kind === 'eject') for (const id of [].concat(p.arg)) if (L.srv[id]) L.srv[id].maint = false;
       if (r.kind === 'weight') for (const id of p.arg) if (L.srv[id]) L.srv[id].w = 100;
       if (r.kind === 'algo') L.algo = p.arg === 'roundrobin' ? 'leastconn' : 'roundrobin';
       if (r.kind === 'chk') L.chk = 'http';
@@ -154,7 +179,7 @@
       switch (r.kind) {
         case 'eject': return S.m.err < .01 || S.m.err < r.base.err * .75;
         case 'weight': return S.m.p99 < r.base.p99 * .95 || S.m.p99 < 300;
-        case 'drain': { const i = typeof r.arg === 'number' ? r.arg : -1; return i < 0 || (S.nodes[i].cord && !S.pods.some(p => p.node === i)); }
+        case 'drain': { const ix = [].concat(r.arg).filter(i => typeof i === 'number' && S.nodes[i]); return ix.every(i => S.nodes[i].cord) && !S.pods.some(p => ix.includes(p.node)); }
         case 'rbud': return S.amp < r.base.amp * .9 || S.amp < 1.2;
         case 'restore': return S.m.err <= r.base.err + .01;
       }
@@ -162,18 +187,22 @@
     },
 
     panel(S) {
-      const L = S.lb;
-      const rows = S.pods.filter(p => p.node >= 0 && L.srv[p.id]).map(p => {
+      const L = S.lb, all = S.pods.filter(p => p.node >= 0 && L.srv[p.id]);
+      const odd = p => { const s = L.srv[p.id]; return s.maint || s.st !== 'UP' || s.w < 100; };
+      const list = S.K > 1 ? all.filter(odd).slice(0, 10) : all;
+      const sum = S.K > 1 ? `<div class="kv"><span>servers</span><b>${all.length.toLocaleString('en-US')} · ${all.filter(p => !odd(p)).length.toLocaleString('en-US')} UP at full weight · ${all.filter(p => L.srv[p.id].maint).length} MAINT · ${all.filter(p => L.srv[p.id].st !== 'UP').length} DOWN · ${all.filter(p => L.srv[p.id].w < 100).length} reduced</b></div>` : '';
+      const rows = list.map(p => {
         const s = L.srv[p.id], st = s.maint ? 'MAINT' : s.st;
-        return `<tr class="${st !== 'UP' ? 'x' : s.w < 100 ? 'w' : ''}"><td>${esc(p.id)}</td><td>${esc(S.nodes[p.node].id.replace('gpu-node-', 'n'))}</td><td>${st}</td><td>${s.w}</td><td>${esc(s.chk)}</td></tr>`;
+        return `<tr class="${st !== 'UP' ? 'x' : s.w < 100 ? 'w' : ''}"><td>${esc(p.id)}</td><td>${esc(S.nodes[p.node].id.replace('gpu-node-', 'n').replace('gpu-', ''))}</td><td>${st}</td><td>${s.w}</td><td>${esc(s.chk)}</td></tr>`;
       }).join('');
-      return `<div class="kv"><span>check</span><b>${esc(CHK[L.chk])}</b><span>balance</span><b>${L.algo}</b></div>
-        <table class="mini"><thead><tr><th>server</th><th>node</th><th>state</th><th>wt</th><th>check</th></tr></thead><tbody>${rows}</tbody></table>`;
+      return `<div class="kv"><span>check</span><b>${esc(CHK[L.chk])}</b><span>balance</span><b>${L.algo}</b></div>${sum}
+        ${S.K > 1 && !list.length ? '' : `<table class="mini"><thead><tr><th>server</th><th>node</th><th>state</th><th>wt</th><th>check</th></tr></thead><tbody>${rows}</tbody></table>`}`;
     },
 
     tools: [['hastat', 'echo "show stat" | socat haproxy.sock', (S, api) => {
       const L = S.lb, pad = (x, n) => String(x).padEnd(n);
-      const rows = S.pods.filter(p => p.node >= 0 && L.srv[p.id]).map(p => {
+      const all = S.pods.filter(p => p.node >= 0 && L.srv[p.id]);
+      const rows = all.map(p => {
         const s = L.srv[p.id], r = probe(S, p, api), bad = !S.nodes[p.node].ok && running(p);
         return pad('fraud_score', 13) + pad(p.id, 13) + pad(s.maint ? 'MAINT' : s.st, 8) + pad(s.w, 7) + pad(s.chk, 11) + pad(L.chk === 'deep' ? Math.round(r.ms) : 1, 8) + pad(S.nodes[p.node].id, 12) + (bad && !s.maint && s.st === 'UP' ? 'rising' : '0');
       });

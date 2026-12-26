@@ -22,7 +22,7 @@
     kubelet: { name: 'kubelet read-only port closed', log: 'kubelet --read-only-port=0 on all nodes (config drift fixed)' },
     ratelimit: { name: 'Per-API-key rate limit (20 req/s)', log: 'haproxy: stick-table per x-api-key; http-request deny deny_status 429 if { sc_http_req_rate(1) gt 20 }' },
     rotkey: { name: 'Rotate partner-ledgerly API key', human: true, v: 'rotkey', log: 'partner-ledgerly API key revoked and reissued through the partner portal; old key returns 401' },
-    quarantine: { name: 'Quarantine gpu-node-3 (cordon, deny egress, wipe model cache)', v: 'isolate:gpu-node-3', log: 'gpu-node-3: cordoned, egress NetworkPolicy deny-all, disk snapshot taken for forensics, /var/cache/models wiped' },
+    quarantine: { name: 'Quarantine the miner\'s nodes (cordon, deny egress, wipe model cache)', v: 'isolate:gpu-node-3', log: 'gpu-node-3: cordoned, egress NetworkPolicy deny-all, disk snapshot taken for forensics, /var/cache/models wiped' },
     waf: { name: 'HAProxy WAF: CRS + 16 KB body limit', v: 'waf', lat: .6, log: 'haproxy: filter spoe ModSecurity CRS 4 enabled; http-request deny status 413 if { req.body_size gt 16384 } for every client' },
     vpatch: { name: 'WAF virtual patch for CVE-2026-31337', lat: .1, log: 'haproxy WAF: deny Content-Type image/* and multipart to /v1/* (virtual patch for libjpeg CVE-2026-31337)' },
     falco: { name: 'Falco runtime detection', log: 'falco DaemonSet ready on 4 nodes; rules: shell in container, unexpected outbound, write below /etc' },
@@ -47,7 +47,7 @@
     { id: 'nowaf', target: 'nmap external surface', cvss: 5.0, title: 'No WAF or body-size limit in front of /v1/score', fix: 'waf' },
     { id: 'bypass', target: 'gateway config audit', cvss: 7.5, title: 'partner-ledgerly bypasses the request size limit: unbounded bodies reach the model (DoS)', fix: 'waf', active: S => S.poison },
     { id: 'botkey', target: 'gateway config audit', cvss: 8.2, title: 'partner-ledgerly API key used from 1,900 IPs for $1 authorisations: leaked key, card testing', fix: 'rotkey', mit: 'ratelimit', active: S => S.bot },
-    { id: 'miner', target: 'lynis gpu nodes', cvss: 9.6, title: 'gpu-node-3: unknown process kdevtmpfsi on the GPU, outbound to a mining pool', fix: 'quarantine', active: S => S.miner },
+    { id: 'miner', target: 'lynis gpu nodes', cvss: 9.6, title: 'GPU nodes running an unknown process kdevtmpfsi, outbound to a mining pool', fix: 'quarantine', active: S => S.miner },
     { id: 'cve31337', target: 'trivy image fraud-score', cvss: 9.8, title: 'CVE-2026-31337 libjpeg heap overflow reopened by the base-image revert', fix: 'repatch', mit: 'vpatch', active: S => S.sec.cveOpen },
     { id: 'cveh2', target: 'trivy image haproxy', cvss: 8.6, title: 'CVE-2026-44710 HAProxy HTTP/2 request smuggling', fix: 'h2', feed: 1 },
     { id: 'cvetorch', target: 'trivy image fraud-score', cvss: 8.8, title: 'CVE-2026-39021 torch.load pickle RCE in model-server', fix: 'torch', mit: 'reglock', feed: 1 },
@@ -64,7 +64,7 @@
   }
 
   Agents.register({
-    id: 'harden', name: 'Server hardening loop', short: 'Hardening', file: 'agents/hardening.js', every: 2, defaultMode: 'advise',
+    id: 'harden', name: 'Server hardening loop', short: 'Hardening', file: 'agents/hardening.js', every: 2, defaultMode: 'advise', layers: LAYERS, findings: F,
     blurb: 'Scans the estate one target at a time, ranks findings by CVSS and adds one security layer per loop. Defers anything that needs a restart while an incident is open.',
     init(S) { S.sec = { layers: {}, known: {}, pub: {}, i: 0, q: [], nextCve: 90 + Math.floor(Math.random() * 60), chg: '', cveOpen: false, defer: {}, scans: 0, last: '' }; },
 
@@ -138,7 +138,7 @@
       S.sec.layers[p.arg] = true;
       if (p.arg === 'repatch') S.sec.cveOpen = false;
       if (p.arg === 'rotkey') S.keyRot = true;
-      if (p.arg === 'quarantine') { const i = S.minerNode ?? 2; if (S.nodes[i]) { api.drain(S, i); S.nodes[i].quar = true; } S.miner = false; }
+      if (p.arg === 'quarantine') { for (const i of S.minerNodes || [2]) if (S.nodes[i]) { api.drain(S, i); S.nodes[i].quar = true; } S.miner = false; }
       if (L.restart) api.rolling(S, {});
       api.log(S, 'hardening', 'info', L.log);
       const f = F.find(x => x.id === p.finding);

@@ -1,12 +1,16 @@
 # ML on-call simulator
 
-A browser game for practising SRE incident response on a machine-learning serving system. You're on call for a simulated fraud-scoring API that runs on a small cluster of A100 GPU nodes, with a gateway, an online feature store, a training pipeline and a model registry.
+A browser game for practising SRE incident response on a machine-learning serving system. You're on call for a simulated fraud-scoring API that runs on a fleet of 1,024 A100 GPU nodes (or a 4-node training cluster, switchable in the header), with a gateway, an online feature store, a training pipeline and a model registry.
 
 Pick an incident, read the alerts, charts and logs, run investigation commands, revert recent changes and pull runbook levers. Once the system has been stable for 10 minutes you get a postmortem: root cause, what a strong response looks like, your time to resolve, the error budget you burned, and a verdict on every action you took.
 
-It's plain HTML and JavaScript with no build step and no dependencies: `index.html` plus one script per agent loop in `agents/`. Open `index.html` in a browser, or use the hosted version on GitHub Pages.
+It's plain HTML and JavaScript with no build step and no dependencies: `index.html`, one script per agent loop in `agents/`, and the system graph, rack heatmap, terminal and live-stack panel in `ui/`. Open `index.html` in a browser, or use the hosted version on GitHub Pages.
 
 ## What you can do
+
+- **System graph:** every service, pod, GPU node, rack, alert rule, security layer, agent loop, incident and lesson as one glowing force-directed network (about 2,700 nodes in the fleet), laid out in a Web Worker. Particles are requests and red ones failed; hover for details, click for an N-hop neighbourhood, search with `status:bad`, `cluster:security`, `type:pod`.
+- **Fleet:** 4 zones × 8 racks × 32 nodes, each with a zone, rack and GPU-batch label, about 1,500 replicas and 115k req/s. Hardware and security incidents break a failure domain (a GPU batch, a rack, a spare rack), so you find what the failing nodes share and act on a label selector. A rack heatmap replaces the node cards.
+- **Terminal:** a bastion shell. `kubectl get/describe/logs/top/events/cordon/uncordon/drain/scale/rollout/set env` with `-l rack=b03` and `--field-selector`, `kubectl exec -it <pod> -- bash` into a pod (ps, nvidia-smi, curl the health and metrics endpoints, the serving config), `ssh <node>` (dmesg, nvidia-smi -q, ipmitool, ps, ss), pipes into grep, head, tail, wc, sort, uniq and awk. Changes made there are graded like the levers.
 
 - **Runbook levers:** scale replicas, change batch size, rolling restart, load shedding, gateway retry budget, roll back or promote a canary, cordon and drain a GPU node, local feature cache, impute bad features, revert the feature ETL, rotate pipeline credentials, retrain.
 - **Investigate:** `kubectl get pods`, `nvidia-smi`, request traces, feature stats by region, model scores by segment and version, crash dumps, gateway stats by client.
@@ -97,6 +101,31 @@ These start quietly. You get paged after 12 minutes, or sooner if a paging alert
 | Pods keep reloading | Model reloads nobody asked for, coming from HAProxy |
 
 The scenarios are deliberately open-ended, so try not to read the source first.
+
+## Two cluster sizes
+
+`main` opens on the 1,024-node fleet; the `small-cluster` branch opens on the 4-node cluster the game started with. Both have the size switch in the header, and the agent sweep gives the same result on both: with every agent on Auto, the same 7 scenarios resolve on their own, all grade A; on Advise, none do.
+
+## Run it locally with Docker
+
+The browser game needs no backend. The Docker stack adds a real one to practise against: HAProxy 2.9 in front of six mock model servers, a load generator, and a control service, behind nginx.
+
+```sh
+docker compose -f docker/compose.yml up --build
+# open http://localhost:8088
+```
+
+Served that way, the page finds the stack's API and adds a **Live Docker stack** panel: the real HAProxy backend (state, weight, check result, req/s, errors, p99), runtime-API buttons (MAINT, Ready, weight), fault injection per container (dead GPU, thermal throttle, cryptominer, OOM crashes, crash now), the load rate, and a live health-check agent loop with Off / Advise / Auto. The containers also appear in the system graph. HAProxy's own stats page is at `/haproxy/stats`.
+
+The mock servers reproduce the simulator's central trap: with a dead GPU, `/v1/score` returns 500 while the CPU-only `/healthz` stays green, so HAProxy keeps the server in rotation until the agent's deep probe takes it out.
+
+To let the page's terminal run `docker ps` and `docker exec <container> <cmd>` (for example `docker exec score-3 nvidia-smi`), add the opt-in file, which mounts the Docker socket into the control service:
+
+```sh
+docker compose -f docker/compose.yml -f docker/compose.docker-exec.yml up --build
+```
+
+Anything that can reach the Docker socket can control Docker on your machine. The control service only allows exec in the stack's own containers and the web port binds to 127.0.0.1, but leave that file out unless you want the feature.
 
 ## Notes
 

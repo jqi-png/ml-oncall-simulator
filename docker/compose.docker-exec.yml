@@ -1,0 +1,11 @@
+# Opt-in: let the page's terminal run `docker ps` and `docker exec` in this stack's containers.
+#   docker compose -f docker/compose.yml -f docker/compose.docker-exec.yml up --build
+# This mounts the host's Docker socket into the control container. Anything that can reach that
+# socket can control Docker on this machine, so the control service only allows exec in the
+# stack's own containers, the web port binds to 127.0.0.1 only, and this file is not used unless
+# you name it. Leave it out to keep the stack sandboxed.
+services:
+  control:
+    user: root
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock

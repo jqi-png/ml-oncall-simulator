@@ -17,7 +17,7 @@
  */
 (() => {
   const esc = Agents.esc;
-  const fc = S => 420 * (1 + .08 * Math.sin(S.t / 37));
+  const fc = S => 420 * (S.K || 1) * (1 + .08 * Math.sin(S.t / 37));
   const p = (n, d = 0) => v => (+v).toFixed(d) + n;
   const SIG = [
     { id: 'burn_fast', name: 'SLO fast burn', v: S => S.m.burn, th: 14.4, sev: 'crit', f: v => `${Math.round(v)}× budget rate over 5 min`, prot: 1 },

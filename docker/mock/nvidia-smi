@@ -1,0 +1,10 @@
+#!/bin/sh
+# Fake nvidia-smi for the mock model server: reads the server's fault state.
+f=$(sed -n 's/.*"fault":\([^,}]*\).*/\1/p' /tmp/state.json 2>/dev/null | tr -d '"')
+case "$f" in
+  xid) echo "Unable to determine the device handle for GPU 0000:00:05.0: Unknown Error (Xid 79)"; exit 15;;
+  throttle) echo "|  0  A100-SXM4-40GB  |  88C  P0  260W / 400W |  27801MiB / 40960MiB |  97%   880MHz | Clocks: HW Slowdown Active (thermal)";;
+  miner) echo "|  0  A100-SXM4-40GB  |  71C  P0  398W / 400W |  37600MiB / 40960MiB | 100%  1410MHz |"
+         echo "|  Processes: python3 -m fraud_score.serve 27801MiB, ./kdevtmpfsi 9800MiB";;
+  *) echo "|  0  A100-SXM4-40GB  |  62C  P0  210W / 400W |  27801MiB / 40960MiB |  61%  1410MHz |";;
+esac

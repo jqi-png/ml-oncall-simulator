@@ -4,108 +4,108 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MLOps SRE playground</title>
-<meta name="claude:search" content="An on-call simulator for an ML model serving system: a fraud-scoring API on a GPU cluster with a feature store, training pipeline and model registry. Start an incident, from GPU out-of-memory crashes and data drift to harder ones like thermal throttling, retry storms, a query of death or a misleading canary. Read metrics and logs, run kubectl, nvidia-smi and traces, revert changes and pull runbook levers, then get a graded postmortem. Four agent loops (an orchestrator, HAProxy health checks, server hardening, alert tuning) can advise you or act on their own, and the orchestrator writes incident reports, including security incidents. A postmortem loop reviews each incident and feeds the lessons back into the agents. Like a game day.">
+<meta name="claude:search" content="An on-call simulator for an ML model serving system: a fraud-scoring API on a GPU cluster with a feature store, training pipeline and model registry. Start an incident, from GPU out-of-memory crashes and data drift to harder ones like thermal throttling, retry storms, a query of death or a misleading canary. Read metrics and logs, run kubectl, nvidia-smi and traces, revert changes and pull runbook levers, then get a graded postmortem. A 1,024-node GPU fleet (or a 4-node cluster) with a rack heatmap. Five agent loops (an orchestrator, HAProxy health checks, server hardening, alert tuning, postmortem feedback) can advise you or act on their own, and the orchestrator writes incident reports, including security incidents. A postmortem loop reviews each incident and feeds the lessons back into the agents. A live force-directed graph of the whole system, glowing clusters with request particles, sits at the top. Like a game day.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Sofia+Sans+Condensed:wght@700;800&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#04140d);--ink:light-dark(#0a0a0a,#e8f3ed);--mute:light-dark(#4b4b4b,#9db5a8);--em:light-dark(#00a86b,#0c4b34);--pk:light-dark(#ffd6e0,#3a1822);--hot:light-dark(#c8102e,#ff7a93);--pan:light-dark(#fff,#06190f);--rule:light-dark(#0a0a0a,#2f5a46);--soft:light-dark(#f2f2f0,#0a2519);--bar:light-dark(#0a0a0a,#e8f3ed)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#0b0b0b,#f3ece8);--mute:light-dark(#5c5552,#a89a93);--em:light-dark(#0f7b52,#3fcf8e);--pk:light-dark(#fff0ea,#2b1611);--hot:light-dark(#e23d12,#ff6a3d);--pan:light-dark(#fff,#1a1310);--rule:light-dark(#e2dad5,#3a2d28);--soft:light-dark(#f7f4f2,#1d1512);--bar:light-dark(#0b0b0b,#f3ece8);--ok:light-dark(#fff,#120d0b)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,-apple-system,sans-serif;overflow-x:clip}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Instrument Sans",system-ui,-apple-system,sans-serif;overflow-x:clip}
 :root{--gut:max(16px,calc((100vw - 1240px)/2))}
 button,select,input{font:inherit;font-size:16px;color:inherit}
-button{min-height:44px;padding:8px 14px;border:2px solid var(--rule);background:var(--pan);border-radius:0;cursor:pointer;font-weight:600}
+button{min-height:44px;padding:8px 14px;border:1px solid var(--rule);background:var(--pan);border-radius:6px;cursor:pointer;font-weight:600}
 button:hover{background:var(--soft)}
 button[aria-pressed=true]{background:var(--bar);color:var(--bg)}
 button:disabled{opacity:.4;cursor:not-allowed}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
-select,input{min-height:44px;padding:8px 10px;border:2px solid var(--rule);background:var(--pan);border-radius:0}
+select,input{min-height:44px;padding:8px 10px;border:1px solid var(--rule);background:var(--pan);border-radius:6px}
 h1,h2,h3{margin:0;line-height:1.05}
 h1{font-size:clamp(24px,3vw,32px);font-weight:800}
 h2{font-size:20px;font-weight:800;margin-bottom:12px}
 h3{font-size:15px;font-weight:800;margin-bottom:8px}
 
-header{background:#0a0a0a;color:#fff;padding:12px var(--gut);display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}
+header{background:#120d0b;color:#fff;padding:12px var(--gut);display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}
 header .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
-header button,header select{background:#0a0a0a;color:#fff;border-color:#fff}
+header button,header select{background:#120d0b;color:#fff;border-color:#fff}
 header button:hover{background:#222}
-header button[aria-pressed=true]{background:#fff;color:#0a0a0a}
+header button[aria-pressed=true]{background:#fff;color:#120d0b}
 #clock{font-variant-numeric:tabular-nums;font-weight:600;min-width:6.5em}
-.seg{display:flex}.seg button{margin-left:-2px;padding:8px 10px}.seg button:first-child{margin-left:0}
+.seg{display:flex}.seg button{border-radius:0;margin-left:-1px;padding:8px 10px}.seg button:first-child{margin-left:0}
 
-#pager{background:var(--pk);padding:14px var(--gut);border-bottom:2px solid var(--rule);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+#pager{background:var(--pk);padding:14px var(--gut);border-bottom:1px solid var(--rule);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
 #pager .msg{flex:1 1 420px;font-size:17px}
 #pager .msg b{font-weight:800}
-#pager .hint{flex-basis:100%;font-size:15px;padding:8px 12px;background:var(--pan);border:2px solid var(--rule)}
+#pager .hint{flex-basis:100%;font-size:15px;padding:8px 12px;background:var(--pan);border:1px solid var(--rule)}
 .live{color:var(--hot);font-weight:800}
 
-.top{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);border-bottom:2px solid var(--rule)}
-.sys{background:var(--em);padding:20px 20px 20px var(--gut);color:light-dark(#04140d,#e8f3ed)}
-.slo{background:var(--pk);padding:20px var(--gut) 20px 20px;border-left:2px solid var(--rule)}
-@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}.sys{padding:16px}.slo{padding:16px;border-left:0;border-top:2px solid var(--rule)}}
+.top{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);border-bottom:1px solid var(--rule)}
+.sys{background:var(--soft);padding:20px 20px 20px var(--gut);color:var(--ink)}
+.slo{background:var(--bg);padding:20px var(--gut) 20px 20px;border-left:1px solid var(--rule)}
+@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}.sys{padding:16px}.slo{padding:16px;border-left:0;border-top:1px solid var(--rule)}}
 
 .flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;margin-bottom:16px}
 @media(max-width:640px){.flow{grid-template-columns:1fr 1fr}.hop:nth-child(3)::before{display:none}}
-.hop{background:var(--pan);color:var(--ink);border:2px solid var(--rule);padding:8px 10px;position:relative}
-.hop+.hop::before{content:"";position:absolute;left:-22px;top:50%;width:20px;border-top:2px solid var(--rule)}
+.hop{background:var(--pan);color:var(--ink);border:1px solid var(--rule);padding:8px 10px;position:relative}
+.hop+.hop::before{content:"";position:absolute;left:-22px;top:50%;width:20px;border-top:1px solid var(--rule)}
 .hop small{display:block;color:var(--mute);font-size:13px}
 .hop strong{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
 .hop.warn{background:var(--pk)}
 .nodes{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:10px}
-.node{border:2px solid var(--rule);background:light-dark(#e6f6ee,#082e20);color:var(--ink);padding:8px}
+.node{border:1px solid var(--rule);background:var(--pan);color:var(--ink);padding:8px}
 .node.sick{background:repeating-linear-gradient(135deg,var(--pk) 0 8px,var(--pan) 8px 16px)}
 .node.prov,.node.cord{border-style:dashed;background:transparent;color:inherit}
 .node header{all:unset;display:flex;justify-content:space-between;gap:6px;font-size:13px;font-weight:600;margin-bottom:6px}
 .node header span{color:var(--mute)}
 .node.sick header span{color:var(--hot);font-weight:800}
 .slots{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.pod{background:var(--pan);border:2px solid var(--rule);padding:4px 6px;font-size:13px;line-height:1.3;min-height:62px}
+.pod{background:var(--pan);border:1px solid var(--rule);padding:4px 6px;font-size:13px;line-height:1.3;min-height:62px}
 .pod i{font-style:normal;display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pod .m{height:6px;background:var(--soft);margin-top:4px;border:1px solid var(--rule)}
 .pod .m b{display:block;height:100%;background:var(--bar)}
 .pod.crash{background:var(--hot);color:#fff;border-color:var(--hot)}
 .pod.crash .m{background:#fff3}.pod.crash .m b{background:#fff}
-.pod.bad{background:#0a0a0a;color:var(--pk)}
+.pod.bad{background:#120d0b;color:var(--pk)}
 .pod.start{border-style:dashed}
 .pod.free{border-style:dashed;opacity:.45;display:flex;align-items:center;justify-content:center}
 .pod .hi{color:var(--hot);font-weight:800}
 .pod.crash .hi{color:#fff}
 .pipe{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
-.pipe .tag{background:var(--pan);color:var(--ink);border:2px solid var(--rule);padding:4px 8px}
+.pipe .tag{background:var(--pan);color:var(--ink);border:1px solid var(--rule);padding:4px 8px}
 .pipe .tag.on{background:var(--bar);color:var(--bg)}
 .pipe .tag.bad{background:var(--hot);color:#fff;border-color:var(--hot)}
 .tray{margin-top:10px;font-size:14px;font-weight:600}
 
 .big{font-size:clamp(40px,6vw,52px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
-.meter{height:14px;border:2px solid var(--rule);background:var(--pan);margin:10px 0 4px}
+.meter{height:14px;border:1px solid var(--rule);background:var(--pan);margin:10px 0 4px}
 .meter b{display:block;height:100%;background:var(--bar)}
 .meter.low b{background:var(--hot)}
 .sub{font-size:14px;color:var(--mute)}
-.figs{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:16px 0;border-top:2px solid var(--rule)}
+.figs{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:16px 0;border-top:1px solid var(--rule)}
 .figs div{padding:8px 0;border-bottom:1px solid var(--rule)}
 .figs div:nth-child(odd){padding-right:10px}
 .figs b{display:block;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
 .figs .x b{color:var(--hot)}
 .figs span{font-size:13px;color:var(--mute)}
 #alerts{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-#alerts li{padding:6px 10px;border:2px solid var(--rule);background:var(--pan);font-size:14px}
+#alerts li{padding:6px 10px;border:1px solid var(--rule);background:var(--pan);font-size:14px}
 #alerts li.crit{background:var(--hot);color:#fff;border-color:var(--hot);font-weight:600}
 #alerts li.ok{border-style:dashed;color:var(--mute)}
 #alerts li.ticket{border-style:dashed;font-size:13px}
 
-.mid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);border-bottom:2px solid var(--rule)}
+.mid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);border-bottom:1px solid var(--rule)}
 .mid>section{padding:20px}
-.mid>section:first-child{padding-left:var(--gut);border-right:2px solid var(--rule)}
+.mid>section:first-child{padding-left:var(--gut);border-right:1px solid var(--rule)}
 .mid>section:last-child{padding-right:var(--gut)}
-@media(max-width:900px){.mid{grid-template-columns:minmax(0,1fr)}.mid>section{padding:16px!important}.mid>section:first-child{border-right:0;border-bottom:2px solid var(--rule)}}
+@media(max-width:900px){.mid{grid-template-columns:minmax(0,1fr)}.mid>section{padding:16px!important}.mid>section:first-child{border-right:0;border-bottom:1px solid var(--rule)}}
 .grp{margin-bottom:18px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .row .n{font-size:22px;font-weight:800;min-width:2.2em;text-align:center;font-variant-numeric:tabular-nums}
 .note{font-size:13px;color:var(--mute);margin-top:6px}
 .charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
-.ch{border-top:2px solid var(--rule);padding-top:6px}
+.ch{border-top:1px solid var(--rule);padding-top:6px}
 .ch .h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:14px}
 .ch .v{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
 .ch .v.x{color:var(--hot)}
@@ -113,10 +113,10 @@ header button[aria-pressed=true]{background:#fff;color:#0a0a0a}
 
 .bot{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
 .bot>section{padding:20px}
-.bot>section:first-child{padding-left:var(--gut);border-right:2px solid var(--rule)}
+.bot>section:first-child{padding-left:var(--gut);border-right:1px solid var(--rule)}
 .bot>section:last-child{padding-right:var(--gut);background:var(--soft)}
 @media(max-width:900px){.bot{grid-template-columns:minmax(0,1fr)}.bot>section{padding:16px!important}.bot>section:first-child{border-right:0}}
-#logs{list-style:none;margin:10px 0 0;padding:0;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;max-height:420px;overflow:auto;border:2px solid var(--rule);background:var(--pan)}
+#logs{list-style:none;margin:10px 0 0;padding:0;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;max-height:420px;overflow:auto;border:1px solid var(--rule);background:var(--pan)}
 #logs li{padding:3px 8px;border-bottom:1px solid var(--soft);overflow-wrap:anywhere}
 #logs time{color:var(--mute);margin-right:8px}
 #logs b{margin-right:6px}
@@ -125,28 +125,28 @@ header button[aria-pressed=true]{background:#fff;color:#0a0a0a}
 #logs .err b{color:var(--hot)}
 #acts{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14px}
 #acts li{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--rule);padding:4px 0}
-.chip{font-size:13px;font-weight:700;padding:1px 6px;border:2px solid var(--rule);white-space:nowrap;align-self:start}
-.chip.fix{background:var(--em);color:#04140d;border-color:var(--em)}
-.chip.help{background:var(--pk);color:#0a0a0a}
+.chip{font-size:13px;font-weight:700;padding:1px 6px;border:1px solid var(--rule);white-space:nowrap;align-self:start}
+.chip.fix{background:var(--em);color:light-dark(#fff,#120d0b);border-color:var(--em)}
+.chip.help{background:var(--pk);color:#120d0b}
 .chip.harm{background:var(--hot);color:#fff;border-color:var(--hot)}
-.inv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);border-bottom:2px solid var(--rule)}
+.inv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);border-bottom:1px solid var(--rule)}
 .inv>section{padding:20px}
-.inv>section:first-child{padding-left:var(--gut);border-right:2px solid var(--rule);background:var(--pk)}
+.inv>section:first-child{padding-left:var(--gut);border-right:1px solid var(--rule);background:var(--pk)}
 .inv>section:last-child{padding-right:var(--gut)}
-@media(max-width:900px){.inv{grid-template-columns:minmax(0,1fr)}.inv>section{padding:16px!important}.inv>section:first-child{border-right:0;border-bottom:2px solid var(--rule)}}
+@media(max-width:900px){.inv{grid-template-columns:minmax(0,1fr)}.inv>section{padding:16px!important}.inv>section:first-child{border-right:0;border-bottom:1px solid var(--rule)}}
 #chg{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-#chg li{display:flex;gap:10px;justify-content:space-between;align-items:center;background:var(--pan);border:2px solid var(--rule);padding:6px 6px 6px 10px;font-size:14px;line-height:1.35}
+#chg li{display:flex;gap:10px;justify-content:space-between;align-items:center;background:var(--pan);border:1px solid var(--rule);padding:6px 6px 6px 10px;font-size:14px;line-height:1.35}
 #chg li.rev{opacity:.55}
 #chg button{flex:none;min-height:40px;padding:6px 10px}
 #tools button{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;font-weight:400}
-#out{margin:8px 0 0;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:#0a0a0a;color:#d8f5e6;border:2px solid var(--rule);padding:10px 12px;min-height:180px;max-height:380px;overflow:auto;white-space:pre}
+#out{margin:8px 0 0;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:#120d0b;color:#d8f5e6;border:1px solid var(--rule);padding:10px 12px;min-height:180px;max-height:380px;overflow:auto;white-space:pre}
 .chip.look{border-style:dashed;font-weight:600}
-footer{padding:14px var(--gut);font-size:13px;color:var(--mute);border-top:2px solid var(--rule)}
+footer{padding:14px var(--gut);font-size:13px;color:var(--mute);border-top:1px solid var(--rule)}
 
 #pm{position:fixed;inset:0;background:#0009;display:none;align-items:center;justify-content:center;padding:16px;z-index:9}
 #pm.on{display:flex}
-#pm .card{background:var(--bg);border:2px solid var(--rule);max-width:760px;width:100%;max-height:90vh;overflow:auto}
-#pm .hd{background:var(--em);color:#04140d;padding:18px 20px;display:flex;gap:16px;align-items:center;justify-content:space-between}
+#pm .card{background:var(--bg);border:1px solid var(--rule);max-width:760px;width:100%;max-height:90vh;overflow:auto}
+#pm .hd{background:#120d0b;color:#f6efe9;padding:18px 20px;display:flex;gap:16px;align-items:center;justify-content:space-between}
 #pm .grade{font-size:64px;font-weight:800;line-height:1}
 #pm .bd{padding:18px 20px}
 #pm .k{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
@@ -154,27 +154,27 @@ footer{padding:14px var(--gut);font-size:13px;color:var(--mute);border-top:2px s
 #pm .k span{font-size:13px;color:var(--mute)}
 @media(max-width:560px){#pm .k{grid-template-columns:1fr 1fr}}
 #pm p{margin:4px 0 14px;max-width:68ch}
-.agents{border-bottom:2px solid var(--rule);padding:20px var(--gut)}
+.agents{border-bottom:1px solid var(--rule);padding:20px var(--gut)}
 .agents>.row{justify-content:space-between;margin-bottom:6px}
 .agents>p{margin:0 0 14px;max-width:80ch;font-size:15px}
 .agrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
 @media(max-width:900px){.agrid{grid-template-columns:minmax(0,1fr)}}
 .props li.held{border-style:dashed;background:var(--soft)}
-.incbox{border:2px solid var(--rule);padding:6px 8px;font-size:14px;background:var(--pk)}
+.incbox{border:1px solid var(--rule);padding:6px 8px;font-size:14px;background:var(--pk)}
 .watches{list-style:none;padding:0;margin:0;display:grid;gap:4px;font-size:13px}
-.watches li{border:2px solid var(--rule);padding:4px 8px}
+.watches li{border:1px solid var(--rule);padding:4px 8px}
 .watches li.on{border-color:var(--hot);background:light-dark(#fff4f6,#2a1219)}
-.reports{padding:20px var(--gut);border-bottom:2px solid var(--rule)}
+.reports{padding:20px var(--gut);border-bottom:1px solid var(--rule)}
 .reports>p{margin:0 0 14px;max-width:80ch;font-size:15px}
 #reports{display:grid;gap:10px}
-.rep{border:2px solid var(--rule);background:var(--pan)}
+.rep{border:1px solid var(--rule);background:var(--pan)}
 .rep summary{cursor:pointer;padding:10px 12px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;min-height:44px}
 .rep .rt{font-weight:800}
-.rep[open] summary{border-bottom:2px solid var(--rule);background:var(--soft)}
+.rep[open] summary{border-bottom:1px solid var(--rule);background:var(--soft)}
 .rep .hi{color:var(--hot);font-weight:800}
 .rb{padding:12px 14px}
 .rb .lede{font-size:17px;margin:0 0 12px;max-width:80ch}
-.rk{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:8px;border-top:2px solid var(--rule);padding-top:8px}
+.rk{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:8px;border-top:1px solid var(--rule);padding-top:8px}
 .rk b{display:block;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
 .rk span{font-size:13px;color:var(--mute)}
 @media(max-width:600px){.rk{grid-template-columns:1fr 1fr}}
@@ -183,7 +183,7 @@ footer{padding:14px var(--gut);font-size:13px;color:var(--mute);border-top:2px s
 .rb h4{margin:12px 0 4px;font-size:15px;font-weight:800}
 .rb p{margin:0 0 8px;max-width:75ch}
 .rb ul{margin:0;padding-left:20px}
-.tl{list-style:none;margin:0;padding:0;font-size:13px;border-left:2px solid var(--rule)}
+.tl{list-style:none;margin:0;padding:0;font-size:13px;border-left:1px solid var(--rule)}
 .tl li{padding:3px 0 3px 10px}
 .tl time{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mute);margin-right:6px}
 .tl b{margin-right:4px}
@@ -191,13 +191,13 @@ footer{padding:14px var(--gut);font-size:13px;color:var(--mute);border-top:2px s
 .rv{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:8px;font-size:14px}
 @media(max-width:600px){.rv{grid-template-columns:minmax(0,1fr)}}
 .lessons{list-style:none;padding:0;margin:0;display:grid;gap:4px;font-size:13px}
-.lessons li{border:2px solid var(--rule);padding:4px 8px;background:var(--pan)}
+.lessons li{border:1px solid var(--rule);padding:4px 8px;background:var(--pan)}
 .lessons li.proposed{border-style:dashed}
 .chip.lt-avoid{background:var(--hot);color:#fff;border-color:var(--hot)}
 .chip.lt-approve{background:var(--pk);color:var(--ink)}
-.chip.lt-learn{background:var(--em);color:light-dark(#04140d,#e8f3ed);border-color:var(--em)}
+.chip.lt-learn{background:var(--em);color:light-dark(#fff,#120d0b);border-color:var(--em)}
 .chip.lt-guard,.chip.lt-note{border-style:dashed}
-.agent{border:2px solid var(--rule);background:var(--pan);padding:12px;display:flex;flex-direction:column;gap:8px}
+.agent{border:1px solid var(--rule);background:var(--pan);padding:12px;display:flex;flex-direction:column;gap:8px}
 .agent.off{opacity:.65}
 .agent.degraded{outline:3px solid var(--hot);outline-offset:2px}
 .ahd{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap}
@@ -206,7 +206,7 @@ footer{padding:14px var(--gut);font-size:13px;color:var(--mute);border-top:2px s
 .agent .seg button,.agents>.row .seg button{min-height:36px;padding:4px 9px;font-size:14px}
 .blurb{margin:0;font-size:14px}
 .ooda{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.04em}
-.ooda span{padding:2px 6px;border:2px solid var(--rule)}
+.ooda span{padding:2px 6px;border:1px solid var(--rule)}
 .ooda span.on{background:var(--bar);color:var(--bg)}
 .ooda i{font-style:normal;color:var(--mute)}
 .stat{font-size:13px;color:var(--mute)}
@@ -215,7 +215,7 @@ footer{padding:14px var(--gut);font-size:13px;color:var(--mute);border-top:2px s
 .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px}
 .kv span{color:var(--mute)}
 table.mini{width:100%;border-collapse:collapse;font:12px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace}
-table.mini th{text-align:left;color:var(--mute);font-weight:600;border-bottom:2px solid var(--rule);padding:2px 4px}
+table.mini th{text-align:left;color:var(--mute);font-weight:600;border-bottom:1px solid var(--rule);padding:2px 4px}
 table.mini td{padding:2px 4px;border-bottom:1px solid var(--soft);overflow-wrap:anywhere}
 table.mini td:not(:first-child),table.mini th{white-space:nowrap}
 table.mini tr.x td{background:var(--pk)}
@@ -226,24 +226,75 @@ table.mini tr.shadow td{color:var(--mute);font-style:italic}
 .props li>div:first-child{flex:1 1 200px}
 .props .pb{display:flex;gap:4px;flex:none}
 .props button{min-height:36px;padding:4px 9px;font-size:14px}
-.trace{list-style:none;padding:0;margin:0;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;max-height:210px;overflow:auto;border:2px solid var(--rule)}
+.trace{list-style:none;padding:0;margin:0;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;max-height:210px;overflow:auto;border:1px solid var(--rule)}
 .trace li{padding:2px 6px;border-bottom:1px solid var(--soft);overflow-wrap:anywhere}
 .trace time{color:var(--mute);margin-right:6px}
 .trace b{margin-right:6px;font-size:11px;text-transform:uppercase}
-.trace .act{background:light-dark(#e6f6ee,#082e20)}
+.trace .act{background:var(--pan)}
 .trace .guard{background:var(--pk)}
 .agent details summary{cursor:pointer;font-size:14px;font-weight:600;min-height:32px;display:flex;align-items:center}
-.agent details pre{margin:6px 0 0;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:#0a0a0a;color:#d8f5e6;padding:8px 10px;overflow:auto;max-height:340px;white-space:pre}
+.agent details pre{margin:6px 0 0;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:#120d0b;color:#d8f5e6;padding:8px 10px;overflow:auto;max-height:340px;white-space:pre}
 .finds{list-style:none;padding:0;margin:0;font-size:13px;display:grid;gap:4px}
 .finds i{color:var(--mute)}
 .chip.sv-crit{background:var(--hot);color:#fff;border-color:var(--hot)}
 .chip.sv-high{background:var(--pk);color:var(--ink)}
 .chip.sv-low{border-style:dashed}
 .layers{display:flex;flex-wrap:wrap;gap:4px}
-.layers .tag{font-size:12px;border:2px solid var(--rule);padding:1px 6px}
+.layers .tag{font-size:12px;border:1px solid var(--rule);padding:1px 6px}
 .layers .tag.on{background:var(--bar);color:var(--bg)}
 .chip.agent,.chip.sec{border-style:dotted}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* live docker stack */
+.lsec{padding:20px var(--gut);border-top:1px solid var(--rule);background:var(--soft)}
+.lsec[hidden]{display:none}
+.ltab td,.ltab th{white-space:nowrap}.ltab select{min-height:34px;font-size:14px;padding:2px 6px}
+.lact{display:flex;gap:4px}.lact button{min-height:34px;padding:2px 8px;font-size:13px}
+.lprops{list-style:none;padding:0;margin:0;display:grid;gap:6px}.lprops li{display:flex;gap:10px;justify-content:space-between;align-items:center;border:1px solid var(--rule);border-radius:6px;padding:6px 10px;background:var(--pan)}
+#ltrace{font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:#120d0b;color:#f3ece8;padding:8px 10px;border-radius:6px;overflow:auto}
+/* terminal */
+.tsec{padding:20px var(--gut);background:#120d0b;color:#f3ece8;color-scheme:dark;border-top:1px solid #2e221e}
+.tsec .sub{color:#a8968c}.tsec code{color:#f3ece8}
+#term{margin-top:12px;border:1px solid #3a2d28;border-radius:8px;background:#0b0706;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:text}
+.term{height:min(440px,60vh);overflow:auto;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.term .tc{color:#ffd166}
+.trow{display:flex;gap:0;align-items:center;border-top:1px solid #2e221e;padding:6px 12px}
+.trow .tp{color:#ffd166;white-space:pre}
+#tin{flex:1;min-height:32px;border:0;background:transparent;color:#f3ece8;font:inherit;font-size:14px;padding:0;outline:none}
+.trow:focus-within{box-shadow:inset 0 0 0 2px #ff6a3d;border-radius:0 0 8px 8px}
+/* fleet heatmap */
+.fv{position:relative}.fv canvas{display:block;width:100%}
+.fvkey{font-size:13px;color:var(--mute);margin:8px 0 0;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.fvkey i{display:inline-block;width:12px;height:8px;margin-right:4px;vertical-align:middle}
+.fvkey .k0{background:var(--ink);opacity:.8}.fvkey .k1{background:#ff8a3d}.fvkey .k2{background:var(--hot)}.fvkey .k3{background:#d98a00}.fvkey .k4{background:var(--rule)}
+.fvtip{background:var(--pan);color:var(--ink);border-color:var(--rule)}.fvtip b{color:var(--ink)}
+#nsel{flex:1 1 260px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px}
+/* refresh: type, surfaces, the system graph */
+h1,h2,.big,.figs b,.ch .v,.hop strong,#pmt{font-family:"Sofia Sans Condensed","Arial Narrow",system-ui,sans-serif}
+h1{font-size:clamp(26px,3vw,34px);letter-spacing:0}h2{font-size:26px;font-weight:800}
+.big{font-size:clamp(46px,6vw,60px)}.figs b,.ch .v{font-size:28px}
+.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
+.hop,.node,.pod,.agent,.rep,#alerts li,#chg li,.lessons li,#pager .hint,.meter,#logs,#out,.chip{border-radius:6px}
+.meter b{border-radius:5px}
+.agent,.rep,.node{box-shadow:0 1px 0 var(--rule)}
+header{background:#120d0b;border-bottom:1px solid #2e221e}
+header button,header select{background:#1d1411;border-color:#4a3a33}
+header button:hover{background:#2a1d18}
+#pager{border-bottom:1px solid var(--rule)}
+.gx{background:#120d0b;color:#f6efe9;color-scheme:dark}
+.gxbar{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;padding:22px var(--gut) 14px}
+.gx h2{font-size:clamp(32px,4.4vw,50px);line-height:1.05;margin:0 0 8px;color:#fff}
+.gxsub{margin:0;max-width:64ch;color:#c9b8af;font-size:16px}
+.gxctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.gx button,.gx input{background:#1d1411;color:#f6efe9;border:1px solid #4a3a33}
+.gx button:hover{background:#2a1d18}
+.gx button[aria-pressed=true]{background:#f6efe9;color:#120d0b;border-color:#f6efe9}
+#gq{width:min(330px,100%);border-radius:6px}
+.gxc{position:relative;height:clamp(440px,60vh,700px);border-top:1px solid #2e221e;overflow:hidden}
+.gxc canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.gtip{position:absolute;z-index:2;max-width:320px;background:rgba(22,14,12,.95);border:1px solid #4a3a33;border-radius:8px;padding:9px 11px;font-size:13px;line-height:1.4;display:grid;gap:2px;pointer-events:none;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.gtip[hidden]{display:none}.gtip b{font-size:14px;color:#fff}.gtip .gk{color:#c9b8af}
+.gst{position:absolute;left:var(--gut);right:16px;bottom:10px;font-size:13px;color:#a8968c;pointer-events:none}
 </style>
 </head>
 <body>
@@ -277,6 +328,8 @@ table.mini tr.shadow td{color:var(--mute);font-style:italic}
       <option value="smuggle">Pods keep reloading</option>
       </optgroup>
     </select>
+    <label for="size" class="sub" style="color:#ccc">Cluster</label>
+    <select id="size"><option value="fleet">1,024 GPU nodes</option><option value="small">4 GPU nodes</option></select>
     <button id="go">Start</button>
     <button id="rand">Surprise me</button>
     <div class="seg" role="group" aria-label="Speed">
@@ -287,6 +340,18 @@ table.mini tr.shadow td{color:var(--mute);font-style:italic}
 </header>
 
 <div id="pager"><div class="msg">Loading the cluster…</div></div>
+
+<section class="gx" id="gx" aria-label="System graph">
+  <div class="gxbar">
+    <div><h2>The whole system, live</h2><p class="gxsub">Every service, pod, GPU, alert rule, security layer, agent loop, incident and lesson, laid out by a force simulation in a Web Worker. Particles are requests; red ones failed. Click a node to focus on its neighbourhood.</p></div>
+    <div class="gxctl">
+      <input id="gq" type="search" placeholder="Search: pod, status:bad, cluster:security" aria-label="Search the graph" autocomplete="off">
+      <div class="seg" id="gdepth" role="group" aria-label="Focus depth"><button data-d="1">1 hop</button><button data-d="2" aria-pressed="true">2</button><button data-d="3">3</button><button data-d="4">4</button></div>
+      <button id="glab" aria-pressed="true">Labels</button><button id="gfit">Fit</button>
+    </div>
+  </div>
+  <div class="gxc"><canvas role="img" aria-label="Force-directed graph of the simulated ML serving system"></canvas><div class="gtip" hidden></div><div class="gst" id="gst"></div></div>
+</section>
 
 <div class="top">
   <section class="sys" aria-label="System">
@@ -310,7 +375,7 @@ table.mini tr.shadow td{color:var(--mute);font-style:italic}
   <section aria-label="Runbook levers">
     <h2>Runbook levers</h2>
     <div class="grp"><h3>Serving</h3>
-      <div class="row"><button id="down" aria-label="Remove replica">−</button><span class="n" id="rep">6</span><button id="up" aria-label="Add replica">+</button><span class="sub">replicas (1 A100 each, max 16)</span></div>
+      <div class="row"><button id="down" aria-label="Remove replica">−</button><span class="n" id="rep">6</span><button id="up" aria-label="Add replica">+</button><span class="sub" id="repn">replicas (1 A100 each, max 16)</span></div>
       <div class="row" style="margin-top:8px"><span class="sub">Batch size</span><div class="seg" id="batch"><button data-b="8">8</button><button data-b="16">16</button><button data-b="32">32</button><button data-b="64">64</button></div></div>
       <div class="row" style="margin-top:8px"><button id="restart">Rolling restart</button><button id="shed" aria-pressed="false">Load shedding</button><button id="rbud" aria-pressed="false">Gateway retry budget</button></div>
     </div>
@@ -323,7 +388,8 @@ table.mini tr.shadow td{color:var(--mute);font-style:italic}
       <div class="note" id="relnote"></div>
     </div>
     <div class="grp"><h3>Cluster</h3>
-      <div class="row"><select id="node" aria-label="Node"></select><button id="drain">Cordon &amp; drain</button><button id="quar">Quarantine</button><button id="uncordon">Uncordon</button></div>
+      <div class="row"><select id="node" aria-label="Node"></select><input id="nsel" type="text" autocomplete="off" spellcheck="false" aria-label="Nodes: a name, or a label selector" placeholder="gpu-b03-07, rack=b03, batch=B7, zone=c" hidden><button id="drain">Cordon &amp; drain</button><button id="quar">Quarantine</button><button id="uncordon">Uncordon</button></div>
+      <div class="note" id="nsnote" hidden></div>
     </div>
     <div class="grp"><h3>Data and features</h3>
       <div class="row"><button id="cache" aria-pressed="false">Local feature cache</button><button id="impute" aria-pressed="false">Impute bad features</button><button id="etl">Revert feature ETL</button></div>
@@ -341,6 +407,8 @@ table.mini tr.shadow td{color:var(--mute);font-style:italic}
     <div class="charts" id="charts"></div>
   </section>
 </div>
+
+<section class="lsec" id="lstack" aria-label="Live Docker stack" hidden></section>
 
 <section class="agents" aria-label="Agent loops">
   <div class="row"><h2 style="margin:0">Agent loops</h2><div class="row"><span class="sub">All agents</span><div class="seg" role="group" aria-label="Set every agent's mode"><button data-all="off">Off</button><button data-all="advise">Advise</button><button data-all="auto">Auto</button></div></div></div>
@@ -368,6 +436,11 @@ table.mini tr.shadow td{color:var(--mute);font-style:italic}
   </section>
 </div>
 
+<section class="tsec" aria-label="Terminal">
+  <div class="row" style="justify-content:space-between"><h2 style="margin:0">Terminal</h2><span class="sub">kubectl, <code>kubectl exec -it &lt;pod&gt; -- bash</code>, <code>ssh &lt;node&gt;</code>, pipes. Changes made here are graded like the levers.</span></div>
+  <div id="term"></div>
+</section>
+
 <div class="bot">
   <section aria-label="Logs">
     <div class="row" style="justify-content:space-between"><h2 style="margin:0">Logs</h2><input id="logq" type="search" placeholder="Filter, e.g. OOM or node-3" aria-label="Filter logs"></div>
@@ -388,33 +461,90 @@ table.mini tr.shadow td{color:var(--mute);font-style:italic}
 <script src="agents/observability.js"></script>
 <script src="agents/orchestrator.js"></script>
 <script src="agents/postmortem.js"></script>
+<script src="ui/graph.js"></script>
+<script src="ui/fleet.js"></script>
+<script src="ui/term.js"></script>
+<script src="ui/live.js"></script>
 <script>
 {
 const $=i=>document.getElementById(i);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const BUDGET=43.2,MAXN=8,HIST=150,NODE_HR=7.35;
+const BUDGET=43.2,HIST=150,NODE_HR=7.35;
+let SIZE='fleet';const maxN=S=>8*S.K;
 const cap=b=>16*b**0.7, baseL=b=>35+2.2*b, memOf=p=>22+0.35*p.b+p.leak;
 const rnd=(a,b)=>a+Math.random()*(b-a);
 const clock=t=>{const m=540+t,d=Math.floor(m/1440);return (d?`+${d}d `:'')+String(Math.floor(m%1440/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
 let S;
 
-function log(S,src,lvl,msg){S.log.push({t:S.t,src,lvl,msg});if(S.log.length>400)S.log.shift();}
+function log(S,src,lvl,msg){if(S.K>1&&S.dom&&/gpu-node-\d/.test(msg))msg=msg.replace(/gpu-node-(\d)/g,(a,d)=>{const D=S.dom[d-1];return D&&D.length?S.nodes[D[Math.floor(Math.random()*D.length)]].id:a;});S.log.push({t:S.t,src,lvl,msg});if(S.log.length>400)S.log.shift();}
 function pname(S){S.seq++;return 'score-'+((S.seq*2654435761)>>>0).toString(36).slice(-5);}
 function newPod(S,node,st){return {id:pname(S),node,st,tm:st==='start'?5:0,ver:S.ver,b:S.batch,leak:0,rs:0,roll:0,nx:null,up:0,tr:0};}
 function onNode(S,i){return S.pods.filter(p=>p.node===i);}
-function freeNode(S){for(let i=0;i<S.nodes.length;i++){const n=S.nodes[i];if(n.prov>0||n.cord)continue;if(onNode(S,i).length<2)return i;}return -1;}
+function freeNode(S,cnt){for(let i=0;i<S.nodes.length;i++){const n=S.nodes[i];if(n.prov>0||n.cord)continue;if((cnt?cnt[i]:onNode(S,i).length)<2)return i;}return -1;}
 
-function fresh(){
-  const S={t:0,speed:1,scen:null,hidden:false,sAt:0,stable:0,pm:null,u0:0,
-    target:6,batch:16,seq:7,
-    nodes:[0,1,2,3].map(i=>({id:'gpu-node-'+(i+1),ok:true,cord:false,prov:0,idle:0,slow:1})),
+/* ---------- cluster size: 4 nodes, or a fleet of 1,024 (4 zones × 8 racks × 32 nodes, 2 A100s each) ---------- */
+const ZONES=['a','b','c','d'],p2=n=>String(n).padStart(2,'0');
+function fleetNode(z,r,s,h){return {id:`gpu-${z}${p2(r)}-${p2(s)}`,ok:true,cord:false,prov:0,idle:0,slow:1,zone:'us-east-1'+z,rack:z+p2(r),batch:'B'+(1+h%12)};}
+function mkNodes(K){
+  if(K===1)return [0,1,2,3].map(i=>({id:'gpu-node-'+(i+1),ok:true,cord:false,prov:0,idle:0,slow:1,zone:'us-east-1'+ZONES[i],rack:'r'+(i+1),batch:'B'+(5+i)}));
+  const N=[];let h=2463534242;const rnd32=()=>{h^=h<<13;h^=h>>>17;h^=h<<5;return (h>>>0);};
+  // serving racks 01–06 first, spare racks 07–08 last, so the scheduler fills spares only when it must
+  for(const rs of [[1,6],[7,8]])for(let r=rs[0];r<=rs[1];r++)for(const z of ZONES)for(let k=1;k<=32;k++)N.push(fleetNode(z,r,k,rnd32()>>>8));
+  return N;
+}
+function newNode(S){
+  if(S.K===1)return {id:'gpu-node-'+(S.nodes.length+1),ok:true,cord:false,prov:12,idle:0,slow:1,zone:'us-east-1'+ZONES[S.nodes.length%4],rack:'r'+(S.nodes.length+1),batch:'B11'};
+  const i=S.nodes.length-4*S.K,n=fleetNode(ZONES[Math.floor(i/32)%4],9+Math.floor(i/128),i%32+1,11);n.prov=12;return n;
+}
+/* label selectors: a node name, a space-separated list of names, or rack=b03, batch=B7, zone=us-east-1c */
+function selNodes(S,sel){
+  sel=String(sel||'').trim();if(!sel)return [];
+  const m=sel.match(/^(zone|rack|batch)\s*=\s*(\S+)$/);
+  if(m)return S.nodes.map((n,i)=>n[m[1]]===m[2]||(m[1]==='zone'&&n.zone.endsWith('-'+m[2].replace(/^us-east-/,'')))?i:-1).filter(i=>i>=0);
+  const want=new Set(sel.split(/[\s,]+/));return S.nodes.map((n,i)=>want.has(n.id)?i:-1).filter(i=>i>=0);
+}
+/* the smallest label selector that covers a set of misbehaving nodes: act per failure domain */
+function cover(S,ix){
+  ix=[...new Set(ix)];if(ix.length<=1)return {sel:ix.length?S.nodes[ix[0]].id:'',ix};
+  let best=null;
+  for(const k of ['rack','batch','zone']){const g={};for(const i of ix){const v=S.nodes[i][k];g[v]=(g[v]||0)+1;}
+    for(const [v,c] of Object.entries(g)){if(c<ix.length*.8)continue;const all=S.nodes.filter(n=>n[k]===v).length,prec=c/all;if(prec>=.35&&(!best||prec>best.prec))best={sel:`${k}=${v}`,prec};}}
+  return best?{sel:best.sel,ix:selNodes(S,best.sel)}:{sel:ix.map(i=>S.nodes[i].id).join(' '),ix};
+}
+const descSel=(S,sel,ix)=>/=/.test(sel)?`${sel} (${ix.length} node${ix.length===1?'':'s'})`:ix.length>3?`${ix.length} nodes`:sel;
+/* scenarios break a failure domain: one node in the small cluster, a batch, rack or spare rack in the fleet */
+function dom(S,k,sel,name){
+  S.dom=S.dom||{};S.dname=S.dname||{};S.dsel=S.dsel||{};
+  if(S.K===1){S.dom[k]=[k];S.dname[k]=S.nodes[k].id;S.dsel[k]=S.nodes[k].id;return [S.nodes[k]];}
+  const ix=selNodes(S,sel);S.dom[k]=ix;S.dsel[k]=sel;S.dname[k]=name.replace('{n}',ix.length);return ix.map(i=>S.nodes[i]);
+}
+/* which scenario verdict a drain or quarantine earns: the whole failure domain fixes it, part of it only helps */
+function vkey(S,id){
+  const m=/^(drain|isolate):(.+)$/.exec(id||'');if(!m)return {key:id};
+  if(/^gpu-node-\d$/.test(m[2])&&S.K>1)return {key:id};
+  const ix=selNodes(S,m[2]);
+  for(const [k,d] of Object.entries(S.dom||{})){if(!d.length||!ix.some(i=>d.includes(i)))continue;
+    return {key:`${m[1]}:gpu-node-${+k+1}`,partial:!d.every(i=>S.nodes[i].cord||ix.includes(i))};}
+  return {key:m[1]};
+}
+/* scenario text for this cluster size */
+function scText(S,sc){
+  const F=S.K>1&&sc.F?sc.F:{},t=x=>String(x).replace(/\{D(\d)\}/g,(a,d)=>S.dname?.[d]||a).replace(/\{S(\d)\}/g,(a,d)=>S.dsel?.[d]||a).replace(/\{K\*(\d+)\}/g,(a,n)=>(n*S.K).toLocaleString('en-US'));
+  return {page:t(F.page||sc.page),hints:(F.hints||sc.hints).map(t),root:t(F.root||sc.root),ideal:t(F.ideal||sc.ideal)};
+}
+
+function fresh(size){
+  const K=(size||SIZE)==='fleet'?256:1;
+  const S={K,size:K>1?'fleet':'small',t:0,speed:1,scen:null,hidden:false,sAt:0,stable:0,pm:null,u0:0,
+    target:6*K,batch:16,seq:7,
+    nodes:mkNodes(K),
     pods:[],reg:{v40:{auc:.928},v41:{auc:.931}},ver:'v41',prev:'v40',nv:42,canary:null,
     shed:false,cache:false,impute:false,etl:false,brown:0,brownT:0,creds:false,
     fresh:9,pen:0,train:null,spike:1,spikeTo:1,used:12.1,
     hist:{rps:[],p99:[],err:[],mem:[],psi:[],auc:[]},bads:[],m:{},log:[],acts:[],hints:0,shown:0,harms:0,peak:0,
     changes:BASE_CHG.map(c=>({...c,rev:false})),crashes:[],reloads:[],blip:0,paged:true,pagedAt:null,retry:0,amp:1,retryCap:false,backoff:false,sdkT:0,poison:false,skew:false};
-  for(let i=0;i<6;i++)S.pods.push(newPod(S,Math.floor(i/2),'ok'));
-  log(S,'k8s','info','deployment/fraud-score: 6/6 replicas ready (fraud-score:v41)');
+  for(let i=0;i<6*K;i++)S.pods.push(newPod(S,Math.floor(i/2),'ok'));
+  log(S,'k8s','info',`deployment/fraud-score: ${6*K}/${6*K} replicas ready (fraud-score:v41)${K>1?` on ${S.nodes.length.toLocaleString('en-US')} GPU nodes in 4 zones`:''}`);
   Agents.init(S);
   return S;
 }
@@ -423,6 +553,7 @@ const BASE_CHG=[{id:'dash',ago:300,who:'observability',what:'New Grafana dashboa
 const fmtAgo=m=>m<60?m+' min':m<1440?Math.round(m/60)+' h':Math.round(m/1440)+' d';
 const pen=S=>(S.etl?(S.impute?.022:.085)*(S.reg[S.ver].corrupt?.4:1):0)+Math.max(0,S.fresh-30)*.0006+S.pen+(S.cache?.006:0);
 function crash(S,p,c){p.rs++;p.tr=(p.tr||0)+1;p.st='crash';p.up=0;p.tm=Math.min(40,3*2**Math.min(p.rs,4));
+  if(c.quiet)return;
   log(S,'model-server','err',`${p.id}: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate ${c.alloc.toFixed(1)} GiB (39.59 GiB total, ${Math.min(39.5,22+0.35*p.b+p.leak).toFixed(1)} GiB allocated)`);
   log(S,'k8s','warn',`pod/${p.id} OOMKilled, restart ${p.tr}${p.rs>1?', CrashLoopBackOff '+p.tm+'m':''}`);
   S.crashes.push({t:S.t,pod:p.id,node:p.node>=0?S.nodes[p.node].id:'-',ver:p.ver,req:c.req||'r-'+Math.random().toString(36).slice(2,7),client:c.client,body:c.body,note:c.note});if(S.crashes.length>30)S.crashes.shift();}
@@ -447,6 +578,7 @@ const SC={
     if(e%9===5)log(S,'model-server','info',`GPU util ${Math.min(100,Math.round(S.m.u*100))}% across ${S.m.good} replicas, batch fill ${S.batch}/${S.batch}`);},
   fixed:S=>S.spike>2.35,
   hints:['Compare request rate with capacity. One replica at batch 16 handles roughly 110 req/s before queues build.','Turn on load shedding to protect the rest, add replicas (the cluster adds GPU nodes in about 12 minutes), then turn shedding off.'],
+  F:{root:'A flash-sale email tripled checkout traffic. Serving was pinned at {K*6} replicas with no autoscaling headroom, so queues grew until requests timed out.',ideal:'Shed low-priority traffic at once, scale out to {K*14}–{K*16} replicas while new GPU nodes come up, then switch shedding off. Follow-ups: autoscale on queue depth, pre-scale for marketing sends.'},
   root:'A flash-sale email tripled checkout traffic. Serving was pinned at 6 replicas with no autoscaling headroom, so queues grew until requests timed out.',
   ideal:'Shed low-priority traffic at once, scale out to 14–16 replicas while new GPU nodes come up, then switch shedding off. Follow-ups: autoscale on queue depth, pre-scale for marketing sends.',
   v:{up:'fix',shedOn:'help',batch32:'help',down:'harm',restart:'harm',batch64:'harm',batch8:'harm'}},
@@ -454,7 +586,7 @@ const SC={
   page:'fraud-score 5xx spiking right after the 09:30 config push. Pods keep restarting.',
   chg:[{id:'cfg',ago:4,who:'ml-serving',what:'serving-config@a91f: max_batch_size 16 → 64 (PR #2231)'}],
   rv:{cfg:S=>{S.batch=16;rolling(S,{b:16});log(S,'config-sync','info','reverted serving-config to @7c02 (max_batch_size 16); rolling update');}},
-  setup(S){log(S,'config-sync','info','applied serving-config@a91f: max_batch_size 16 → 64 (PR #2231 "boost throughput")');S.batch=64;S.pods.forEach((p,i)=>{p.b=64;if(i<4){p.st='crash';p.rs=1+i%2;p.tm=2+i;}});},
+  setup(S){log(S,'config-sync','info','applied serving-config@a91f: max_batch_size 16 → 64 (PR #2231 "boost throughput")');S.batch=64;S.pods.forEach((p,i)=>{p.b=64;if(i%6<4){p.st='crash';p.rs=1+i%2;p.tm=2+i;}});},
   fixed:S=>S.pods.every(p=>p.b<=32&&!(p.nx&&p.nx.b>32)),
   hints:['Look at GPU memory per pod and the OOMKilled lines. What changed at 09:30?','Set the batch size back to 16 or 32. More replicas only means more crashing pods.'],
   root:'A config change raised max batch size to 64. Activations for 64 requests plus 22 GB of weights need about 44 GB, more than an A100 40GB has, so every pod ran out of GPU memory on its first full batch.',
@@ -462,10 +594,14 @@ const SC={
   v:{'rev:cfg':'fix',batch16:'fix',batch32:'fix',batch8:'fix',up:'noop',restart:'noop',batch64:'harm',down:'harm'}},
  xid:{name:'Intermittent 5xx',
   page:'fraud-score error rate around 30%, but only some requests fail. Retries usually work.',
-  setup(S){S.nodes[2].ok=false;log(S,'kernel','err','gpu-node-3: NVRM: Xid (PCI:0000:00:05): 79, GPU has fallen off the bus.');},
+  setup(S){dom(S,2,'batch=B7','the {n} nodes with GPU batch B7').forEach(n=>n.ok=false);log(S,'kernel','err','gpu-node-3: NVRM: Xid (PCI:0000:00:05): 79, GPU has fallen off the bus.');},
   tick(S,e){if(e%5===1){const bad=S.pods.filter(p=>p.st==='ok'&&p.node>=0&&!S.nodes[p.node].ok);if(bad.length){const p=bad[e%bad.length];log(S,'model-server','err',`${p.id} (${S.nodes[p.node].id}): RuntimeError: CUDA error: unspecified launch failure`);}}
     if(e%11===4&&S.nodes.some(n=>!n.ok&&!n.cord))log(S,'dcgm-exporter','warn','gpu-node-3 DCGM_FI_DEV_XID_ERRORS=79; liveness probe still passing (CPU-only health check)');},
   fixed:S=>!S.pods.some(p=>p.node>=0&&!S.nodes[p.node].ok),
+  F:{page:'fraud-score error rate around 8%, but only some requests fail. Retries usually work.',
+    hints:['The failing requests come from pods on a few dozen nodes spread over every zone. Search the logs for Xid, then look at what those nodes have in common (kubectl get nodes --show-labels).','Every failing node carries GPU batch B7: a bad batch of A100s. Drain them all with one label selector, batch=B7. Draining one node at a time, or restarting pods, leaves the rest serving 500s.'],
+    root:'A bad batch of A100s (batch B7, {D2}) started hitting Xid 79: GPUs falling off the PCI bus. Their pods kept passing a CPU-only liveness probe, so about 8% of traffic kept landing on dead GPUs.',
+    ideal:'Group the failing nodes, see they share batch=B7, cordon and drain by that label so pods reschedule on healthy GPUs, open a hardware RMA for the batch. Follow-ups: health checks that run a tiny inference on the GPU, auto-taint nodes on Xid, track GPU batches as a failure domain.'},
   hints:['The failing requests all land on the same two pods. Which node are they on? Search the logs for Xid.','Cordon and drain gpu-node-3 so its pods reschedule onto healthy GPUs. Restarting them just puts them back on the broken node.'],
   root:'A GPU on gpu-node-3 hit Xid 79 (fell off the PCI bus). The pods there kept passing their CPU-only liveness probe, so Kubernetes kept routing a third of traffic to them.',
   ideal:'Cordon and drain the node, let pods reschedule on healthy GPUs, file a hardware ticket. Follow-ups: health checks that run a tiny inference on the GPU, auto-taint nodes on Xid.',
@@ -499,7 +635,7 @@ const SC={
   page:'fraud-score pods restarting every so often since yesterday\'s deploy. Brief latency spikes each time.',
   chg:[{id:'v42',ago:1000,who:'ml-platform',what:'fraud-score v41 → v42 (new tokenizer for merchant names)'}],
   rv:{v42:doRollback},
-  setup(S){S.reg.v42={auc:.934,leak:true};S.nv=43;S.ver='v42';S.prev='v41';S.pods.forEach((p,i)=>{p.ver='v42';p.leak=i*1.6;p.up=20;});log(S,'deploy','info','fraud-score:v42 rolled out yesterday 16:40 (new tokenizer for merchant names)');},
+  setup(S){S.reg.v42={auc:.934,leak:true};S.nv=43;S.ver='v42';S.prev='v41';S.pods.forEach((p,i)=>{p.ver='v42';p.leak=(i%6)*1.6;p.up=20;});log(S,'deploy','info','fraud-score:v42 rolled out yesterday 16:40 (new tokenizer for merchant names)');},
   tick(S,e){if(e%9===3&&S.pods.some(p=>S.reg[p.ver].leak))log(S,'model-server','warn','tokenizer LRU cache 1.8M entries, maxsize=None; host-pinned tensors growing');},
   fixed:S=>!S.reg[S.ver].leak&&S.pods.every(p=>!S.reg[p.ver].leak&&!(p.nx&&S.reg[p.nx.ver]?.leak)),
   hints:['Watch the GPU memory chart: does it jump, or creep up between restarts?','A rolling restart buys time. Rolling back to v41 fixes it.'],
@@ -532,10 +668,13 @@ const SC={
   page:'fraud-score p99 is over 600 ms and burning budget fast, while p50 looks normal. Traffic is a little up, and there was a deploy this morning.',
   chg:[{id:'cve',ago:35,who:'platform',what:'model-server base image patched (CVE-2026-31337 in libjpeg)'},{id:'logs',ago:18,who:'observability',what:'Request log sampling 1% → 5%'}],
   rv:{cve:S=>{S.sec.cveOpen=true;log(S,'deploy','warn','model-server image reverted to unpatched base (CVE-2026-31337 reopened); rolling update');},logs:S=>log(S,'observability','info','request log sampling back to 1%')},
-  setup(S){S.nodes[1].slow=1.25;S.spikeTo=1.12;},
-  tick(S,e){if(e%17===8&&S.nodes[1].slow>1&&!S.nodes[1].cord)log(S,'dcgm-exporter','info','gpu-node-2 DCGM_FI_DEV_CLOCK_THROTTLE_REASONS=0x48');
+  setup(S){dom(S,1,'rack=b03','rack b03 ({n} nodes)').forEach(n=>n.slow=1.25);S.spikeTo=1.12;},
+  tick(S,e){if(e%17===8&&S.dom[1].some(i=>S.nodes[i].slow>1&&!S.nodes[i].cord))log(S,'dcgm-exporter','info','gpu-node-2 DCGM_FI_DEV_CLOCK_THROTTLE_REASONS=0x48');
     if(e%7===3)log(S,'gateway','warn',`latency p50 ${Math.round(S.m.p50)} ms, p99 ${Math.round(S.m.p99)} ms, errors ${(S.m.err*100).toFixed(2)}%`);},
   fixed:S=>!S.pods.some(p=>p.node>=0&&(S.nodes[p.node].slow||1)>1),
+  F:{hints:['p50 is fine and p99 is not, so some requests are slow, not all of them. Trace a few requests and compare pods.','The slow pods are all in one rack. ssh to one of its nodes and run nvidia-smi.','{D1} is thermally throttling: its cooling unit failed. Drain the rack (rack=b03); its pods move to the spare racks.'],
+    root:'A failed cooling unit in {D1} made every GPU in the rack throttle to about 880 MHz. Round-robin kept giving those 64 pods a full share of traffic, about 4% of requests, enough to push p99 over target while p50 stayed normal.',
+    ideal:'Trace requests to find the slow pods, see they share a rack, confirm thermal throttling with nvidia-smi, drain the rack by label. Neither the deploy nor the logging change was involved, and reverting a security patch reopens a CVE. Follow-ups: alert on clock-throttle reasons per rack, least-request load balancing with outlier ejection, treat racks as a failure domain.'},
   hints:['p50 is fine and p99 is not, so some requests are slow, not all of them. Trace a few requests and compare pods.','The slow pods share a node. Check nvidia-smi.','gpu-node-2 is thermally throttling (a failed fan). Drain it; its pods move to the spare node.'],
   root:'A failed fan on gpu-node-2 made both its GPUs throttle to about 880 MHz. Round-robin load balancing kept giving them a full share of traffic, so those two pods queued up and pushed p99 over target while p50 stayed normal.',
   ideal:'Trace requests to find the slow pods, see that they share a node, confirm thermal throttling with nvidia-smi, drain the node. Neither the deploy nor the logging change was involved, and reverting a security patch reopens a CVE. Follow-ups: alert on clock-throttle reasons, least-request load balancing with outlier ejection.',
@@ -562,6 +701,7 @@ const SC={
   tick(S,e){if(!S.poison||S.sec.layers.waf||e%4)return;const L=S.pods.filter(p=>p.st==='ok');if(!L.length)return;const p=L[Math.floor(Math.random()*L.length)],rq='r-'+Math.random().toString(36).slice(2,7);
     if(Math.random()<.5)log(S,'model-server','warn',`${p.id}: tokenizing merchant_descriptor of 51,203 chars (${rq})`);
     crash(S,p,{req:rq,client:'partner-ledgerly',body:'48.2 KB',note:'merchant_descriptor 51,203 chars',alloc:31.4});
+    for(let j=1;j<S.K;j++){const q=L[Math.floor(Math.random()*L.length)];if(q.st==='ok')crash(S,q,{quiet:1});}
     if(Math.random()<.5)log(S,'gateway','info',`partner-ledgerly ${rq} → 502, client retrying`);},
   fixed:S=>!S.poison||!!S.sec.layers.waf,
   hints:['GPU memory is flat right up to each crash, so this is neither a leak nor batch size. What was each pod doing when it died? Check the crash dumps.','Every crash follows a request from the same client with a huge payload. Rolling back v42 will not help: v41 tokenizes it the same way.','Revert the change that lets partner-ledgerly bypass the request size limit.'],
@@ -597,11 +737,15 @@ const SC={
 
  combo:{name:'Scaling makes it worse',
   page:'Traffic surge in progress. The secondary on-call scaled fraud-score from 6 to 8 replicas, and the error rate went up instead of down.',
-  setup(S){S.spikeTo=2.3;S.nodes[3].ok=false;S.target=8;log(S,'k8s','info','kubectl scale deploy/fraud-score --replicas=8 (secondary on-call)');log(S,'marketing','info','Push notification "Boxing Day deals" sent to 2.7M app users');},
+  setup(S){S.spikeTo=2.3;dom(S,3,'rack=a07','spare rack a07 ({n} nodes)').forEach(n=>n.ok=false);S.target=8*S.K;log(S,'k8s','info',`kubectl scale deploy/fraud-score --replicas=${8*S.K} (secondary on-call)`);log(S,'marketing','info','Push notification "Boxing Day deals" sent to 2.7M app users');},
   tick(S,e){SC.spike.tick(S,e);
     if(e%5===1){const B=S.pods.filter(p=>p.st==='ok'&&p.node>=0&&!S.nodes[p.node].ok);if(B.length){const p=B[e%B.length];log(S,'model-server','err',`${p.id}: RuntimeError: CUDA error: unspecified launch failure`);}}
-    if(e%13===9&&!S.nodes[3].cord)log(S,'dcgm-exporter','warn','gpu-node-4 DCGM_FI_DEV_XID_ERRORS=79 (first seen 03:12)');},
+    if(e%13===9&&S.dom[3].some(i=>!S.nodes[i].cord))log(S,'dcgm-exporter','warn','gpu-node-4 DCGM_FI_DEV_XID_ERRORS=79 (first seen 03:12)');},
   fixed:S=>S.spike>2.15&&!S.pods.some(p=>p.node>=0&&!S.nodes[p.node].ok),
+  F:{page:'Traffic surge in progress. The secondary on-call scaled fraud-score from {K*6} to {K*8} replicas, and the error rate went up instead of down.',
+    hints:['Two things are wrong. Which pods return errors, and when did they appear? Compare where the new pods were scheduled with nvidia-smi on those nodes.','{D3} has dead GPUs after a failed firmware update overnight. It sat empty, so nothing noticed until the scale-up put the new pods there.','Drain rack=a07, turn on load shedding, and keep scaling to about {K*14} replicas.'],
+    root:'A firmware update failed overnight on {D3}, a spare rack, leaving its GPUs dead. Nothing broke while it was empty. When the surge hit and replicas were added, the scheduler filled the spare rack first, and the new pods returned CUDA errors while passing their health checks.',
+    ideal:'Notice the new errors came from the new pods, find the dead GPUs, drain the rack by label, keep scaling with shedding on while capacity arrives. Follow-ups: GPU burn-in checks before a node accepts pods, alert on Xid even on idle nodes.'},
   hints:['Two things are wrong. Which pods return errors, and when did they appear? Compare kubectl get pods with nvidia-smi.','gpu-node-4 has a dead GPU. It sat empty overnight, so nothing noticed until the scale-up put new pods on it.','Drain gpu-node-4, turn on load shedding, and keep scaling to about 14 replicas.'],
   root:'A GPU on gpu-node-4 failed overnight, but the node was empty so nothing broke. When the surge hit and replicas were added, the scheduler filled the empty node first, and the new pods returned CUDA errors while passing their health checks.',
   ideal:'Notice the new errors came from the new pods, find the dead GPU, drain the node, keep scaling with shedding on while capacity arrives. Follow-ups: GPU burn-in checks before a node accepts pods, alert on Xid even on idle nodes.',
@@ -620,9 +764,13 @@ const SC={
 
  miner:{name:'Busy GPUs, normal traffic',delay:12,
   page:'p99 over target, but only on gpu-node-3\'s pods. Its GPUs draw full power while traffic is normal.',
-  setup(S){S.miner=true;S.minerNode=2;S.nodes[2].mine=true;log(S,'model-registry','info','fraud-score-v41.pt updated by identity ci-runner-07 (source 185.220.101.x)');log(S,'model-server','info','gpu-node-3: local model cache refreshed from registry');},
+  setup(S){S.miner=true;dom(S,2,'rack=c05','rack c05 ({n} nodes)').forEach(n=>n.mine=true);S.minerNodes=S.dom[2].slice();log(S,'model-registry','info','fraud-score-v41.pt updated by identity ci-runner-07 (source 185.220.101.x)');log(S,'model-server','info','gpu-node-3: local model cache refreshed from registry');},
   tick(S,e){if(!S.miner)return;if(e%7===3)log(S,'dcgm-exporter','warn','gpu-node-3 GPU0/GPU1 power 398 W, util 100%; fraud-score util on other nodes 61%');if(e%11===6)log(S,'vpc-flow','info','gpu-node-3 → 51.15.x.x:4444 ESTABLISHED (2.1 MB in 10 min)');},
   fixed:S=>!S.miner,
+  F:{page:'p99 over target, but only on pods in one rack. Its GPUs draw full power while traffic is normal.',
+    hints:['The slow pods are all in one rack, but nothing is throttling. ssh to one of its nodes and check nvidia-smi for what else is running.','A process called kdevtmpfsi is using both GPUs on every node in {D2} and talks to an outside address on port 4444: a cryptominer, loaded through the rack\'s shared model cache.','Quarantine the rack (Cluster → Quarantine with rack=c05). A plain drain moves the pods but leaves the miners running and connected.'],
+    root:'An attacker with a stolen CI runner token overwrote a model file in the registry with one carrying a pickle payload. The model cache shared by {D2} pulled it, every node in the rack loaded it, and the payload started a cryptominer on both GPUs of each node, so the rack\'s pods slowed down.',
+    ideal:'Notice the slow pods share a rack, find the extra GPU process, quarantine the whole rack (cordon, deny egress, keep the disks for forensics), lock registry writes. Follow-ups: sign model artifacts, load with weights_only, Falco on every GPU node, a model cache per node rather than per rack.'},
   hints:['The slow pods share a node, but nothing is throttling. Check nvidia-smi for what else is running.','A process called kdevtmpfsi is using both GPUs and talks to an outside address on port 4444: a cryptominer, loaded through the node\'s model cache.','Quarantine gpu-node-3 (Cluster → Quarantine). A plain drain moves the pods but leaves the miner running and connected.'],
   root:'An attacker with a stolen CI runner token overwrote a model file in the registry with one carrying a pickle payload. gpu-node-3 pulled it into its local model cache, and the payload started a cryptominer that shared both GPUs, so that node\'s pods slowed down.',
   ideal:'Notice the slow pods share a node, find the extra GPU process, quarantine the node (cordon, deny egress, keep the disk for forensics), lock registry writes. Follow-ups: sign model artifacts, load with weights_only, Falco on every GPU node.',
@@ -632,7 +780,7 @@ const SC={
   page:'fraud-score pods keep reloading their model, with a burst of 5xx each time. No deploys today.',
   setup(S){S.smug=true;S.sec.pub.cveh2=1;log(S,'cve-feed','warn','NVD: CVE-2026-44710 published, CVSS 8.6; affects haproxy');},
   tick(S,e){if(!S.smug||S.noh2||S.sec.layers.h2)return;
-    if(e>=6&&e%3===0){const L=S.pods.filter(p=>p.st==='ok');if(L.length){const p=L[Math.floor(Math.random()*L.length)];p.st='start';p.tm=3;p.surge=false;S.reloads.push(S.t);S.blip=.06;log(S,'model-server','warn',`${p.id}: POST /admin/reload-model from 10.0.4.2 (haproxy); reloading weights, in-flight requests dropped`);}}
+    if(e>=6&&e%3===0){const L=S.pods.filter(p=>p.st==='ok');if(L.length){for(let j=1;j<S.K;j++){const q=L[Math.floor(Math.random()*L.length)];q.st='start';q.tm=3;q.surge=false;}const p=L[Math.floor(Math.random()*L.length)];p.st='start';p.tm=3;p.surge=false;S.reloads.push(S.t);S.blip=.06;log(S,'model-server','warn',`${p.id}: POST /admin/reload-model from 10.0.4.2 (haproxy); reloading weights, in-flight requests dropped`);}}
     if(e%4===2)log(S,'haproxy','warn','fe_https: BADREQ on HTTP/2 → HTTP/1.1: both Content-Length and Transfer-Encoding (client 203.0.113.x)');},
   fixed:S=>!!(S.noh2||S.sec.layers.h2),
   hints:['Every reload comes from HAProxy\'s own address, and nobody on the team sent them. Read the HAProxy log lines.','Requests carrying both Content-Length and Transfer-Encoding are request smuggling through the HTTP/2 frontend. Check security findings for a matching CVE.','Disable HTTP/2 on the frontend (Security), or let the hardening loop upgrade HAProxy. Restarting pods does nothing.'],
@@ -655,12 +803,17 @@ function tick(S){
   for(const n of S.nodes)if(n.prov>0&&--n.prov===0)log(S,'k8s','info',`node/${n.id} Ready (2× A100 40GB)`);
   while(S.pods.length<S.target)S.pods.push(newPod(S,-1,'pend'));
   while(S.pods.length>S.target){let i=-1;for(const st of['pend','crash','start','ok']){i=S.pods.findLastIndex(p=>p.st===st);if(i>=0)break;}const [p]=S.pods.splice(i,1);log(S,'k8s','info',`pod/${p.id} terminated (scale down)`);}
-  for(const p of S.pods)if(p.st==='pend'){const n=freeNode(S);if(n>=0){p.node=n;p.st='start';p.tm=5;p.leak=0;log(S,'k8s','info',`pod/${p.id} scheduled on ${S.nodes[n].id}; loading 22 GB of weights`);}}
+  const cnt=new Int16Array(S.nodes.length);for(const p of S.pods)if(p.node>=0)cnt[p.node]++;
+  let nsch=0,lastSch='';
+  for(const p of S.pods)if(p.st==='pend'){const n=freeNode(S,cnt);if(n<0)break;cnt[n]++;p.node=n;p.st='start';p.tm=5;p.leak=0;nsch++;lastSch=S.nodes[n].id;if(S.K===1)log(S,'k8s','info',`pod/${p.id} scheduled on ${S.nodes[n].id}; loading 22 GB of weights`);}
+  if(S.K>1&&nsch)log(S,'k8s','info',`${nsch} pods scheduled (last on ${lastSch}); loading 22 GB of weights each`);
   const pend=S.pods.filter(p=>p.st==='pend').length,coming=S.nodes.filter(n=>n.prov>0).length*2;
-  let need=Math.ceil((pend-coming)/2);
-  while(need-->0&&S.nodes.length<MAXN){const id='gpu-node-'+(S.nodes.length+1);S.nodes.push({id,ok:true,cord:false,prov:12,idle:0});log(S,'autoscaler','info',`${pend} pods Pending (insufficient nvidia.com/gpu); provisioning ${id}, about 12 min`);}
-  const last=S.nodes[S.nodes.length-1];
-  if(S.nodes.length>4&&last.prov===0&&!onNode(S,S.nodes.length-1).length){if(++last.idle>15){S.nodes.pop();log(S,'autoscaler','info',`${last.id} empty for 15 min; removed`);}}else if(last)last.idle=0;
+  let need=Math.ceil((pend-coming)/2);const add0=S.nodes.length;
+  while(need-->0&&S.nodes.length<maxN(S)){S.nodes.push(newNode(S));}
+  if(S.nodes.length>add0)log(S,'autoscaler','info',`${pend} pods Pending (insufficient nvidia.com/gpu); provisioning ${S.nodes.length-add0>1?`${S.nodes.length-add0} nodes (${S.nodes[add0].id} … ${S.nodes[S.nodes.length-1].id})`:S.nodes[add0].id}, about 12 min`);
+  for(let i=4*S.K;i<S.nodes.length;i++){const n=S.nodes[i];if(n.prov===0&&!(cnt[i]||0))n.idle++;else n.idle=0;}
+  let rm=0;while(S.nodes.length>4*S.K){const last=S.nodes[S.nodes.length-1];if(last.idle>15&&!S.pods.some(p=>p.node===S.nodes.length-1)){S.nodes.pop();rm++;}else break;}
+  if(rm)log(S,'autoscaler','info',`${rm>1?rm+' nodes':S.nodes.length?'a node':''} empty for 15 min; removed`);
 
   for(const p of S.pods){
     if(p.roll>0&&--p.roll===0){const was=p.st;Object.assign(p,p.nx||{});p.nx=null;p.id=pname(S);p.rs=0;p.leak=0;if(was!=='pend'){p.st='start';p.tm=4;p.surge=was==='ok';}}
@@ -687,16 +840,19 @@ function tick(S){
   const inR=S.pods.filter(p=>live(p)&&W[p.id]>0);
   const good=inR.filter(p=>S.nodes[p.node].ok),bad=inR.filter(p=>!S.nodes[p.node].ok);
   const wG=good.reduce((a,p)=>a+W[p.id],0),wB=bad.reduce((a,p)=>a+W[p.id],0),secL=Agents.latency(S);
-  const org=420*(1+.08*Math.sin(S.t/37))*S.spike*rnd(.98,1.02),bot=S.bot&&!S.keyRot?org*(S.sec.layers.ratelimit?.02:.5*Math.min(1,(S.t-S.sAt)/10)):0,rps=(org+bot)*(S.retry?S.amp:1);
+  const org=420*S.K*(1+.08*Math.sin(S.t/37))*S.spike*rnd(.98,1.02),bot=S.bot&&!S.keyRot?org*(S.sec.layers.ratelimit?.02:.5*Math.min(1,(S.t-S.sAt)/10)):0,rps=(org+bot)*(S.retry?S.amp:1);
   const fb=wG+wB?wB/(wG+wB):0;
   const mineF=1+.8*Math.min(1,(S.t-S.sAt)/10),capOf=p=>cap(p.b)/(S.nodes[p.node].slow||1)/(S.miner&&S.nodes[p.node].mine?mineF:1);
   const capG=good.reduce((a,p)=>a+capOf(p),0);
   const fs=S.cache?2:S.brown?rnd(290,360):rnd(6,9),fsErr=S.cache?0:S.brown?.035:0;
   let shed=0,tmo=0,u=0,p50=2000,p99=2000;const lat={},pu={};
   if(capG){let a=rps*(1-fb);if(S.shed){const lim=.85*capG;if(a>lim){shed=1-lim/a;a=lim;}}u=a/capG;
-    const ls=[];let to=0;
-    for(const p of good){const sl=S.nodes[p.node].slow||1,ui=a*W[p.id]/wG/capOf(p),b=baseL(p.b)*sl;let w;if(ui<.97)w=b*.5*ui**3/(1-ui);else{to+=W[p.id]/wG*(1-.97/ui);w=2000;}const l=Math.min(2000,5+fs+secL+b+w);lat[p.id]=Math.round(l);pu[p.id]=+ui.toFixed(3);ls.push(l);}
-    ls.sort((x,y)=>x-y);tmo=to;p50=ls[Math.floor(ls.length/2)];p99=Math.min(2000,ls[ls.length-1]*1.7+(S.brown&&!S.cache?260:0));}
+    const ls=[],lw=[];let to=0;
+    for(const p of good){const sl=S.nodes[p.node].slow||1,ui=a*W[p.id]/wG/capOf(p),b=baseL(p.b)*sl;let w;if(ui<.97)w=b*.5*ui**3/(1-ui);else{to+=W[p.id]/wG*(1-.97/ui);w=2000;}const l=Math.min(2000,5+fs+secL+b+w);lat[p.id]=Math.round(l);pu[p.id]=+ui.toFixed(3);ls.push(l);lw.push([l,W[p.id]/wG]);}
+    ls.sort((x,y)=>x-y);tmo=to;p50=ls[Math.floor(ls.length/2)];
+    // p99 by traffic share: with 6 pods it is the slowest pod, in a fleet the pod 99% of requests beat
+    lw.sort((x,y)=>x[0]-y[0]);let cum=0,q=lw[lw.length-1][0];for(const [l,w] of lw){cum+=w;if(cum>=.99-1e-9){q=l;break;}}
+    p99=Math.min(2000,q*1.7+(S.brown&&!S.cache?260:0));}
   else tmo=1;
   let err=fb+(1-fb)*(shed+(1-shed)*tmo);err=err+(1-err)*fsErr;err=err+(1-err)*(S.blip||0);S.blip=0;
   const slow=p99<=300?.01*(p99/300)**8:Math.min(1,.01*(p99/300)**3);
@@ -738,7 +894,7 @@ const REPLAY={
   retrain:S=>{if(!S.train){S.train={tm:S.creds?4:25,fail:S.creds};log(S,'airflow','info','train_daily triggered (replayed)');}},
   rollback:S=>doRollback(S),
   promote:S=>{if(S.canary)promote(S);},
-  up:S=>{S.target=Math.min(16,S.target+4);log(S,'k8s','info',`scaled to ${S.target} replicas (replayed)`);},
+  up:S=>{S.target=Math.min(16*S.K,S.target+4*S.K);log(S,'k8s','info',`scaled to ${S.target} replicas (replayed)`);},
   'chk:deep':S=>{S.lb.chk='deep';},'lb:roundrobin':S=>{S.lb.algo='roundrobin';},
   'sec:ratelimit':S=>{S.sec.layers.ratelimit=true;},rotkey:S=>{S.keyRot=true;S.sec.layers.rotkey=true;},noh2:S=>{S.noh2=true;},
   batch8:S=>{S.batch=8;rolling(S,{b:8});},batch16:S=>{S.batch=16;rolling(S,{b:16});},batch32:S=>{S.batch=32;rolling(S,{b:32});}
@@ -747,9 +903,9 @@ function replayFix(S,id){
   if(REPLAY[id])return REPLAY[id](S);
   const [k,a]=id.split(':');
   if(k==='rev'){const c=S.changes.find(x=>x.id===a&&!x.rev);if(!c)return;c.rev=true;const sc=S.scen?SC[S.scen]:null,f=sc&&sc.rv&&sc.rv[a];if(f)f(S);else log(S,'orchestrator','info','Reverted: '+c.what);return;}
-  if(k==='drain'||k==='isolate'){const i=S.nodes.findIndex(n=>n.id===a);if(i<0)return;drainNode(S,i);if(k==='isolate'){S.nodes[i].quar=true;if(S.nodes[i].mine&&S.miner){S.miner=false;S.sec.layers.quarantine=true;}}}
+  if(k==='drain'||k==='isolate'){const ix=selNodes(S,id.slice(k.length+1));for(const i of ix){drainNode(S,i);if(k==='isolate')S.nodes[i].quar=true;}if(k==='isolate'&&S.miner&&!S.nodes.some(n=>n.mine&&!n.quar)){S.miner=false;S.sec.layers.quarantine=true;}}
 }
-function pageNow(S,why){const sc=S.scen&&!S.pm?SC[S.scen]:null;if(!sc||S.paged)return;S.paged=true;S.pagedAt=S.t;log(S,'pagerduty','err','PAGE: '+(why?why+' ':'')+sc.page);}
+function pageNow(S,why){const sc=S.scen&&!S.pm?SC[S.scen]:null;if(!sc||S.paged)return;S.paged=true;S.pagedAt=S.t;log(S,'pagerduty','err','PAGE: '+(why?why+' ':'')+scText(S,sc).page);}
 function promote(S){const v=S.canary.ver;S.canary=null;S.prev=S.ver;S.ver=v;rolling(S,{ver:v});log(S,'deploy','info',`${v} promoted to 100%; rolling update started`);}
 
 function finish(S){
@@ -757,7 +913,7 @@ function finish(S){
   let pts=100-Math.max(0,mttr-10)*.5-burned/BUDGET*60-S.harms*10-S.hints*6;
   pts=Math.max(0,Math.round(pts));
   const g=pts>=85?'A':pts>=70?'B':pts>=55?'C':pts>=40?'D':'F';
-  S.pm={name:sc.name,mttr,burned,pts,g,peak:S.peak,acts:S.acts.slice(),root:sc.root,ideal:sc.ideal,hints:S.hints};
+  const tx=scText(S,sc);S.pm={name:sc.name,mttr,burned,pts,g,peak:S.peak,acts:S.acts.slice(),root:tx.root,ideal:tx.ideal,hints:S.hints};
   log(S,'pagerduty','info',`Incident resolved after ${mttr} min`);
   Agents.emit(S,api,'resolved',S.pm);
   S.speed=0;
@@ -768,7 +924,7 @@ function act(id,label,fn,who,neutral){
   if(S.pm)return;
   const sc=S.scen?SC[S.scen]:null;
   let v=null;
-  if(sc){v=sc.v[id]??sc.v[id.split(':')[0]];if(typeof v==='function')v=v(S);v=v||neutral||'noop';}
+  if(sc){const vk=vkey(S,id);v=sc.v[vk.key]??sc.v[vk.key.split(':')[0]];if(typeof v==='function')v=v(S);v=v||neutral||'noop';if(vk.partial&&v==='fix')v='help';}
   fn();
   if(sc){S.acts.push({t:S.t-S.sAt,label,v,who:who||'you',id});if(v==='harm')S.harms++;}
   render();
@@ -782,18 +938,21 @@ const api={
   incidentOpen:S=>!!(S.scen&&!S.pm),
   impact:S=>{const sc=S.scen&&!S.pm?SC[S.scen]:null;return !!(sc&&!sc.fixed(S))||S.m.burn>=2||S.m.auc<.905;},
   snap:S=>({err:S.m.err,p99:S.m.p99,burn:S.m.burn,amp:S.amp,auc:S.m.auc,bad:S.m.bad}),
-  replay:(S,id)=>replayFix(S,id),canReplay:id=>!!REPLAY[id]||/^(rev|drain|isolate):/.test(id||'')
+  replay:(S,id)=>replayFix(S,id),cover:(S,ix)=>cover(S,ix),selNodes:(S,sel)=>selNodes(S,sel),descSel:(S,sel,ix)=>descSel(S,sel,ix),canReplay:id=>!!REPLAY[id]||/^(rev|drain|isolate):/.test(id||'')
 };
 
-$('up').onclick=()=>act('up',`Scale to ${Math.min(16,S.target+1)}`,()=>{S.target=Math.min(16,S.target+1);log(S,'you','info',`kubectl scale deploy/fraud-score --replicas=${S.target}`);});
-$('down').onclick=()=>act('down',`Scale to ${Math.max(1,S.target-1)}`,()=>{S.target=Math.max(1,S.target-1);log(S,'you','info',`kubectl scale deploy/fraud-score --replicas=${S.target}`);});
+$('up').onclick=()=>act('up',`Scale to ${Math.min(16*S.K,S.target+S.K)}`,()=>{S.target=Math.min(16*S.K,S.target+S.K);log(S,'you','info',`kubectl scale deploy/fraud-score --replicas=${S.target}`);});
+$('down').onclick=()=>act('down',`Scale to ${Math.max(S.K,S.target-S.K)}`,()=>{S.target=Math.max(S.K,S.target-S.K);log(S,'you','info',`kubectl scale deploy/fraud-score --replicas=${S.target}`);});
 for(const b of document.querySelectorAll('#batch button'))b.onclick=()=>{const n=+b.dataset.b;if(n===S.batch)return;act('batch'+n,`Batch size ${n}`,()=>{S.batch=n;rolling(S,{b:n});log(S,'you','info',`set max_batch_size=${n}; rolling update`);});};
 $('restart').onclick=()=>act('restart','Rolling restart',()=>{rolling(S,{});log(S,'you','info','kubectl rollout restart deploy/fraud-score');});
 $('shed').onclick=()=>act(S.shed?'shedOff':'shedOn',S.shed?'Shedding off':'Shedding on',()=>{S.shed=!S.shed;log(S,'you','info',`gateway load shedding ${S.shed?'on (reject low-priority above 85% capacity)':'off'}`);});
 $('rollback').onclick=()=>act('rollback',S.canary?`Abort canary ${S.canary.ver}`:`Roll back to ${S.prev}`,()=>doRollback(S));
 $('promote').onclick=()=>{if(S.canary)act('promote',`Promote ${S.canary.ver}`,()=>promote(S));};
-$('drain').onclick=()=>{const i=+$('node').value,n=S.nodes[i];if(!n||n.cord)return;act('drain:'+n.id,`Drain ${n.id}`,()=>drainNode(S,i));};
-$('uncordon').onclick=()=>{const i=+$('node').value,n=S.nodes[i];if(!n||!n.cord)return;act('uncordon',`Uncordon ${n.id}`,()=>{n.cord=false;log(S,'k8s','info',`node/${n.id} uncordoned`);});};
+const pickNodes=()=>{if(S.K===1){const i=+$('node').value;return S.nodes[i]?{sel:S.nodes[i].id,ix:[i]}:{sel:'',ix:[]};}const sel=$('nsel').value.trim();return {sel,ix:selNodes(S,sel)};};
+$('drain').onclick=()=>{const {sel,ix}=pickNodes(),go=ix.filter(i=>!S.nodes[i].cord);if(!go.length)return;act('drain:'+sel,`Drain ${descSel(S,sel,ix)}`,()=>{for(const i of go)drainNode(S,i);});};
+$('uncordon').onclick=()=>{const {sel,ix}=pickNodes(),go=ix.filter(i=>S.nodes[i].cord&&!S.nodes[i].quar);if(!go.length)return;act('uncordon',`Uncordon ${descSel(S,sel,ix)}`,()=>{for(const i of go)S.nodes[i].cord=false;log(S,'k8s','info',go.length>1?`${go.length} nodes uncordoned (${sel})`:`node/${S.nodes[go[0]].id} uncordoned`);});};
+$('nsel').addEventListener('input',()=>render());
+$('size').onchange=()=>{SIZE=$('size').value;start('');};
 $('rbud').onclick=()=>act(S.retryCap?'rbudOff':'rbudOn',S.retryCap?'Retry budget off':'Retry budget on',()=>{S.retryCap=!S.retryCap;log(S,'you','info',`gateway retry budget ${S.retryCap?'on: requests with x-retry-attempt beyond 10% of traffic get 429 without reaching the model':'off'}`);});
 $('cache').onclick=()=>act(S.cache?'cacheOff':'cacheOn',S.cache?'Feature cache off':'Feature cache on',()=>{S.cache=!S.cache;log(S,'you','info',`feature fetch: ${S.cache?'serve from local cache (TTL 30 min)':'online store'}`);});
 $('impute').onclick=()=>act(S.impute?'imputeOff':'imputeOn',S.impute?'Imputation off':'Imputation on',()=>{S.impute=!S.impute;log(S,'you','info',`feature-validator action=${S.impute?'impute (training median)':'warn'}`);});
@@ -803,7 +962,7 @@ for(const b of document.querySelectorAll('#haalg button'))b.onclick=()=>{const a
 $('rlim').onclick=()=>{if(S.sec.layers.ratelimit)return;act('sec:ratelimit','Per-API-key rate limit',()=>{S.sec.layers.ratelimit=true;log(S,'you','info','haproxy: stick-table per x-api-key, deny 429 above 20 req/s');});};
 $('rotkey').onclick=()=>{if(S.keyRot)return;act('rotkey','Rotate partner API key',()=>{S.keyRot=true;S.sec.layers.rotkey=true;log(S,'you','info','partner-ledgerly API key revoked and reissued; old key returns 401');});};
 $('noh2').onclick=()=>{if(S.noh2)return;act('noh2','Disable HTTP/2 on frontend',()=>{S.noh2=true;log(S,'you','info','haproxy frontend fe_https: alpn http/1.1 only; reloaded');});};
-$('quar').onclick=()=>{const i=+$('node').value,n=S.nodes[i];if(!n||n.quar||n.prov)return;act('isolate:'+n.id,`Quarantine ${n.id}`,()=>{drainNode(S,i);n.cord=true;n.quar=true;if(n.mine&&S.miner){S.miner=false;S.sec.layers.quarantine=true;}log(S,'you','info',`${n.id}: quarantined (cordoned, egress denied, disk snapshot, model cache wiped)`);});};
+$('quar').onclick=()=>{const {sel,ix}=pickNodes(),go=ix.filter(i=>!S.nodes[i].quar&&!S.nodes[i].prov);if(!go.length)return;act('isolate:'+sel,`Quarantine ${descSel(S,sel,ix)}`,()=>{for(const i of go){const n=S.nodes[i];drainNode(S,i);n.cord=true;n.quar=true;}if(S.miner&&!S.nodes.some(n=>n.mine&&!n.quar)){S.miner=false;S.sec.layers.quarantine=true;}log(S,'you','info',`${go.length>1?`${go.length} nodes (${sel})`:S.nodes[go[0]].id}: quarantined (cordoned, egress denied, disk snapshot, model cache wiped)`);});};
 $('creds').onclick=()=>act('creds','Rotate credentials',()=>{S.creds=false;log(S,'you','info','Rotated risk-feature-lake credentials for airflow');});
 $('retrain').onclick=()=>{if(S.train){log(S,'airflow','info','train_daily already running');render();return;}act('retrain','Retrain',()=>{S.train={tm:S.creds?4:25,fail:S.creds};log(S,'airflow','info','train_daily triggered manually');});};
 
@@ -846,16 +1005,24 @@ const TOOLS=[
    return pad('client',18)+pad('req/s',8)+pad('retries',9)+pad('errors',8)+pad('max body',10)+'config\n'+C.map(([n,sh,cfg,mb])=>{const r=o*sh+(n==='checkout-web'?ex:0)+(n==='partner-ledgerly'?S.m.bot||0:0),rt=n==='checkout-web'&&r?ex/r:.01,er=n==='partner-ledgerly'&&S.poison?1:S.m.err;return pad(n,18)+pad(Math.round(r),8)+pad(Math.round(rt*100)+'%',9)+pad((er*100).toFixed(er<.01?2:0)+'%',8)+pad(mb,10)+cfg;}).join('\n')+`\n\norganic (first-attempt) traffic ${Math.round(o)} req/s, total ${Math.round(S.m.rps)} req/s`;}]
 ];
 TOOLS.push(...Agents.tools().map(([id,l,fn])=>[id,l,S=>fn(S,api)]));
+let lastLook='';
+Term.mount($('term'),{S:()=>S,act,log,rolling,clock,memOf,selNodes,descSel,drain:i=>drainNode(S,i),
+  click:(k,v)=>{if(k==='rollback')$('rollback').click();if(k==='batch'){const b=[...document.querySelectorAll('#batch button')].find(x=>+x.dataset.b===v);if(b)b.click();}},
+  quarantine:(sel,ix)=>{const go=ix.filter(i=>!S.nodes[i].quar&&!S.nodes[i].prov);if(!go.length)return;act('isolate:'+sel,`Quarantine ${descSel(S,sel,ix)}`,()=>{for(const i of go){drainNode(S,i);S.nodes[i].cord=true;S.nodes[i].quar=true;}if(S.miner&&!S.nodes.some(n=>n.mine&&!n.quar)){S.miner=false;S.sec.layers.quarantine=true;}log(S,'you','info',`quarantine ${sel}: cordoned, egress denied, disk snapshot, model cache wiped`);});},
+  tool:id=>{const t=TOOLS.find(x=>x[0]===id);return t?t[2](S):null;},
+  look:line=>{const k=line.split('|')[0].trim().split(/\s+/).slice(0,3).join(' ');if(k===lastLook)return;lastLook=k;S.acts.push({t:S.t-S.sAt,label:'Ran '+line.slice(0,80),v:'look'});renderActs();},
+  get docker(){return window.LiveStack&&LiveStack.on?LiveStack.docker:null;}});
 $('tools').innerHTML=TOOLS.map(([id,l])=>`<button data-tool="${id}">${esc(l)}</button>`).join('');
 $('tools').addEventListener('click',e=>{const id=e.target.dataset&&e.target.dataset.tool;if(!id||!S.m.lat)return;const [,l,fn]=TOOLS.find(x=>x[0]===id);
-  $('out').textContent=fn(S);$('outh').textContent=`$ ${l}   (${clock(S.t)})`;
+  let o=fn(S);const ls=o.split('\n');if(ls.length>140)o=ls.slice(0,140).join('\n')+`\n… ${ls.length-140} more lines. The terminal below has grep, head and wc.`;
+  $('out').textContent=o;$('outh').textContent=`$ ${l}   (${clock(S.t)})`;
   if(S.scen&&!S.pm){S.acts.push({t:S.t-S.sAt,label:'Ran '+l,v:'look'});renderActs();}});
 $('copy').onclick=()=>{navigator.clipboard?.writeText($('outh').textContent+'\n'+$('out').textContent).then(()=>{$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy',1500);},()=>{$('copy').textContent='Copy blocked';});};
 $('go').onclick=()=>{S.hidden=false;start($('scen').value);S.hidden=false;};
 $('rand').onclick=()=>{const k=Object.keys(SC),id=k[Math.floor(Math.random()*k.length)];start(id);S.hidden=true;render();};
 [['sp0',0],['sp1',1],['sp3',3],['sp10',10]].forEach(([i,v])=>$(i).onclick=()=>{if(S.pm)return;S.speed=v;render();});
 $('logq').oninput=()=>renderLogs();
-$('pager').addEventListener('click',e=>{if(e.target.id==='hint'){const h=SC[S.scen].hints;if(S.shown<h.length){S.shown++;S.hints++;render();}}});
+$('pager').addEventListener('click',e=>{if(e.target.id==='hint'){const h=scText(S,SC[S.scen]).hints;if(S.shown<h.length){S.shown++;S.hints++;render();}}});
 $('pm').addEventListener('click',e=>{const id=e.target.id;if(id==='again'){const s=S.pm&&S.scen;start(s);}else if(id==='close'){S.pm=null;S.scen=null;S.spikeTo=1;S.speed=1;render();}});
 
 function warm(S,n){for(let i=0;i<n;i++)tick(S);return S;}
@@ -870,24 +1037,27 @@ function alerts(S){
 function waiting(S){const n=Object.values(S.ag).reduce((a,x)=>a+x.props.length,0);return n?` <a href="#agents" class="live">${n} agent proposal${n>1?'s':''} waiting for approval.</a>`:'';}
 function render(){
   const m=S.m;
+  SysGraph.update(S,api);
   $('clock').textContent=clock(S.t);
   [['sp0',0],['sp1',1],['sp3',3],['sp10',10]].forEach(([i,v])=>$(i).setAttribute('aria-pressed',S.speed===v));
   // pager
-  const sc=S.scen?SC[S.scen]:null;
-  const key=(sc&&!S.pm?S.scen:'')+'|'+S.shown;
+  const sc=S.scen?SC[S.scen]:null,tx=sc?scText(S,sc):null;
+  const key=(sc&&!S.pm?S.scen:'')+'|'+S.shown+'|'+S.K;
   if($('pager').dataset.k!==key){
     $('pager').dataset.k=key;
-    $('pager').innerHTML=sc&&!S.pm?`<div class="msg" id="pmsg"></div><button id="hint" ${S.shown>=sc.hints.length?'disabled':''}>Hint (${sc.hints.length-S.shown} left)</button>${sc.hints.slice(0,S.shown).map((x,i)=>`<div class="hint"><b>Hint ${i+1}.</b> ${esc(x)}</div>`).join('')}`:'<div class="msg" id="pmsg"></div>';
+    $('pager').innerHTML=sc&&!S.pm?`<div class="msg" id="pmsg"></div><button id="hint" ${S.shown>=tx.hints.length?'disabled':''}>Hint (${tx.hints.length-S.shown} left)</button>${tx.hints.slice(0,S.shown).map((x,i)=>`<div class="hint"><b>Hint ${i+1}.</b> ${esc(x)}</div>`).join('')}`:'<div class="msg" id="pmsg"></div>';
   }
-  $('pmsg').innerHTML=sc&&!S.pm&&!S.paged?`<span class="live">Not paged yet.</span> <b>${S.hidden?'A hidden scenario':esc(sc.name)}</b> started ${S.t-S.sAt} min ago, but nothing has paged you. Watch whether the agents and alerts notice before you are paged (at the latest after ${sc.delay} min, or when a paging alert fires).${waiting(S)}`:sc&&!S.pm?`<span class="live">Paged ${S.t-S.pagedAt} min ago.</span> <b>${S.hidden?'Unknown incident':esc(sc.name)}:</b> ${esc(sc.page)}${S.stable?` <span class="sub">Looks stable, confirming (${S.stable}/10)…</span>`:''}${waiting(S)}`:`<b>Quiet shift.</b> fraud-score is serving about ${Math.round(m.rps)} req/s on ${m.good} A100 replicas. Pick a scenario and press Start, or poke the levers to see how the system responds.${waiting(S)}`;
+  $('pmsg').innerHTML=sc&&!S.pm&&!S.paged?`<span class="live">Not paged yet.</span> <b>${S.hidden?'A hidden scenario':esc(sc.name)}</b> started ${S.t-S.sAt} min ago, but nothing has paged you. Watch whether the agents and alerts notice before you are paged (at the latest after ${sc.delay} min, or when a paging alert fires).${waiting(S)}`:sc&&!S.pm?`<span class="live">Paged ${S.t-S.pagedAt} min ago.</span> <b>${S.hidden?'Unknown incident':esc(sc.name)}:</b> ${esc(tx.page)}${S.stable?` <span class="sub">Looks stable, confirming (${S.stable}/10)…</span>`:''}${waiting(S)}`:`<b>Quiet shift.</b> fraud-score is serving about ${Math.round(m.rps).toLocaleString('en-US')} req/s on ${m.good.toLocaleString('en-US')} A100 replicas${S.K>1?` across ${S.nodes.length.toLocaleString('en-US')} GPU nodes`:''}. Pick a scenario and press Start, or poke the levers to see how the system responds.${waiting(S)}`;
   // flow
   $('flow').innerHTML=[
-    ['Clients',`${Math.round(m.rps)}`,'req/s, card authorisations',m.rps>700],
+    ['Clients',Math.round(m.rps).toLocaleString('en-US'),'req/s, card authorisations',m.rps>700],
     ['Gateway',S.shed?`${(m.shedF*100).toFixed(0)}% shed`:`${(m.err*100).toFixed(m.err<.01?2:1)}%`,S.shed?'load shedding on':'errors and timeouts',m.err>.01],
     (()=>{const sv=Object.values(S.lb.srv),up=sv.filter(x=>x.st==='UP'&&!x.maint).length;return ['HAProxy',`${up}/${sv.length} UP`,`${S.lb.chk==='deep'?'GPU probe':S.lb.chk==='http'?'httpchk /healthz':'TCP check'} · ${S.lb.algo}`,up<sv.length];})(),
     ['Feature store',`${Math.round(m.fs)} ms`,S.cache?'local cache, up to 30 min stale':S.etl?'merchant_category 38% null':'Redis online lookups',m.fs>100||S.etl]
   ].map(([t,v,s,w])=>`<div class="hop${w?' warn':''}"><small>${t}</small><strong>${esc(v)}</strong><small>${esc(s)}</small></div>`).join('');
-  // nodes
+  // nodes: cards for the small cluster, a rack heatmap for the fleet
+  if(S.K>1){if($('nodes').dataset.mode!=='fleet'){$('nodes').dataset.mode='fleet';$('nodes').className='';FleetView.mount($('nodes'),sel=>{$('nsel').value=sel;render();});}FleetView.draw(S);}
+  else{if($('nodes').dataset.mode!=='small'){$('nodes').dataset.mode='small';$('nodes').className='nodes';}
   $('nodes').innerHTML=S.nodes.map((n,i)=>{
     const ps=onNode(S,i);const cls=n.prov?'prov':n.cord?'cord':!n.ok?'sick':'';
     const st=n.prov?`provisioning ${n.prov}m`:n.quar?'quarantined':n.cord?'cordoned':!n.ok?'Xid 79':'Ready';
@@ -896,7 +1066,7 @@ function render(){
       const sv=S.lb.srv[p.id],lb=sv&&p.st!=='crash'?(sv.maint?' · LB maint':sv.st!=='UP'?' · LB down':sv.w<100?` · wt ${sv.w}`:''):'';
       const lab=(p.st==='crash'?(p.rs>1?`CrashLoop ${p.tm}m`:'OOMKilled'):bad?'CUDA errors':p.st==='start'?(p.surge?`replacing ${p.tm}m`:`starting ${p.tm}m`):p.roll>0?'update queued':'serving')+lb;
       return `<div class="pod ${c}"><i>${esc(p.id)}</i>${esc(p.ver)} · b${p.b}<br><span class="${mem>36&&p.st!=='crash'?'hi':''}">${esc(lab)}</span><div class="m" title="${mem.toFixed(1)} of 40 GB"><b style="width:${Math.min(100,mem/40*100)}%"></b></div></div>`;}).join('');
-    return `<div class="node ${cls}"><header>${esc(n.id)}<span>${st}</span></header><div class="slots">${slots}</div></div>`;}).join('');
+    return `<div class="node ${cls}"><header>${esc(n.id)}<span>${st}</span></header><div class="slots">${slots}</div></div>`;}).join('');}
   const pend=S.pods.filter(p=>p.st==='pend').length;
   $('tray').textContent=pend?`${pend} pod${pend>1?'s':''} Pending: no free GPU`:'';
   // pipeline
@@ -912,15 +1082,15 @@ function render(){
     [`p99 latency (p50 ${Math.round(m.p50)} ms)`,Math.round(m.p99)+' ms',m.p99>300],
     ['Good requests',(100-m.bad*100).toFixed(m.bad<.01?2:1)+'%',m.bad>.001],
     ['Estimated AUC',m.auc.toFixed(3),m.auc<.9],
-    ['Replicas serving',`${m.good} of ${S.target}`,m.good<S.target],
-    ['GPU spend',`$${Math.round(m.cost)}/h`,false],
+    ['Replicas serving',`${m.good.toLocaleString('en-US')} of ${S.target.toLocaleString('en-US')}`,m.good<S.target],
+    ['GPU spend',`$${Math.round(m.cost).toLocaleString('en-US')}/h`,false],
     ['Security posture',`${S.sec.score??'–'}/100`,(S.sec.score??100)<60],
     ['Alert precision, 60 min',S.obs.prec==null?'–':Math.round(S.obs.prec*100)+'%',S.obs.prec!=null&&S.obs.prec<.5]
   ].map(([t,v,x])=>`<div class="${x?'x':''}"><b>${v}</b><span>${t}</span></div>`).join('');
   const al=alerts(S);
   $('alerts').innerHTML=al.length?al.map(([l,t])=>`<li class="${l}">${esc(t)}</li>`).join(''):'<li class="ok">Nothing firing</li>';
   // controls
-  $('rep').textContent=S.target;
+  $('rep').textContent=S.target.toLocaleString('en-US');$('repn').textContent=S.K>1?`replicas (1 A100 each, ±${S.K} a click, max ${(16*S.K).toLocaleString('en-US')})`:'replicas (1 A100 each, max 16)';$('size').value=S.size||'small';
   for(const b of document.querySelectorAll('#batch button'))b.setAttribute('aria-pressed',+b.dataset.b===S.batch);
   for(const b of document.querySelectorAll('#hachk button'))b.setAttribute('aria-pressed',b.dataset.c===S.lb.chk);
   for(const b of document.querySelectorAll('#haalg button'))b.setAttribute('aria-pressed',b.dataset.a===S.lb.algo);
@@ -929,10 +1099,13 @@ function render(){
   $('promote').disabled=!S.canary;
   $('relnote').textContent=S.canary?`${S.canary.ver} gets ${Math.round(S.canary.w*100)}% of traffic; ${S.canary.hold?'promotion paused by the canary gate.':'auto-promotes in '+(55-S.canary.tm)+' min.'}`:`Serving ${S.ver}. Rollback swaps to ${S.prev} with a rolling update.`;
   $('trainnote').textContent=S.train?`Training run in progress, ${S.train.tm} min left.`:`A run takes about 25 min, then rolls out automatically.`;
+  const fl=S.K>1;$('node').hidden=fl;$('nsel').hidden=!fl;$('nsnote').hidden=!fl;
+  if(fl){const {sel,ix}=pickNodes(),c=ix.filter(i=>S.nodes[i].cord).length;$('nsnote').textContent=sel?`${ix.length} node${ix.length===1?'':'s'} match${ix.length===1?'es':''}${c?`, ${c} cordoned`:''}. Click a node, rack or zone in the heatmap to fill this in.`:'Type a node name or a label selector, or click the heatmap.';
+    $('drain').disabled=!ix.some(i=>!S.nodes[i].cord);$('uncordon').disabled=!ix.some(i=>S.nodes[i].cord&&!S.nodes[i].quar);$('quar').disabled=!ix.some(i=>!S.nodes[i].quar&&!S.nodes[i].prov);}
   const sel=$('node');
-  if(sel.options.length!==S.nodes.length){const k=sel.value;sel.innerHTML=S.nodes.map((n,i)=>`<option value="${i}">${esc(n.id)}</option>`).join('');if(k&&+k<S.nodes.length)sel.value=k;}
+  if(!fl&&sel.options.length!==S.nodes.length){const k=sel.value;sel.innerHTML=S.nodes.map((n,i)=>`<option value="${i}">${esc(n.id)}</option>`).join('');if(k&&+k<S.nodes.length)sel.value=k;}
   const n=S.nodes[+sel.value||0];
-  $('drain').disabled=!n||n.cord||n.prov>0;$('uncordon').disabled=!n||!n.cord||n.quar;$('quar').disabled=!n||n.quar||n.prov>0;
+  if(!fl){$('drain').disabled=!n||n.cord||n.prov>0;$('uncordon').disabled=!n||!n.cord||n.quar;$('quar').disabled=!n||n.quar||n.prov>0;}
   $('rlim').disabled=!!S.sec.layers.ratelimit;$('rotkey').disabled=!!S.keyRot;$('noh2').disabled=!!S.noh2;
   const ck=S.changes.map(c=>c.id+c.rev).join();
   if($('chg').dataset.k!==ck){$('chg').dataset.k=ck;$('chg').innerHTML=S.changes.slice().sort((x,y)=>x.ago-y.ago).map(c=>`<li class="${c.rev?'rev':''}"><div><b>${fmtAgo(c.ago)} before page</b> · ${esc(c.who)}<br>${esc(c.what)}</div><button data-rev="${esc(c.id)}" ${c.rev?'disabled':''}>${c.rev?'Reverted':'Revert'}</button></li>`).join('');}
@@ -942,7 +1115,7 @@ function render(){
 $('node').onchange=()=>render();
 
 const CH=[
-  {k:'rps',t:'Traffic',f:v=>Math.round(v)+' req/s'},
+  {k:'rps',t:'Traffic',f:v=>Math.round(v).toLocaleString('en-US')+' req/s'},
   {k:'p99',t:'p99 latency',f:v=>Math.round(v)+' ms',lim:300},
   {k:'err',t:'Bad requests',f:v=>v.toFixed(v<1?2:1)+'%',lim:.1,lo:0},
   {k:'mem',t:'Peak GPU memory',f:v=>v.toFixed(1)+' GB',lim:40,lo:20},
@@ -982,7 +1155,7 @@ function renderPM(){
   const p=S.pm,el=$('pm');
   if(!p){el.className='';return;}
   el.className='on';
-  $('pmc').innerHTML=`<div class="hd"><div><div class="sub" style="color:#04140d">Postmortem</div><h2 id="pmt" style="font-size:32px;margin:4px 0 0">${esc(p.name)}</h2></div><div class="grade" aria-label="Grade">${p.g}</div></div>
+  $('pmc').innerHTML=`<div class="hd"><div><div class="sub" style="color:#c9b8af">Postmortem</div><h2 id="pmt" style="font-size:32px;margin:4px 0 0">${esc(p.name)}</h2></div><div class="grade" aria-label="Grade">${p.g}</div></div>
   <div class="bd"><div class="k">
     <div><b>${p.mttr} min</b><span>time to resolve</span></div>
     <div><b>${p.burned.toFixed(1)} min</b><span>budget burned (${(p.burned/BUDGET*100).toFixed(0)}% of month)</span></div>
@@ -1005,9 +1178,9 @@ function frame(ts){
 }
 const HOT=window.claude?.hot;
 HOT?.snapshot?.(()=>S);
-Agents.bind($('agents'),()=>S,api,()=>render());Orchestrator.bind($('reports'),()=>S);
+SysGraph.mount($('gx'));Agents.bind($('agents'),()=>S,api,()=>render());Orchestrator.bind($('reports'),()=>S);
 document.querySelector('.agents>.row').addEventListener('click',e=>{const m=e.target.dataset&&e.target.dataset.all;if(!m||!S)return;for(const a of Agents.mods)Agents.setMode(S,a.id,m,'set by on-call');render();});
-const boot=d=>{S=d&&d.hist&&d.nodes&&d.changes&&d.ag&&d.lb&&d.sec&&d.obs&&d.orch&&d.orch.arc&&d.orch.arc.lessons&&Agents.mods.every(m=>d.ag[m.id])&&d.pmx?d:warm(fresh(),80);Orchestrator.restore(S);render();requestAnimationFrame(frame);};
+const boot=d=>{S=d&&d.hist&&d.nodes&&d.changes&&d.ag&&d.lb&&d.sec&&d.obs&&d.orch&&d.orch.arc&&d.orch.arc.lessons&&Agents.mods.every(m=>d.ag[m.id])&&d.pmx?d:warm(fresh(),80);if(S.K==null){S.K=1;S.size='small';}SIZE=S.size;Orchestrator.restore(S);render();requestAnimationFrame(frame);};
 HOT?.ready?HOT.ready(boot):boot(HOT?.data??null);
 }
 </script>
