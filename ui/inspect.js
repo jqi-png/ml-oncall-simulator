@@ -104,12 +104,12 @@
     el.innerHTML = `<div class="ih"><div style="flex:1;min-width:0"><div class="kind">${esc(v.kind)}</div><h3>${esc(v.title)}</h3><div style="margin-top:4px">${chip(v.st)}</div></div><button data-min aria-expanded="${!collapsed}" title="Collapse the inspector">${collapsed ? 'Show' : 'Hide'}</button>${cur ? '<button data-go="" title="Clear the selection">Clear</button>' : ''}</div>
       ${collapsed ? '' : (v.crumb ? crumbs(S, v.crumb) : '') + `<div class="ib">${note ? `<p class="done" role="status">${esc(note)}</p>` : ''}${v.body}</div>`}`;
     el.dataset.id = cur || '';
-    const wide = el.parentElement && el.parentElement.clientWidth > 700 && getComputedStyle(el).position === 'absolute';
-    SysGraph.setInset(wide ? (collapsed ? 0 : el.offsetWidth + 20) : 0);
+
     if (same && el.querySelector('.ib')) el.querySelector('.ib').scrollTop = keep;
   }
   function select(id, fromGraph) {
     cur = id || null; note = '';
+    dispatchEvent(new CustomEvent('inspect', { detail: cur }));
     if (!fromGraph) { if (cur) { if (!SysGraph.select(cur)) { /* not in the graph (e.g. a pod hidden in 4-node view): still inspect */ } } else SysGraph.select(null); }
     render();
   }

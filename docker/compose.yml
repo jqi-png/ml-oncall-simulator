@@ -1,4 +1,4 @@
-# Local mock stack for the MLOps SRE playground:
+# Local mock stack for Area XVI:
 #   docker compose -f docker/compose.yml up --build      then open http://localhost:8088
 # kwok runs the 1,024-node fleet as a real Kubernetes API with fake kubelets.
 # web (nginx) serves the simulator and proxies /api to control; haproxy balances six mock model
