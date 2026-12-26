@@ -13,7 +13,7 @@
 (() => {
   const CL = {
     edge: { name: 'Edge traffic', c: '#ffe08a' }, path: { name: 'Serving path', c: '#ffd166' }, gpu: { name: 'Inference fleet', c: '#ff8a3d' },
-    train: { name: 'Training', c: '#7ee0a1' }, model: { name: 'Data and features', c: '#58d6c9' },
+    train: { name: 'Training fleet', c: '#7ee0a1' }, lake: { name: 'Data lake', c: '#58d6c9' }, model: { name: 'Features and pipelines', c: '#9fb4ff' },
     sec: { name: 'Security', c: '#5ec8f2' }, obs: { name: 'Alert rules', c: '#c3a6ff' }, agents: { name: 'Agent loops', c: '#f4efe9' }, pm: { name: 'Incidents and lessons', c: '#ff7eb6' },
     live: { name: 'Docker stack', c: '#9be7ff' }
   };
@@ -39,7 +39,7 @@
         else if (big >= 0) { AX[c] = Math.cos(a) * ring * 1.35; AY[c] = Math.sin(a) * ring; AZ[c] = (k % 2 ? 1 : -1) * ring * .45; }
         else { AX[c] = Math.cos(a) * 340; AY[c] = Math.sin(a) * 235; AZ[c] = (k % 2 ? 1 : -1) * 150; }
         // layers: one horizontal floor per tier, stacked top to bottom; clusters spread out across their floor
-        if (view === 'layers') { const t = tier[c] ?? c, x = AX[c], y = AY[c]; AX[c] = x * .45; AZ[c] = y * .45; AY[c] = (t - 2.5) * (big >= 0 ? 400 : 170); }
+        if (view === 'layers') { const t = tier[c] ?? c, x = AX[c], y = AY[c]; AX[c] = x * .45; AZ[c] = y * .45; AY[c] = (t - 3) * (big >= 0 ? 370 : 160); }
         if (view === '2d') AZ[c] = 0;
       }
     }
@@ -173,14 +173,54 @@
     link('v:' + S.ver, 'svc', 70, .04);
     for (const n of N) if (n.id.startsWith('feat:')) link(n.id, 'v:' + S.ver, 60, .01);
     add('train', 'train_daily', 'train', 6, S.creds ? 'bad' : S.train ? 'warn' : 'ok', [S.train ? `running, ${S.train.tm} min left` : S.creds ? 'failing: expired credentials' : 'nightly, last run ok']);
-    add('lake', 'risk-feature-lake', 'model', 5, S.creds ? 'warn' : 'ok', ['training data']);
     add('etl', 'merchant-enrichment', 'model', 5, S.etl ? 'bad' : 'ok', [S.etl ? 'v3.2 renamed mcc → merchant_category_code' : 'v3.1']);
     add('val', 'feature-validator', 'model', 4.5, S.etl && !S.impute ? 'warn' : 'ok', [S.impute ? 'action=impute' : 'action=warn']);
-    // training GPU pool: separate from the inference fleet; busy while train_daily runs
-    const TP = fleet ? 32 : 2, run = !!S.train, fail = !!S.creds;
-    for (let k = 1; k <= TP; k++) { const id = 'tn:train-' + String(k).padStart(2, '0');
-      add(id, 'train-' + String(k).padStart(2, '0'), 'train', fleet ? 2.6 : 5, run ? (S.train.fail ? 'bad' : 'ok') : 'off', [run ? `training: ${S.train.tm} min left${S.train.fail ? ', failing on data-lake credentials' : ''}` : fail ? 'idle: train_daily cannot read the data lake' : 'idle until the nightly run', '8× H100 80 GB · training pool']);
-      link('train', id, fleet ? 40 : 30, .12); if (run) link('lake', id, 120, .004, 'flow', 6); }
+    // training fleet: its own GPU cluster (pods of racks of 8×H100 nodes on InfiniBand), separate from inference.
+    // train_daily (the fraud model) runs on pod A when it runs; a hyperparameter sweep and an eval harness keep pod B busy.
+    const run = !!S.train, tfail = !!S.creds, TPODS = fleet ? ['A', 'B'] : ['A'], TR = fleet ? 4 : 1, TN = fleet ? 16 : 4;
+    add('tsched', 'Training scheduler', 'train', 6, tfail ? 'warn' : 'ok', ['gang-schedules jobs onto whole racks', `${TPODS.length * TR * TN} nodes · ${TPODS.length * TR * TN * 8} H100 GPUs`]);
+    add('ib', 'InfiniBand fabric', 'train', 4.5, 'ok', ['400 Gb/s per GPU, rail-optimised', 'all-reduce traffic between training nodes']);
+    add('job:hpo', 'hpo-sweep-fraud', 'train', 5, 'ok', ['hyperparameter sweep, 24 trials', 'Bayesian search over depth, lr, class weights']);
+    add('job:eval', 'eval-harness', 'train', 4, 'ok', ['offline evaluation of candidates', 'backtests on the last 30 days of labels']);
+    add('ckpt', 'Checkpoint store', 'train', 4.5, 'ok', ['model checkpoints every 15 min', 'feeds the model registry']);
+    link('tsched', 'train', 40, .1); link('tsched', 'job:hpo', 40, .1); link('tsched', 'job:eval', 40, .1); link('train', 'ckpt', 40, .08); link('job:hpo', 'ckpt', 50, .05); link('ckpt', 'reg', 60, .05); link('job:eval', 'reg', 60, .05);
+    for (const pd of TPODS) {
+      const busy = pd === 'A' ? run : true;
+      add('tp:' + pd, 'training pod ' + pd, 'train', 6, pd === 'A' && run && S.train.fail ? 'bad' : 'ok', [pd === 'A' ? (run ? `train_daily: ${S.train.tm} min left` : tfail ? 'idle: train_daily cannot read the data lake' : 'idle until the nightly run') : 'hpo-sweep-fraud and eval-harness', `${TR} racks × ${TN} nodes`]);
+      link('tsched', 'tp:' + pd, 60, .06); link('ib', 'tp:' + pd, 60, .05);
+      for (let r = 1; r <= TR; r++) {
+        const rk = `t${pd.toLowerCase()}${r}`, rid = 'trk:' + rk, jb = pd === 'A' ? 'train' : r <= Math.max(1, TR / 2) ? 'job:hpo' : 'job:eval';
+        add(rid, 'rack ' + rk, 'train', 4, 'ok', [`${TN} training nodes`, busy ? `running ${pd === 'A' ? 'train_daily' : jb === 'job:hpo' ? 'hpo-sweep-fraud' : 'eval-harness'}` : 'idle']);
+        link('tp:' + pd, rid, fleet ? 55 : 30, .1);
+        if (busy) link(jb, rid, 90, .01, 'flow', 4);
+        for (let k = 1; k <= TN; k++) { const nm = `${rk}-${String(k).padStart(2, '0')}`, st = !busy ? 'off' : pd === 'A' && S.train.fail ? 'bad' : 'ok';
+          add('tn:' + nm, nm, 'train', fleet ? 2.4 : 4, st, [busy ? (pd === 'A' ? `train_daily · ${S.train.tm} min left${S.train.fail ? ' · failing on data-lake credentials' : ''}` : jb === 'job:hpo' ? 'hpo-sweep-fraud trial' : 'eval-harness') : tfail ? 'idle: train_daily cannot read the data lake' : 'idle until the nightly run', '8× H100 80 GB · NVLink · InfiniBand']);
+          link(rid, 'tn:' + nm, fleet ? 24 : 26, .14); }
+      }
+    }
+    // data lake: ingestion topics land in raw (bronze), are cleaned into silver and curated into gold tables,
+    // all on an object store with an Iceberg catalog; gold feeds training, the feature store and the evaluation backtests
+    const etlBad = !!S.etl, creds = !!S.creds;
+    add('catalog', 'Iceberg catalog', 'lake', 6, creds ? 'warn' : 'ok', ['table metadata, schemas, snapshots', creds ? 'training service account credentials expired' : 'all readers authorised']);
+    add('kafka', 'Kafka ingest', 'lake', 6, 'ok', [`about ${Math.round(rps * K * .9).toLocaleString('en-US')} events/s`, '3 topics, 7-day retention']);
+    add('objstore', 'Object store', 'lake', 6, 'ok', [fleet ? '48 storage nodes · 3.1 PB used of 4.5 PB' : '3 storage nodes · 62 TB used of 96 TB', 'erasure coded 8+3']);
+    link('catalog', 'objstore', 60, .06); link('kafka', 'catalog', 80, .03);
+    const ZONES = [['raw', 'Raw (bronze)', 'append-only copies of every source'], ['silver', 'Cleaned (silver)', 'deduplicated, typed, joined'], ['gold', 'Curated (gold)', 'tables models train and serve from']];
+    for (const [z, l, d] of ZONES) { add('lz:' + z, l, 'lake', 5.5, z === 'silver' && etlBad ? 'bad' : z === 'gold' && creds ? 'warn' : 'ok', [d]); link('catalog', 'lz:' + z, 60, .06); }
+    link('lz:raw', 'lz:silver', 70, .05, 'flow', 30); link('lz:silver', 'lz:gold', 70, .05, 'flow', 24);
+    for (const [t, l] of [['auth', 'card-auth-events'], ['cb', 'chargebacks'], ['merch', 'merchant-updates']]) { add('kt:' + t, l, 'lake', 3.5, 'ok', ['Kafka topic']); link('kafka', 'kt:' + t, 34, .1); link('kt:' + t, 'lz:raw', 70, .02, 'flow', t === 'auth' ? 20 : 4); }
+    const DS = { raw: [['auth_events', 'ok'], ['chargebacks', 'ok'], ['merchant_feed', 'ok'], ['device_signals', 'ok']],
+      silver: [['transactions_clean', 'ok'], ['merchants_enriched', etlBad ? 'bad' : 'ok'], ['devices', 'ok']],
+      gold: [['training_snapshots', creds ? 'warn' : 'ok'], ['labels_30d', 'ok'], ['backtest_windows', 'ok']] };
+    for (const [z, list] of Object.entries(DS)) for (const [d, st] of list) { add('ds:' + d, d, 'lake', 3.2, st, [`${z} table`, st === 'bad' ? '38% null merchant_category since the v3.2 rename' : st === 'warn' ? 'unreadable by train_daily: expired credentials' : 'fresh, schema checks passing']); link('lz:' + z, 'ds:' + d, 32, .12); }
+    add('lake', 'risk-feature-lake', 'lake', 5.5, creds ? 'warn' : 'ok', ['gold table: the training data for fraud-score', creds ? 'train_daily cannot read it: expired credentials' : 'refreshed hourly']); link('lz:gold', 'lake', 32, .12);
+    const SR = fleet ? 3 : 1, SN = fleet ? 16 : 3;
+    for (let r = 1; r <= SR; r++) { const rid = 'srk:s' + r; add(rid, 'storage rack s' + r, 'lake', 3.8, 'ok', [`${SN} storage nodes`]); link('objstore', rid, 50, .08);
+      for (let k = 1; k <= SN; k++) { const nm = `stor-s${r}-${String(k).padStart(2, '0')}`; add('st:' + nm, nm, 'lake', fleet ? 2.2 : 3.5, 'ok', ['24 × 22 TB drives', 'object storage node']); link(rid, 'st:' + nm, 22, .14); } }
+    // Spark workers run the ETL jobs between the lake zones (features and pipelines floor)
+    add('spark', 'Spark ETL cluster', 'model', 6, etlBad ? 'warn' : 'ok', [fleet ? '24 workers' : '2 workers', 'runs merchant-enrichment and the silver and gold builds']);
+    for (let k = 1; k <= (fleet ? 24 : 2); k++) { const nm = 'spark-w' + String(k).padStart(2, '0'); add('sw:' + nm, nm, 'model', fleet ? 2.4 : 3.5, 'ok', ['Spark executor, 32 cores']); link('spark', 'sw:' + nm, 26, .12); }
+    link('spark', 'etl', 40, .08); link('spark', 'lz:silver', 120, .01); link('lz:gold', 'fstore', 160, .006, 'flow', 10); link('ds:labels_30d', 'job:eval', 160, .004);
     link('etl', 'lake', 45, .08); link('lake', 'train', 45, .08); link('train', 'reg', 50, .08); link('etl', 'fstore', 110, .02, 'flow', S.etl ? 40 : 15); link('val', 'fstore', 60, .04);
     // security: layers in force, open findings
     const H = Agents.get('harden');
@@ -227,9 +267,9 @@
     sprites = {}, stars = null, parts = [], last = 0, errRate = 0, hl = null, view = 'layers', spin = true, onSel = null;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduce) spin = false;
-  // layers, front to back: edge traffic, serving and inference, training, data and features, control plane
-  const TIER = { edge: 0, path: 1, gpu: 1, live: 1, train: 2, model: 3, sec: 4, obs: 4, agents: 5, pm: 5 };
-  const TIERNAME = ['Edge traffic', 'Serving and inference', 'Training', 'Data and features', 'Security and alerting', 'Control plane: agents and incidents'];
+  // layers, top to bottom: edge traffic, serving and inference, training fleet, data lake, features and pipelines, security and alerting, control plane
+  const TIER = { edge: 0, path: 1, gpu: 1, live: 1, train: 2, lake: 3, model: 4, sec: 5, obs: 5, agents: 6, pm: 6 };
+  const TIERNAME = ['Edge traffic', 'Serving and inference', 'Training fleet', 'Data lake', 'Features and pipelines', 'Security and alerting', 'Control plane: agents and incidents'];
   // camera distance: grows with the graph so the near side is never blown up (perspective stays mild)
   let FOC = 1100;
   let SX = new Float32Array(0), SY = SX, SS = SX, SZ = SX, zmin = 0, zmax = 1, order = [];
@@ -271,7 +311,7 @@
     order = [...Array(n).keys()].sort((a, b) => SZ[b] - SZ[a]); // far first
   }
   const fogOf = i => view === '2d' || zmax - zmin < 1 ? 1 : 1 - .62 * (SZ[i] - zmin) / (zmax - zmin);
-  function pick(sx, sy) { let b = -1, bz = 1e9; for (let i = 0; i < G.N.length; i++) { const d = Math.hypot(SX[i] - sx, SY[i] - sy); if (d < G.N[i].r * SS[i] + 6 && SZ[i] < bz) { bz = SZ[i]; b = i; } } return b; }
+  function pick(sx, sy) { for (let j = LH.length - 1; j >= 0; j--) { const r = LH[j]; if (sx >= r[0] && sx <= r[0] + r[2] && sy >= r[1] && sy <= r[1] + r[3]) return r[4]; } let b = -1, bz = 1e9; for (let i = 0; i < G.N.length; i++) { const d = Math.hypot(SX[i] - sx, SY[i] - sy); if (d < G.N[i].r * SS[i] + 6 && SZ[i] < bz) { bz = SZ[i]; b = i; } } return b; }
   let adj = [], hc = { k: '', v: null };
   function hood(i, d) {
     const key = i + ':' + d + ':' + sig.length; if (hc.k === key) return hc.v;
@@ -331,7 +371,7 @@
         const R0 = Math.max(120, f.r + 30), col = CL[f.k].c; let lx = 1e9, lp = null;
         cx.beginPath(); for (let a = 0; a <= 72; a++) { const th = a / 72 * Math.PI * 2, [sx, sy] = toS(f.x + Math.cos(th) * R0, f.y, f.z + Math.sin(th) * R0); a ? cx.lineTo(sx, sy) : cx.moveTo(sx, sy); if (sx < lx) { lx = sx; lp = [sx, sy]; } }
         cx.globalAlpha = .05; cx.fillStyle = col; cx.fill(); cx.globalAlpha = .3; cx.strokeStyle = col; cx.lineWidth = 1; cx.stroke();
-        floors.push({ t: +t, lp, col });
+        floors.push({ t: +t, lp, col, n: f.n, one: Object.keys(cs).filter(k => TIER[k] == t).length === 1 });
       }
     }
     // edges
@@ -365,13 +405,18 @@
       if (on && (n.st === 'bad' || n.st === 'warn')) { cx.strokeStyle = n.st === 'bad' ? BAD : WARN; cx.globalAlpha = (n.st === 'bad' ? .4 + .6 * (1 - pulse) : .7) * fog; cx.lineWidth = 1.4; cx.beginPath(); cx.arc(x, y, r + (3 + (n.st === 'bad' ? 5 * pulse : 1.5)) * SS[i] / cam.k * .8 + 1, 0, 7); cx.stroke(); }
       if (i === focus || i === hover) { cx.strokeStyle = '#fff'; cx.globalAlpha = 1; cx.lineWidth = 1.8; cx.beginPath(); cx.arc(x, y, r + 5, 0, 7); cx.stroke(); }
     }
-    // labels, nearest first, so a near label wins a collision with a far one
+    // labels: chosen nearest first (a near label wins a collision with a far one), then simulated as small bodies
     cx.globalCompositeOperation = 'source-over'; cx.textBaseline = 'middle';
-    for (const [k, c] of Object.entries(cs)) { const ly = c.sy - (c.r * 1.5 + 14) * c.f; c.lab = [c.sx, ly]; cx.globalAlpha = sel || sq ? .35 : .85; cx.fillStyle = CL[k].c; cx.font = '700 13px "Instrument Sans",system-ui,sans-serif'; cx.textAlign = 'center';
-      if ((sel || q) && (c.sx < IL || c.sx > W - IR || ly < IT + 8 || ly > H - IB - 30)) { c.lab = [-999, -999]; continue; } const lx = Math.max(IL + 80, Math.min(W - IR - 80, c.sx)), ly2 = Math.max(IT + 14, Math.min(H - IB - 30, ly)); cx.fillText(`${CL[k].name} · ${c.n}`, lx, ly2); c.lab = [lx, ly2]; }
-    for (const f of floors) { if (!f.lp) continue; cx.font = '800 13px "Sofia Sans Condensed","Instrument Sans",system-ui,sans-serif'; cx.textAlign = 'right'; cx.globalAlpha = sel || sq ? .4 : .95; cx.fillStyle = f.col;
-      const tx = TIERNAME[f.t].toUpperCase(), x = Math.max(IL + 8 + cx.measureText(tx).width, f.lp[0] - 10), y = f.lp[1]; if (y < IT + 10 || y > H - IB - 8 || f.lp[0] > W - IR) continue; cx.fillText(tx, x, y); }
-    cx.textAlign = 'left';
+    const want = [];
+    const solo = new Set(floors.filter(f => f.one).map(f => f.t));
+    for (const [k, c] of Object.entries(cs)) { const ly = view === 'layers' ? c.sy - 16 : c.sy - (c.r * 1.5 + 14) * c.f; c.lab = [-999, -999];
+      if (view === 'layers' && solo.has(TIER[k])) continue; // the floor label names it
+      if ((sel || q) && (c.sx < LL || c.sx > W - IR || ly < IT + 8 || ly > H - IB - 30)) continue;
+      const lx = Math.max(LL + 80, Math.min(W - IR - 80, c.sx)), ly2 = Math.max(IT + 14, Math.min(H - IB - 30, ly)); c.lab = [lx, ly2];
+      want.push({ key: 'c' + k, ax: c.sx, ay: c.sy, rx: lx, ry: ly2, text: `${CL[k].name} · ${c.n}`, font: '700 13px "Instrument Sans",system-ui,sans-serif', fs: 13, align: 'center', color: CL[k].c, a: sel || sq ? .35 : .92, k: .08 }); }
+    for (const f of floors) { if (!f.lp) continue; cx.font = '800 13px "Sofia Sans Condensed","Instrument Sans",system-ui,sans-serif';
+      const tx = TIERNAME[f.t].toUpperCase() + (f.one ? ` · ${f.n.toLocaleString('en-US')}` : ''), x = Math.max(LL + 8 + cx.measureText(tx).width + tx.length, f.lp[0] - 10), y = f.lp[1]; if (y < IT + 10 || y > H - IB - 8 || f.lp[0] > W - IR) continue;
+      want.push({ key: 'f' + f.t, ax: x, ay: y, rx: x, ry: y, text: tx, font: '800 13px "Sofia Sans Condensed","Instrument Sans",system-ui,sans-serif', fs: 13, align: 'right', color: f.col, a: sel || sq ? .4 : .95, k: .22, track: 1 }); }
     const taken = Object.values(cs).map(c => [c.lab[0] - 70, c.lab[1] - 10, 140, 20]);
     const near = zmin + (zmax - zmin) * (view === '2d' ? 1 : .42);
     let shown = 0; const cap = labels === 'all' ? 400 : sel ? 60 : 28;
@@ -382,17 +427,71 @@
       if (shown >= cap && i !== focus && i !== hover) continue;
       const show = i === focus || i === hover || (sel && sel.has(i) && (sel.get(i) <= 1 || n.r >= 6)) || (sq && sq[i] && q) || (!sel && !q && (base || (labels !== 'off' && n.st === 'bad' && n.r >= 3 && (labels === 'all' || SZ[i] <= near) && n.r * SS[i] >= 3.2)));
       if (!show) continue; const sx = SX[i], sy = SY[i]; if (sx < -50 || sx > W + 10 || sy < -10 || sy > H + 10) continue;
-      const fs = view === '2d' ? 12 : Math.round(Math.max(10, Math.min(14, 11 * SS[i] / cam.k + 1)));
-      cx.font = `600 ${fs}px "Instrument Sans",system-ui,sans-serif`;
-      const t = n.label.length > 42 ? n.label.slice(0, 40) + '…' : n.label, ox = n.r * SS[i] + 6, w = cx.measureText(t).width, rc = [sx + ox - 3, sy - fs * .75, w + 6, fs * 1.5];
-      if (i !== focus && i !== hover && taken.some(r => rc[0] < r[0] + r[2] && r[0] < rc[0] + rc[2] && rc[1] < r[1] + r[3] && r[1] < rc[1] + rc[3])) continue; taken.push(rc); shown++;
+      const fs = view === '2d' ? 12 : Math.round(Math.max(10, Math.min(14, 11 * SS[i] / cam.k + 1))), font = `600 ${fs}px "Instrument Sans",system-ui,sans-serif`;
+      cx.font = font;
+      const t = n.label.length > 42 ? n.label.slice(0, 40) + '…' : n.label, ox = n.r * SS[i] + 7, w = cx.measureText(t).width, rc = [sx + ox - 4, sy - fs * .75, w + 8, fs * 1.5];
+      // a little overlap is fine now: the bodies push apart; a lot means the label would only be shoved far from its node
+      if (i !== focus && i !== hover && taken.some(r => { const ox2 = Math.min(rc[0] + rc[2], r[0] + r[2]) - Math.max(rc[0], r[0]), oy2 = Math.min(rc[1] + rc[3], r[1] + r[3]) - Math.max(rc[1], r[1]); return ox2 > 0 && oy2 > 0 && ox2 * oy2 > rc[2] * rc[3] * .35; })) continue;
+      taken.push(rc); shown++;
       const fog = i === focus || i === hover ? 1 : .45 + .55 * fogOf(i);
-      cx.globalAlpha = .9 * fog; cx.fillStyle = 'rgba(14,9,8,.72)'; cx.fillRect(...rc);
-      cx.globalAlpha = fog; cx.fillStyle = n.st === 'bad' ? '#ffb3ad' : '#f6efe9'; cx.fillText(t, sx + ox, sy);
+      want.push({ key: 'n' + n.id, i, ax: sx, ay: sy, rx: sx + ox, ry: sy, text: t, font, fs, align: 'left', color: n.st === 'bad' ? '#ffb3ad' : '#f6efe9', a: fog, k: .15, box: true, line: true });
     }
+    floatLabels(want, ts);
     cx.globalAlpha = 1;
     drawGizmo();
   }
+  // ---------- floating labels ----------
+  // Each label is a body: a spring pulls it to its place beside its node, it drifts a little so it never looks pinned,
+  // overlapping labels push each other apart, and a moving cursor blows them aside (a resting cursor doesn't, so you
+  // can hover and click one). When a label is pushed off its spot, a thin leader line ties it back to its node.
+  const LB = new Map(); let LH = [];
+  const M = { x: -1e4, y: -1e4, vx: 0, vy: 0, on: false, t: 0 };
+  const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0) % 6283 / 1000; };
+  function floatLabels(want, ts) {
+    const seen = new Set();
+    for (const w of want) { let b = LB.get(w.key);
+      if (!b) { b = { x: w.rx, y: w.ry, vx: 0, vy: 0, o: 0, s: 1, ph: hash(w.key) }; LB.set(w.key, b); }
+      if (b.text !== w.text || b.font !== w.font) { cx.font = w.font; if ('letterSpacing' in cx) cx.letterSpacing = w.track ? '1px' : '0px'; b.w = cx.measureText(w.text).width; b.text = w.text; b.font = w.font; }
+      b.d = w; seen.add(w.key); }
+    const bodies = [];
+    for (const [key, b] of LB) { const on = seen.has(key); b.o += ((on ? 1 : 0) - b.o) * (reduce ? 1 : on ? .14 : .24); if (!on && b.o < .03) { LB.delete(key); continue; } bodies.push(b); }
+    const rect = b => { const d = b.d, w = (b.w + (d.box ? 8 : 0)) * b.s, h = d.fs * 1.5 * b.s, x = d.align === 'center' ? b.x - w / 2 : d.align === 'right' ? b.x - w : b.x - (d.box ? 4 * b.s : 0); return [x, b.y - h / 2, w, h]; };
+    M.vx *= .86; M.vy *= .86;
+    if (reduce) for (const b of bodies) { b.x = b.d.rx; b.y = b.d.ry; }
+    else {
+      const t = ts / 1000, sp = Math.hypot(M.vx, M.vy), R = 130;
+      for (const b of bodies) { const d = b.d;
+        const hx = d.rx + Math.sin(t * .7 + b.ph) * 1.6, hy = d.ry + Math.cos(t * .9 + b.ph * 1.3) * 1.3;
+        b.vx += (hx - b.x) * d.k; b.vy += (hy - b.y) * d.k;
+        if (M.on && sp > .35) { const [x0, y0, w, h] = rect(b), dx = x0 + w / 2 - M.x, dy = y0 + h / 2 - M.y, dd = Math.hypot(dx, dy) || 1;
+          if (dd < R) { const f = (1 - dd / R) ** 2, g = Math.min(1, sp / 12), m = d.k > .2 ? .25 : 1; b.vx += (dx / dd * 6 * g + M.vx * .3) * f * m; b.vy += (dy / dd * 6 * g + M.vy * .3) * f * m; } }
+      }
+      for (let a = 0; a < bodies.length; a++) for (let c = a + 1; c < bodies.length; c++) {
+        const A = bodies[a], B = bodies[c]; if (A.o < .3 || B.o < .3) continue; const ra = rect(A), rb = rect(B);
+        const ox = Math.min(ra[0] + ra[2], rb[0] + rb[2]) - Math.max(ra[0], rb[0]), oy = Math.min(ra[1] + ra[3], rb[1] + rb[3]) - Math.max(ra[1], rb[1]);
+        if (ox <= 0 || oy <= 0) continue;
+        const wa = A.d.k > .2 ? .15 : 1, wb = B.d.k > .2 ? .15 : 1;
+        if (oy < ox) { const s = (ra[1] + ra[3] / 2 < rb[1] + rb[3] / 2 ? -1 : 1) * oy * .14; A.vy += s * wa; B.vy -= s * wb; }
+        else { const s = (ra[0] + ra[2] / 2 < rb[0] + rb[2] / 2 ? -1 : 1) * ox * .14; A.vx += s * wa; B.vx -= s * wb; }
+      }
+      for (const b of bodies) { b.vx *= .76; b.vy *= .76; b.x += b.vx; b.y += b.vy;
+        const dx = b.x - b.d.rx, dy = b.y - b.d.ry, dd = Math.hypot(dx, dy); if (dd > 150) { b.x = b.d.rx + dx / dd * 150; b.y = b.d.ry + dy / dd * 150; b.vx *= .5; b.vy *= .5; } }
+    }
+    for (const b of bodies) b.s += ((b.d.i != null && (b.d.i === hover || b.d.i === focus) ? 1.1 : 1) - b.s) * (reduce ? 1 : .22);
+    LH = [];
+    for (const b of bodies) {
+      const d = b.d, [x, y, w, h] = rect(b), al = d.a * b.o, hot = d.i != null && d.i === hover;
+      if (d.line && Math.hypot(b.x - d.rx, b.y - d.ry) > 9) { const px = Math.max(x, Math.min(x + w, d.ax)), py = Math.max(y, Math.min(y + h, d.ay));
+        cx.globalAlpha = .45 * al; cx.strokeStyle = d.color; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(d.ax, d.ay); cx.lineTo(px, py); cx.stroke(); }
+      if (d.box) { cx.globalAlpha = (hot ? .95 : .78) * al; cx.fillStyle = hot ? 'rgba(46,24,17,.95)' : 'rgba(14,9,8,.74)'; cx.beginPath(); if (cx.roundRect) cx.roundRect(x, y, w, h, 5 * b.s); else cx.rect(x, y, w, h); cx.fill();
+        if (hot) { cx.globalAlpha = .8 * al; cx.strokeStyle = '#ff8a5c'; cx.lineWidth = 1; cx.stroke(); } }
+      cx.globalAlpha = al; cx.fillStyle = d.color; cx.font = d.font; cx.textAlign = d.align; if ('letterSpacing' in cx) cx.letterSpacing = d.track ? '1px' : '0px';
+      if (b.s !== 1) { cx.save(); cx.translate(b.x, b.y); cx.scale(b.s, b.s); cx.fillText(d.text, 0, 0); cx.restore(); } else cx.fillText(d.text, b.x, b.y);
+      if (d.i != null && b.o > .5) LH.push([x, y, w, h, d.i]);
+    }
+    if ('letterSpacing' in cx) cx.letterSpacing = '0px'; cx.textAlign = 'left';
+  }
+
   const shade = c => { const v = parseInt(c.slice(1), 16), f = .38; return `rgb(${((v >> 16) & 255) * f | 0},${((v >> 8) & 255) * f | 0},${(v & 255) * f | 0})`; };
   // orientation gizmo, bottom right
   function drawGizmo() {
@@ -445,6 +544,7 @@
       cv.style.cursor = drag.orbit ? 'grabbing' : drag.pan ? 'move' : 'grabbing';
     });
     cv.addEventListener('pointermove', e => {
+      { const now = performance.now(), dt = Math.max(8, now - M.t); if (M.on && now - M.t < 120) { M.vx = M.vx * .4 + (e.offsetX - M.x) / dt * 16 * .6; M.vy = M.vy * .4 + (e.offsetY - M.y) / dt * 16 * .6; } M.x = e.offsetX; M.y = e.offsetY; M.on = true; M.t = now; }
       if (pts.has(e.pointerId)) pts.set(e.pointerId, [e.offsetX, e.offsetY]);
       if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) zoom(d / pinch); pinch = d; return; }
       const far = down && Math.hypot(e.offsetX - down[0], e.offsetY - down[1]) > 4;
@@ -460,7 +560,7 @@
       drag = null; down = null; cv.style.cursor = view === '2d' ? 'move' : 'grab';
     };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-    cv.addEventListener('pointerleave', () => { if (!drag) { hover = -1; if (focus < 0) tip.hidden = true; } });
+    cv.addEventListener('pointerleave', () => { M.on = false; if (!drag) { hover = -1; if (focus < 0) tip.hidden = true; } });
     const zoom = f => { cam.k = Math.min(8, Math.max(.12, cam.k * f)); if (moved !== 'fly') moved = true; };
     cv.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015)); }, { passive: false });
     cv.addEventListener('dblclick', e => { const i = pick(e.offsetX, e.offsetY); if (i >= 0) { setFocus(i); cam.k = Math.max(cam.k, 2.2); } });
@@ -507,6 +607,6 @@
   function info(id) { const i = G.ix[id]; if (i == null) return null; return { ...G.N[i], nbrs: (adj[i] || []).map(j => G.N[j]) }; }
   function select(id) { const i = id == null ? -1 : G.ix[id]; if (i == null) return false; setFocus(i); if (i >= 0) cam.k = Math.max(cam.k, 1.6); return true; }
   function setInset(px) { IR = px; }
-  function setInsets(o) { IL = o.l || 0; IR = o.r || 0; IT = o.t || 0; IB = o.b || 0; }
+  let LL = 0; function setInsets(o) { IL = o.l || 0; IR = o.r || 0; IT = o.t || 0; IB = o.b || 0; LL = o.ll ?? IL; }
   window.SysGraph = { get cam() { return { ...cam }; }, mount, setInset, setInsets, update, build, layoutCore, clusters: CL, info, select, set onSelect(f) { onSel = f; }, get focus() { return focus >= 0 ? G.N[focus].id : null; } };
 })();

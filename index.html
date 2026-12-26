@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MLOps SRE playground</title>
+<title>Area XVI</title>
 <meta name="claude:search" content="An on-call simulator for an ML model serving system: a fraud-scoring API on a 1,024-node GPU fleet (or a 4-node cluster). A rotatable 3D force-directed graph of the whole system with an inspector that drills down zone, rack, node and pod; collapsible side panels; a console dock with a bastion terminal (kubectl, exec into pods, ssh to nodes), logs, a rack heatmap and an agent orchestration view. Seven agent loops (HAProxy availability, hardening, alert tuning, capacity, release and change, an orchestrator, postmortem feedback). An optional Docker stack runs real HAProxy and mock model servers, plus the fleet on a real Kubernetes API with KWOK.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -575,11 +575,104 @@ header label.sub{font-size:13px}
   #pager{padding:8px 10px}
 }
 @media (max-width:760px) and (orientation:landscape){.side,.insp,.dock{height:calc(100vh - 140px)!important}}
+
+/* ---------- v4: 80% opacity windows over the full-window graph; type and motion ---------- */
+:root{--glass:rgba(17,11,9,.8);--ease:cubic-bezier(.2,.7,.2,1)}
+header,#pager,.side,.stage .gxbar,.insp,.dock,.mnav{background:var(--glass);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+#pager{background:rgba(64,20,11,.8)}
+.sidebar-top{background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
+.dpane,.dpane[data-p=map],.dtabs,.trow{background:transparent}
+.insp .ib,.insp .ih{background:transparent}
+/* type */
+body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;font-kerning:normal;font-optical-sizing:auto}
+h1,h2,h3,.spt,.sbt{letter-spacing:-.005em}
+header h1{font-size:24px;letter-spacing:.01em;display:flex;align-items:baseline;gap:10px}
+header h1 .h1s{font:600 11px/1 "Instrument Sans",system-ui,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#c9b8af}
+.sub,.gxsub,.sps,.asub{letter-spacing:.01em}
+.side .grp h3,.insp h4,.ih .k,.sbt{letter-spacing:.09em}
+code,pre,.term,kbd{font-feature-settings:"calt" 0,"liga" 0}
+/* motion: everything that responds to the pointer eases */
+button,select,input,a,.sp>summary,.rail button,.dtabs button,[data-ask]{transition:background-color .18s var(--ease),color .18s var(--ease),border-color .18s var(--ease),box-shadow .2s var(--ease),transform .18s var(--ease),opacity .18s var(--ease)}
+button:not(:disabled):hover{transform:translateY(-1px)}
+button:not(:disabled):active{transform:translateY(0) scale(.97);transition-duration:.06s}
+.dtabs button:hover,.dtabs button:active,.mnav button:hover{transform:none}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid #ff8a5c;outline-offset:2px;box-shadow:0 0 0 5px rgba(255,138,92,.18)}
+input:focus,select:focus{border-color:rgba(255,138,92,.7)}
+a{text-decoration-thickness:1px;text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+.sp>summary .spt{transition:color .18s var(--ease),letter-spacing .25s var(--ease)}
+.sp>summary:hover .spt{letter-spacing:.01em}
+.sp>summary .ic{transition:color .2s var(--ease),transform .3s var(--ease)}
+.sp>summary:hover .ic{transform:scale(1.12)}
+/* tabs: a sliding underline */
+.dtabs button[role=tab]{position:relative;color:#c9b8af}
+.dtabs button[role=tab]::after{content:"";position:absolute;left:12px;right:12px;bottom:2px;height:2px;border-radius:2px;background:#ff8a5c;transform:scaleX(0);transform-origin:50% 50%;transition:transform .28s var(--ease)}
+.dtabs button[role=tab]:hover{color:#fff}
+.dtabs button[role=tab][aria-selected=true]{color:#fff;border-bottom-color:transparent}
+.dtabs button[role=tab][aria-selected=true]::after{transform:scaleX(1)}
+.tab-ask::before{content:"✦";margin-right:6px;color:#ff8a5c;font-size:12px}
+/* fleet prompt */
+.dpane[data-p=ask]{display:flex;flex-direction:column}.dpane[data-p=ask][hidden]{display:none!important}#ask{display:flex;flex-direction:column;flex:1;min-height:0}
+.ask{flex:1;overflow:auto;padding:10px 14px;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin}
+.am{flex:none;max-width:min(760px,92%);padding:8px 12px;border-radius:10px;font-size:14px;line-height:1.5;animation:amIn .28s var(--ease)}
+.am.bot{background:rgba(255,255,255,.05);border:1px solid var(--gline);align-self:flex-start}
+.am.bot.ask{border-color:rgba(255,138,92,.5)}
+.am.you{background:rgba(255,138,92,.16);border:1px solid rgba(255,138,92,.35);align-self:flex-end;color:#fff}
+.am code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;background:rgba(0,0,0,.35);padding:1px 5px;border-radius:4px}
+.am pre{margin:6px 0 0;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:rgba(0,0,0,.35);color:#d8f5e6;padding:8px 10px;border-radius:6px;overflow:auto;max-height:260px;white-space:pre}
+.am ol{margin:4px 0 0;padding-left:20px}.am li{margin:3px 0}
+.asub{color:#bfaea5;font-size:13px}.abad{color:#ff9a85}
+.achips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.achips button{min-height:30px;padding:2px 10px;font-size:13px;font-weight:600;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid var(--gline);color:#f6efe9}
+.achips button:hover{background:rgba(255,138,92,.18);border-color:rgba(255,138,92,.6)}
+.arow{display:flex;gap:8px;align-items:center;padding:8px 10px;border-top:1px solid var(--gline)}
+.arow .ap{font:800 16px/1 "Sofia Sans Condensed",system-ui,sans-serif;color:#ff8a5c}
+.arow input{flex:1;min-height:40px;background:rgba(0,0,0,.3);border:1px solid var(--gline);border-radius:8px;color:#f6efe9;padding:6px 12px;font-size:15px}
+.arow button{min-height:40px;border-radius:8px;background:#f6efe9;color:#120d0b;border:0;padding:4px 16px}
+@keyframes amIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important}button:not(:disabled):hover{transform:none}}
+
+/* ---------- v5: calmer side panels ---------- */
+.dpane[data-p=ask]{padding:0}
+.sp>summary{padding:10px 14px;min-height:46px}
+.sps{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46%;color:#bfaea5}
+.spb{padding:2px 14px 16px 16px;display:grid;gap:12px}
+.spb>*{margin-top:0!important}
+.spb h3{margin-bottom:6px}
+/* status: three views */
+.stabs{display:flex;gap:4px;padding:3px;border-radius:9px;background:rgba(0,0,0,.25);border:1px solid var(--gline)}
+.stabs button{flex:1;min-height:30px;padding:2px 6px;font-size:12.5px;font-weight:600;border:0;border-radius:7px;background:transparent;color:#c9b8af}
+.stabs button:hover{color:#fff;transform:none}
+.stabs button[aria-selected=true]{background:rgba(246,239,233,.92);color:#120d0b}
+.spb[data-v=ov] .sys{display:none}
+.spb[data-v=ov] #figs>div:nth-child(n+5){display:none}
+.spb[data-v=path] .slo{display:none}
+.spb[data-v=all] .sys{display:block}
+.slo{display:grid;gap:8px}.slo>*{margin:0}
+.slo .big{font-size:38px}
+.slo .figs{margin:4px 0 0}
+.sys .flow{margin:0 0 10px}
+/* folding groups with an indented body */
+.side .grp{padding:2px 0 0;border:0;margin:0}
+.side .grp+.grp{border-top:1px solid var(--gline);padding-top:8px}
+.side .grp>h3{margin:0}
+.side .spb .gh{all:unset;box-sizing:border-box;display:flex;width:100%;align-items:center;gap:8px;min-height:32px;cursor:pointer;font:700 11.5px/1 "Instrument Sans",system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#c9b8af;border-radius:6px;transition:color .18s var(--ease)}
+.side .spb .gh:hover{color:#fff;transform:none}
+.gh:focus-visible{outline:2px solid #ff8a5c;outline-offset:2px}
+.gh::before{content:"";width:6px;height:6px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg) translate(-2px,-2px);transition:transform .25s var(--ease);flex:none}
+.grp.shut .gh::before{transform:rotate(-45deg)}
+.gh .gn{margin-left:auto;font-weight:600;letter-spacing:.02em;text-transform:none;color:#8f7f77}
+.gb{display:grid;gap:8px;margin:4px 0 6px 3px;padding:2px 0 2px 12px;border-left:1px solid rgba(255,236,226,.12)}
+.gb>.row{margin:0!important;gap:6px}
+.grp.shut .gb{display:none}
+.gb .sub,.gb .note{font-size:13px}
+.spb .agent{border-radius:8px;background:rgba(255,255,255,.035)}
+.spb ul{margin:0}
 </style>
 </head>
 <body>
 <header>
-  <h1>MLOps SRE playground</h1>
+  <h1>Area XVI <span class="h1s">ML on-call</span></h1>
   <div class="ctl">
     <label for="scen" class="sub" style="color:#ccc">Scenario</label>
     <select id="scen">
@@ -733,10 +826,11 @@ header label.sub{font-size:13px}
   <section class="dock" id="dock" aria-label="Console">
     <div class="dtabs" role="tablist" aria-label="Console">
       <div class="dgrip" id="dgrip" title="Drag to resize" aria-hidden="true"></div>
-      <button role="tab" data-t="term" aria-selected="true">Terminal</button><button role="tab" data-t="logs" aria-selected="false">Logs</button><button role="tab" data-t="map" aria-selected="false">Cluster map</button><button role="tab" data-t="orch" aria-selected="false">Orchestration</button><button role="tab" data-t="acts" aria-selected="false">Your response <span id="actn" class="dn"></span></button>
+      <button role="tab" data-t="ask" aria-selected="false" class="tab-ask">Ask the fleet</button><button role="tab" data-t="term" aria-selected="false">Terminal</button><button role="tab" data-t="logs" aria-selected="false">Logs</button><button role="tab" data-t="map" aria-selected="false">Cluster map</button><button role="tab" data-t="orch" aria-selected="false">Orchestration</button><button role="tab" data-t="acts" aria-selected="false">Your response <span id="actn" class="dn"></span></button>
       <button id="dmin" class="dmin" aria-expanded="true" title="Collapse or expand the console">Collapse</button>
     </div>
-    <div class="dpane" data-p="term"><div id="term"></div></div>
+    <div class="dpane" data-p="ask" hidden><div id="ask"></div></div>
+    <div class="dpane" data-p="term" hidden><div id="term"></div></div>
     <div class="dpane" data-p="logs" hidden><div class="section">
     <div class="row" style="justify-content:space-between"><span class="sub">Cluster and agent logs, newest first</span><input id="logq" type="search" placeholder="Filter, e.g. OOM or node-3" aria-label="Filter logs"></div>
     <ul id="logs"></ul>
@@ -767,6 +861,7 @@ header label.sub{font-size:13px}
 <script src="ui/term.js"></script>
 <script src="ui/live.js"></script>
 <script src="ui/inspect.js"></script>
+<script src="ui/ask.js"></script>
 <script src="ui/orchview.js"></script>
 <script>
 {
@@ -1508,13 +1603,14 @@ const ui=(()=>{let st={};try{st=JSON.parse(localStorage.getItem('sim-ui3')||'{}'
     const m=mob(),sl=m?0:side.getBoundingClientRect().right,iw=m||insp.hidden?0:insp.offsetWidth+g,db=m?0:dock.offsetHeight+g;
     root.style.setProperty('--sl',sl+'px');root.style.setProperty('--ir',iw+'px');root.style.setProperty('--db',db+'px');
     const bar=document.querySelector('.stage .gxbar').getBoundingClientRect();
-    SysGraph.setInsets(m?{l:0,r:0,t:bar.bottom+8,b:76}:{l:sl+g,r:iw+g,t:bar.bottom+g,b:db+g+18});
+    // the graph fits the whole window (panels are see-through); labels stay clear of the sidebar
+    SysGraph.setInsets(m?{l:0,r:0,t:hh+ph,b:70,ll:8}:{l:0,r:0,t:hh+ph+g,b:db+16,ll:sl+g});
   }
   const ro=new ResizeObserver(()=>layout());for(const e of [document.querySelector('header'),$('pager'),side,insp,dock,document.querySelector('.stage .gxbar')])ro.observe(e);
   addEventListener('resize',layout);
   function tab(t){for(const b of tabs){const on=b.dataset.t===t;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;}for(const p of dock.querySelectorAll('.dpane'))p.hidden=p.dataset.p!==t;st.tab=t;save();if(dock.classList.contains('min'))mini(false);
     if(mob())sheet('dock');
-    if(t==='map'&&S)render();if(t==='orch'&&window.OrchView)OrchView.draw(S,true);if(t==='term'&&!mob())setTimeout(()=>{const i=$('tin');if(i)i.focus();},0);}
+    if(t==='map'&&S)render();if(t==='orch'&&window.OrchView)OrchView.draw(S,true);if(t==='term'&&!mob())setTimeout(()=>{const i=$('tin');if(i)i.focus();},0);if(t==='ask'&&!mob())setTimeout(()=>{const i=$('ain');if(i)i.focus();},0);}
   function mini(v){dock.classList.toggle('min',v);$('dmin').textContent=v?'Expand':'Collapse';$('dmin').setAttribute('aria-expanded',!v);st.min=v;save();layout();}
   dock.querySelector('.dtabs').addEventListener('click',e=>{const b=e.target.closest('[role=tab]');if(!b)return;if(b.dataset.t===st.tab&&!dock.classList.contains('min')&&!mob()){mini(true);return;}tab(b.dataset.t);});
   dock.querySelector('.dtabs').addEventListener('keydown',e=>{const i=tabs.indexOf(document.activeElement);if(i<0)return;const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(d){e.preventDefault();const n=tabs[(i+d+tabs.length)%tabs.length];n.focus();tab(n.dataset.t);}});
@@ -1527,6 +1623,19 @@ const ui=(()=>{let st={};try{st=JSON.parse(localStorage.getItem('sim-ui3')||'{}'
   for(const d of panels){if(st.open&&d.dataset.k in st.open)d.open=st.open[d.dataset.k];
     d.addEventListener('toggle',()=>{st.open=st.open||{};st.open[d.dataset.k]=d.open;if(d.open&&one)for(const o of panels)if(o!==d&&o.open){o.open=false;st.open[o.dataset.k]=false;}save();if(d.open&&S)render();railMark();});}
   if(one){const op=panels.filter(d=>d.open);op.slice(1).forEach(d=>d.open=false);}
+  // groups inside panels fold under small headings; the first in each panel starts open
+  st.grp=st.grp||{};
+  for(const g of document.querySelectorAll('.side .grp')){const h=g.querySelector(':scope>h3');if(!h)continue;
+    const p=g.closest('.sp'),key=(p?p.dataset.k:'')+':'+h.textContent.trim(),first=p&&p.querySelector('.grp')===g;
+    const b=document.createElement('button');b.type='button';b.className='gh';b.innerHTML=`<span>${h.innerHTML}</span>`;h.replaceChildren(b);
+    const body=document.createElement('div');body.className='gb';while(h.nextSibling)body.append(h.nextSibling);g.append(body);
+    const set=v=>{g.classList.toggle('shut',!v);b.setAttribute('aria-expanded',v);};set(key in st.grp?st.grp[key]:first);
+    b.onclick=()=>{const v=g.classList.contains('shut');set(v);st.grp[key]=v;save();};}
+  // status: overview, request path, or every signal
+  {const sb=document.querySelector('.sp[data-k=status] .spb');if(sb){const seg=document.createElement('div');seg.className='stabs';seg.setAttribute('role','tablist');seg.setAttribute('aria-label','Status view');
+    seg.innerHTML=[['ov','Overview'],['path','Request path'],['all','All signals']].map(([v,t])=>`<button type="button" role="tab" data-v="${v}">${t}</button>`).join('');sb.prepend(seg);
+    const sv=v=>{sb.dataset.v=v;for(const b of seg.children)b.setAttribute('aria-selected',b.dataset.v===v);st.sv=v;save();};
+    seg.addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(b)sv(b.dataset.v);});sv(st.sv||'ov');}}
   $('spone').onclick=()=>setOne(!one);
   $('spwide').onclick=()=>{const v=!side.classList.contains('wide');side.classList.toggle('wide',v);$('spwide').setAttribute('aria-pressed',v);st.wide=v;save();layout();};
   if(st.wide){side.classList.add('wide');$('spwide').setAttribute('aria-pressed',true);}
@@ -1544,6 +1653,7 @@ const ui=(()=>{let st={};try{st=JSON.parse(localStorage.getItem('sim-ui3')||'{}'
   requestAnimationFrame(layout);
   return {tab,panel,mini,layout,sheet:k=>{if(document.body.dataset.sheet!==k)sheet(k);}};})();
 OrchView.mount($('orchv'),{S:()=>S,clock,alerts});
+Ask.mount($('ask'),{S:()=>S,alerts,approve:(id,key)=>{Agents.approve(S,api,id,key);render();},dismiss:(id,key)=>{Agents.dismiss(S,api,id,key);render();},setMode:mode=>{for(const m of Agents.mods)Agents.setMode(S,m.id,mode);render();},select:id=>{SysGraph.select(id);if(window.Inspector)Inspector.select(id);}});
 Inspector.mount($('insp'),{S:()=>S,memOf,openPanel:ui.panel,openTab:ui.tab,run:cmd=>{ui.tab('term');Term.exec(cmd);}});Agents.bind($('agents'),()=>S,api,()=>render());Orchestrator.bind($('reports'),()=>S);
 document.querySelector('.agents>.agall').addEventListener('click',e=>{const m=e.target.dataset&&e.target.dataset.all;if(!m||!S)return;for(const a of Agents.mods)Agents.setMode(S,a.id,m,'set by on-call');render();});
 const boot=d=>{S=d&&d.hist&&d.nodes&&d.changes&&d.ag&&d.lb&&d.sec&&d.obs&&d.orch&&d.orch.arc&&d.orch.arc.lessons&&Agents.mods.every(m=>d.ag[m.id])&&d.pmx?d:warm(fresh(),80);if(S.K==null){S.K=1;S.size='small';}SIZE=S.size;Orchestrator.restore(S);render();requestAnimationFrame(frame);};

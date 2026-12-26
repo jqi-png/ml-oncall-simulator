@@ -298,5 +298,12 @@ Keys: ↑ ↓ history · Tab completes commands, pods and nodes · Ctrl+L clears
   }
   // run as if typed at the bastion in the simulator context (the inspector's buttons use this)
   async function exec(line) { const c = ctx, k = kctx; ctx = null; kctx = 'sim'; try { await run(line); } finally { ctx = c; kctx = k; pr.textContent = prompt(); } }
-  window.Term = { mount, run: l => run(l), exec, get ctx() { return ctx; }, get kctx() { return kctx; } };
+  // run as if typed at the bastion and return the output instead of printing it (the fleet prompt uses this)
+  async function capture(line) {
+    const c = ctx, k = kctx; ctx = null; kctx = 'sim';
+    try { const parts = split(line), first = words(parts[0]); let r = bastion(first, parts[0]); if (r && r.then) r = await r;
+      for (const f of parts.slice(1)) r = filter(String(r ?? ''), words(f)); const s = S(); if (s.scen && !s.pm && env.look) env.look(line); return String(r ?? ''); }
+    catch (e) { return 'error: ' + e.message; } finally { ctx = c; kctx = k; }
+  }
+  window.Term = { mount, run: l => run(l), exec, capture, get ctx() { return ctx; }, get kctx() { return kctx; } };
 })();
