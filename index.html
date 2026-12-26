@@ -7,7 +7,7 @@
 <meta name="claude:search" content="An on-call simulator for an ML model serving system: a fraud-scoring API on a 1,024-node GPU fleet (or a 4-node cluster). A rotatable 3D force-directed graph of the whole system with an inspector that drills down zone, rack, node and pod; collapsible side panels; a console dock with a bastion terminal (kubectl, exec into pods, ssh to nodes), logs, a rack heatmap and an agent orchestration view. Seven agent loops (HAProxy availability, hardening, alert tuning, capacity, release and change, an orchestrator, postmortem feedback). An optional Docker stack runs real HAProxy and mock model servers, plus the fleet on a real Kubernetes API with KWOK.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Sofia+Sans+Condensed:wght@700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Instrument+Sans:wght@400;500;600;700&family=Sofia+Sans+Condensed:wght@700;800&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#0b0b0b,#f3ece8);--mute:light-dark(#5c5552,#a89a93);--em:light-dark(#0f7b52,#3fcf8e);--pk:light-dark(#fff0ea,#2b1611);--hot:light-dark(#e23d12,#ff6a3d);--pan:light-dark(#fff,#1a1310);--rule:light-dark(#e2dad5,#3a2d28);--soft:light-dark(#f7f4f2,#1d1512);--bar:light-dark(#0b0b0b,#f3ece8);--ok:light-dark(#fff,#120d0b)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -668,9 +668,216 @@ a:hover{text-decoration-thickness:2px}
 .gb .sub,.gb .note{font-size:13px}
 .spb .agent{border-radius:8px;background:rgba(255,255,255,.035)}
 .spb ul{margin:0}
+
+/* ---------- v6: see-through windows ---------- */
+:root{--glass:rgba(17,11,9,.56)}
+header,#pager,.side,.stage .gxbar,.insp,.dock,.mnav{background:var(--glass);-webkit-backdrop-filter:blur(1.5px) saturate(1.1);backdrop-filter:blur(1.5px) saturate(1.1)}
+header{background:rgba(17,11,9,.6)}
+#pager{background:rgba(70,22,12,.62)}
+.side,.insp,.dock,.stage .gxbar,#pager,header{text-shadow:0 1px 2px rgba(0,0,0,.75)}
+.side button,.insp button,.dock button,.stage .gxbar button,.achips button{text-shadow:none}
+#term,.dpane #term,.term,.trow,.ask,.arow{background:transparent!important}
+.am.bot{background:rgba(255,255,255,.04)}
+.am pre,.agent details pre,#ltrace,#out,.dpane pre{background:rgba(0,0,0,.32)!important}
+.spb .hop,.side .agent,.insp .ib>*{background:rgba(255,255,255,.03)}
+.dock.min{background:rgba(17,11,9,.5)}
+.side .sp{scroll-margin-top:56px}
+
+/* ======================================================================================
+   v7: the flight deck. Deep space behind, instrument glass in front: cool cyan light,
+   hairline frames with corner brackets, faint scan lines, a HUD typeface for every label.
+   ====================================================================================== */
+:root{
+  --hud:#6cf0ff;--hud2:#9b8cff;--hudd:rgba(108,240,255,.55);--hudf:rgba(108,240,255,.16);--hudg:rgba(108,240,255,.07);
+  --ink:#e6f3ff;--mute:#8ea7c2;--glass:rgba(5,11,24,.52);--gline:rgba(120,210,255,.17);
+  --hf:"Chakra Petch","Sofia Sans Condensed",system-ui,sans-serif;
+  color-scheme:dark;
+}
+html,body{background:#010309}
+body{color:var(--ink);font-family:"Instrument Sans",system-ui,sans-serif}
+::selection{background:rgba(108,240,255,.35);color:#fff}
+*{scrollbar-color:rgba(108,240,255,.25) transparent}
+
+/* glass */
+header,#pager,.side,.stage .gxbar,.insp,.dock,.mnav{
+  background:linear-gradient(180deg,rgba(12,24,48,.58),rgba(4,9,22,.48));
+  border:1px solid var(--gline);
+  box-shadow:inset 0 1px 0 rgba(160,230,255,.08),inset 0 0 40px rgba(108,240,255,.03),0 16px 50px rgba(0,0,0,.5),0 0 30px rgba(108,240,255,.04);
+  -webkit-backdrop-filter:blur(2px) saturate(1.2);backdrop-filter:blur(2px) saturate(1.2);
+  text-shadow:0 1px 2px rgba(0,0,0,.8);
+}
+header{border-width:0 0 1px;background:linear-gradient(180deg,rgba(6,14,32,.7),rgba(3,8,20,.45))}
+header::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:linear-gradient(90deg,transparent,var(--hud) 30%,var(--hud2) 70%,transparent);opacity:.55}
+#pager{background:linear-gradient(180deg,rgba(70,14,30,.6),rgba(30,6,16,.5));border-color:rgba(255,110,120,.35);box-shadow:0 0 24px rgba(255,80,100,.12),inset 0 0 30px rgba(255,80,100,.06)}
+#pager .msg{color:#ffe6ea}
+#pager .msg b:first-child{font-family:var(--hf);letter-spacing:.06em;text-transform:uppercase;color:#ff9aa6}
+/* scan lines on the instruments */
+.insp,.dock,.side{background-image:repeating-linear-gradient(0deg,rgba(150,220,255,.022) 0 1px,transparent 1px 3px),linear-gradient(180deg,rgba(12,24,48,.58),rgba(4,9,22,.48))}
+/* corner brackets */
+.insp::after,.dock::after,.stage .gxbar::after,#pager::after{content:"";position:absolute;inset:-1px;pointer-events:none;border-radius:inherit;opacity:.9;
+  background:
+   linear-gradient(var(--hud),var(--hud)) left top/16px 1.5px no-repeat,linear-gradient(var(--hud),var(--hud)) left top/1.5px 16px no-repeat,
+   linear-gradient(var(--hud),var(--hud)) right top/16px 1.5px no-repeat,linear-gradient(var(--hud),var(--hud)) right top/1.5px 16px no-repeat,
+   linear-gradient(var(--hud),var(--hud)) left bottom/16px 1.5px no-repeat,linear-gradient(var(--hud),var(--hud)) left bottom/1.5px 16px no-repeat,
+   linear-gradient(var(--hud),var(--hud)) right bottom/16px 1.5px no-repeat,linear-gradient(var(--hud),var(--hud)) right bottom/1.5px 16px no-repeat;
+  filter:drop-shadow(0 0 4px rgba(108,240,255,.6))}
+#pager::after{--hud:#ff8a96}
+.side{border-left:1px solid rgba(108,240,255,.45);box-shadow:inset 1px 0 0 rgba(108,240,255,.12),-1px 0 18px rgba(108,240,255,.12),0 16px 50px rgba(0,0,0,.5)}
+.sidebar-top{background:rgba(4,10,24,.88)!important;-webkit-backdrop-filter:blur(8px)!important;backdrop-filter:blur(8px)!important;border-bottom:1px solid var(--gline)}
+
+/* the HUD typeface for every label, heading and readout */
+h1,h2,h3,h4,.spt,.sbt,.gh,.stabs button,.dtabs button,header .ctl button,header .ctl select,header label,.stage .gxctl button,.rail button,
+.big,.figs b,.hop strong,.hop small,.ch .v,#clock,.kind,.insp h3,.insp h4,.chip,.tag,.mnav button,.achips button,.arow button{font-family:var(--hf)!important}
+header h1{font:700 22px/1 var(--hf);letter-spacing:.22em;text-transform:uppercase;color:#f2fbff;text-shadow:0 0 18px rgba(108,240,255,.55),0 0 2px rgba(108,240,255,.9)}
+header h1 .h1s{font:600 10.5px/1 var(--hf);letter-spacing:.32em;color:var(--hud);opacity:.85;text-shadow:none}
+#clock{color:var(--hud);font-weight:600;letter-spacing:.12em;text-shadow:0 0 10px rgba(108,240,255,.6)}
+header label.sub{color:var(--mute)!important;font-size:11px;letter-spacing:.2em;text-transform:uppercase}
+.spt{font-weight:600;letter-spacing:.06em;text-transform:uppercase;font-size:14px}
+.sp[open]>summary .spt{color:#fff;text-shadow:0 0 12px rgba(108,240,255,.45)}
+.sbt,.side .spb .gh,.ih .k,.kind,.insp h4{color:var(--hud)!important;opacity:.85;letter-spacing:.22em!important}
+.side .spb .gh:hover{opacity:1;text-shadow:0 0 10px rgba(108,240,255,.6)}
+.big{color:#fff;text-shadow:0 0 24px rgba(108,240,255,.35);letter-spacing:.02em}
+.figs b,.hop strong{letter-spacing:.03em}
+.figs span,.hop small,.sub,.note,.gst,.sps,.asub{color:var(--mute)}
+.gst{font-family:var(--hf);letter-spacing:.08em;font-size:11px;text-transform:uppercase;color:rgba(142,167,194,.85)}
+
+/* controls */
+button,select,input{border-radius:4px}
+header .ctl button,header .ctl select,.stage .gxctl button,.stage .gxctl input,.side button,.insp button,.dock button:not([role=tab]),.achips button,.mnav button,.rail button{
+  background:linear-gradient(180deg,rgba(108,240,255,.07),rgba(108,240,255,.02));border:1px solid rgba(120,210,255,.24);color:#dff3ff;text-shadow:none;letter-spacing:.04em}
+header .ctl button:hover,.stage .gxctl button:hover,.side button:hover,.insp button:hover,.dock button:not([role=tab]):hover,.achips button:hover,.mnav button:hover,.rail button:hover{
+  border-color:var(--hudd);color:#fff;box-shadow:0 0 0 1px rgba(108,240,255,.18),0 0 16px rgba(108,240,255,.22);background:linear-gradient(180deg,rgba(108,240,255,.16),rgba(108,240,255,.04))}
+header .ctl button[aria-pressed=true],.stage .gxctl button[aria-pressed=true],.side button[aria-pressed=true],.stabs button[aria-selected=true],.mnav button[aria-pressed=true],.side button.sm[aria-pressed=true]{
+  background:linear-gradient(180deg,#9ef7ff,#3fcde8)!important;color:#021220!important;border-color:#9ef7ff!important;box-shadow:0 0 18px rgba(108,240,255,.45),inset 0 1px 0 rgba(255,255,255,.6)}
+#go{background:linear-gradient(180deg,rgba(108,240,255,.28),rgba(108,240,255,.08));border-color:var(--hudd);clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);padding-inline:18px;letter-spacing:.14em;text-transform:uppercase}
+select{background-color:rgba(4,12,26,.7)}
+select option,select optgroup{background:#050b18;color:#e6f3ff}
+input,select{border-color:rgba(120,210,255,.24)}
+input:focus,select:focus{border-color:var(--hud);box-shadow:0 0 0 3px rgba(108,240,255,.15),0 0 14px rgba(108,240,255,.25)}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible,.side .spb .gh:focus-visible{outline:2px solid var(--hud);outline-offset:2px;box-shadow:0 0 0 5px rgba(108,240,255,.18)}
+a{color:var(--hud)}
+#pager a.live{color:#ffd0d6}
+.sp>summary:hover{background:linear-gradient(90deg,rgba(108,240,255,.08),transparent)}
+.sp>summary .ic{color:var(--mute)}
+.sp[open]>summary .ic,.rail button.on{color:var(--hud)!important;filter:drop-shadow(0 0 5px rgba(108,240,255,.7))}
+.rail button.on{border-color:var(--hudd)}
+.sp{border-color:var(--gline)}
+.side .grp+.grp{border-color:var(--gline)}
+.gb{border-left-color:rgba(108,240,255,.22)}
+.stabs{background:rgba(2,8,20,.5);border-color:var(--gline)}
+.stabs button{color:var(--mute)}
+.meter{background:rgba(108,240,255,.08);border-color:rgba(108,240,255,.25);border-radius:2px;overflow:hidden}
+.meter b{background:linear-gradient(90deg,#3fcde8,#9ef7ff)!important;box-shadow:0 0 12px rgba(108,240,255,.7)}
+.spb .hop{border-color:var(--gline);background:linear-gradient(180deg,rgba(108,240,255,.05),rgba(108,240,255,.01))!important}
+.spb .hop.bad,.spb .hop.warn{border-color:rgba(255,120,120,.5)!important;background:rgba(255,60,80,.08)!important}
+#alerts li{border-color:rgba(255,190,90,.3);background:rgba(255,170,60,.06);border-radius:4px}
+.pipe .tag{border-color:var(--gline);background:rgba(108,240,255,.05)}
+.pipe .tag.on{background:linear-gradient(180deg,#9ef7ff,#3fcde8);color:#021220;border-color:#9ef7ff}
+
+/* console tabs */
+.dtabs{border-bottom:1px solid var(--gline)!important}
+.dtabs button[role=tab]{color:var(--mute);letter-spacing:.14em;text-transform:uppercase;font-size:12.5px;font-weight:600}
+.dtabs button[role=tab]:hover{color:#fff}
+.dtabs button[role=tab][aria-selected=true]{color:#fff;text-shadow:0 0 12px rgba(108,240,255,.7)}
+.dtabs button[role=tab]::after{background:linear-gradient(90deg,transparent,var(--hud),transparent);height:2px;box-shadow:0 0 10px var(--hud)}
+.tab-ask::before{color:var(--hud);text-shadow:0 0 8px var(--hud)}
+#dmin{letter-spacing:.14em;text-transform:uppercase;font-size:12px}
+.term{color:#cfeefe}
+.term .tc{color:var(--hud)}
+.trow{border-top:1px solid var(--gline)!important}
+.trow .tp{color:var(--hud)}
+#tin,#ain{caret-color:var(--hud)}
+.dpane .trow input,.arow input{border:1px solid rgba(108,240,255,.35);background:rgba(2,8,20,.45)!important;border-radius:4px}
+.arow .ap{color:var(--hud);text-shadow:0 0 8px var(--hud)}
+.arow button{background:linear-gradient(180deg,#9ef7ff,#3fcde8);color:#021220;font-family:var(--hf);letter-spacing:.12em;text-transform:uppercase}
+.am.bot{border-color:var(--gline);background:linear-gradient(180deg,rgba(108,240,255,.06),rgba(108,240,255,.02))}
+.am.bot.ask{border-color:rgba(255,190,90,.5);box-shadow:0 0 18px rgba(255,170,60,.1)}
+.am.you{background:rgba(155,140,255,.14);border-color:rgba(155,140,255,.4)}
+.am pre{color:#bff6ff}
+.achips button{border-radius:999px}
+
+/* inspector */
+.insp{border-radius:6px}
+.insp .ih h3{letter-spacing:.06em;color:#fff;text-shadow:0 0 14px rgba(108,240,255,.4)}
+.insp a{color:var(--hud)}
+.chip{border-radius:3px;letter-spacing:.08em;text-transform:uppercase;font-size:11px}
+
+/* graph chrome */
+.stage .gxbar{border-radius:6px}
+.stage .gx h2{letter-spacing:.16em;text-transform:uppercase;font-size:15px;color:#f2fbff;text-shadow:0 0 12px rgba(108,240,255,.5)}
+.gxc canvas{cursor:crosshair}
+.gtip{background:rgba(4,10,24,.86)!important;border:1px solid var(--hudd)!important;box-shadow:0 0 20px rgba(108,240,255,.2);color:var(--ink);border-radius:4px;font-size:13px}
+
+/* panels breathe in */
+.sp[open]>.spb{animation:spIn .38s var(--ease)}
+@keyframes spIn{from{opacity:0;transform:translateY(-6px);filter:blur(2px)}to{opacity:1;transform:none;filter:none}}
+.insp .ib{animation:spIn .3s var(--ease)}
+@media (prefers-reduced-motion:reduce){.sp[open]>.spb,.insp .ib{animation:none}}
+
+.insp .crumb{color:var(--mute)}
+.insp .crumb button,.insp .crumb button:hover{background:none!important;border:0!important;box-shadow:none!important;color:var(--hud)!important;text-decoration:none;font-family:var(--hf)!important;letter-spacing:.06em}
+.insp .crumb button:hover{text-shadow:0 0 10px rgba(108,240,255,.8)}
+.stage .gxctl{gap:5px}
+.stage .gxctl button{letter-spacing:.02em!important;padding:2px 8px;font-size:12.5px}
+.stage .gxctl #gq{width:150px}
+@media (max-width:1560px){.stage .gx h2{display:none}}
+.am.bot{display:block}
+
+/* boot sequence */
+#boot{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 45%,rgba(10,24,52,.92),rgba(1,3,9,.97) 70%);transition:opacity .6s var(--ease),filter .6s var(--ease)}
+#boot.gone{opacity:0;filter:blur(6px);pointer-events:none}
+.bt{position:relative;text-align:center;font-family:var(--hf);color:#dff6ff}
+.bt-ring{position:absolute;left:50%;top:38px;width:360px;height:360px;margin:-180px 0 0 -180px;border-radius:50%;border:1px solid rgba(108,240,255,.25);box-shadow:0 0 60px rgba(108,240,255,.12),inset 0 0 60px rgba(108,240,255,.08);animation:btRing 2.6s var(--ease) both}
+.bt-ring::before,.bt-ring::after{content:"";position:absolute;inset:18px;border-radius:50%;border:1px dashed rgba(108,240,255,.3);animation:btSpin 9s linear infinite}
+.bt-ring::after{inset:-14px;border:1px solid transparent;border-top-color:var(--hud);border-right-color:rgba(108,240,255,.4);animation-duration:2.2s;filter:drop-shadow(0 0 6px var(--hud))}
+.bt-logo{position:relative;font-weight:700;font-size:54px;letter-spacing:.5em;margin-right:-.5em;color:#fff;text-shadow:0 0 30px rgba(108,240,255,.8),0 0 4px var(--hud);animation:btLogo 1.4s var(--ease) both}
+.bt-sub{position:relative;margin-top:10px;font-size:12px;letter-spacing:.5em;color:var(--hud);animation:btFade .8s .5s both}
+.bt-l{position:relative;list-style:none;margin:34px auto 0;padding:0;text-align:left;width:300px;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#9fc4dc}
+.bt-l li{display:flex;justify-content:space-between;padding:3px 0;opacity:0;animation:btFade .35s both}
+.bt-l li::after{content:"OK";color:var(--hud);text-shadow:0 0 8px var(--hud)}
+.bt-l li:nth-child(1){animation-delay:.7s}.bt-l li:nth-child(2){animation-delay:1s}.bt-l li:nth-child(3){animation-delay:1.3s}.bt-l li:nth-child(4){animation-delay:1.6s}.bt-l li:nth-child(5){animation-delay:1.9s}
+.bt-bar{position:relative;margin:20px auto 0;width:300px;height:2px;background:rgba(108,240,255,.15);overflow:hidden}
+.bt-bar b{position:absolute;inset:0;background:linear-gradient(90deg,#3fcde8,#9ef7ff);box-shadow:0 0 12px var(--hud);transform-origin:left;animation:btBar 2.4s var(--ease) both}
+.bt-skip{position:relative;margin-top:16px;font-size:10px;letter-spacing:.3em;text-transform:uppercase;color:rgba(159,196,220,.5);animation:btFade .5s 1s both}
+@keyframes btRing{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
+@keyframes btSpin{to{transform:rotate(360deg)}}
+@keyframes btLogo{from{letter-spacing:1.4em;opacity:0;filter:blur(8px)}to{letter-spacing:.5em;opacity:1;filter:none}}
+@keyframes btFade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes btBar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+/* the deck slides in once booted */
+html:not(.booted) header,html:not(.booted) .side,html:not(.booted) .insp,html:not(.booted) .dock,html:not(.booted) .stage .gxbar,html:not(.booted) #pager{opacity:0}
+html.booted:not(.instant) header{animation:inTop .6s var(--ease) both}
+html.booted:not(.instant) #pager,html.booted:not(.instant) .stage .gxbar{animation:inTop .6s .1s var(--ease) both}
+html.booted:not(.instant) .side{animation:inLeft .7s .15s var(--ease) both}
+html.booted:not(.instant) .insp{animation:inRight .7s .25s var(--ease) both}
+html.booted:not(.instant) .dock{animation:inBottom .7s .3s var(--ease) both}
+@keyframes inTop{from{opacity:0;transform:translateY(-14px)}to{opacity:1;transform:none}}
+@keyframes inLeft{from{opacity:0;transform:translateX(-24px)}to{opacity:1;transform:none}}
+@keyframes inRight{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes inBottom{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}
+@media (max-width:760px){.bt-logo{font-size:34px}.bt-ring{width:260px;height:260px;margin:-130px 0 0 -130px}}
+
+/* rail tooltips glow out from the icons */
+.rail button{position:relative}
+.rail button::after{content:attr(aria-label);position:absolute;left:calc(100% + 12px);top:50%;transform:translate(-8px,-50%);opacity:0;pointer-events:none;white-space:nowrap;padding:5px 11px;border-radius:4px;
+  font:600 11.5px/1 var(--hf);letter-spacing:.14em;text-transform:uppercase;color:#e6f7ff;background:rgba(4,12,28,.9);border:1px solid var(--hudd);box-shadow:0 0 18px rgba(108,240,255,.25);transition:opacity .18s var(--ease),transform .25s var(--ease);z-index:30}
+.rail button:hover::after,.rail button:focus-visible::after{opacity:1;transform:translate(0,-50%)}
+/* magnetic controls: they lean toward the cursor */
+button{translate:var(--mgx,0) var(--mgy,0);transition-property:background-color,color,border-color,box-shadow,transform,opacity,translate}
 </style>
 </head>
 <body>
+<div id="boot" aria-hidden="true"><div class="bt">
+  <div class="bt-ring"></div>
+  <div class="bt-logo">AREA XVI</div><div class="bt-sub">ML ON-CALL · FLIGHT DECK</div>
+  <ol class="bt-l"><li>Star tracker aligned</li><li>Inference fleet · 1,024 nodes</li><li>Training fleet · 128 H100 nodes</li><li>Data lake · 4.5 PB on line</li><li>Seven agent loops on station</li></ol>
+  <div class="bt-bar"><b></b></div><div class="bt-skip">click or press any key</div>
+</div></div>
+<script>(function(){var b=document.getElementById('boot'),k='area16-boot';var skip=matchMedia('(prefers-reduced-motion: reduce)').matches;try{skip=skip||sessionStorage.getItem(k)}catch(e){}
+function done(){if(!b)return;b.classList.add('gone');document.documentElement.classList.add('booted');setTimeout(function(){b&&b.remove();b=null},700);try{sessionStorage.setItem(k,1)}catch(e){}}
+if(skip){b.remove();b=null;document.documentElement.classList.add('booted','instant');return}
+setTimeout(done,2600);addEventListener('pointerdown',done,{once:true});addEventListener('keydown',done,{once:true});})();</script>
+
 <header>
   <h1>Area XVI <span class="h1s">ML on-call</span></h1>
   <div class="ctl">
@@ -718,7 +925,7 @@ a:hover{text-decoration-thickness:2px}
 <aside class="side" id="side" aria-label="Panels">
   <div class="sidebar-top"><button id="sprail" class="ib" aria-expanded="true" title="Collapse the panels to icons" aria-label="Collapse the panels to icons"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M11 4 6 9l5 5"/></svg></button><span class="sbt">Panels</span><div class="row"><button id="spone" class="sm" aria-pressed="true" title="Keep one panel open at a time">One at a time</button><button id="spwide" class="sm" aria-pressed="false" title="Widen the panels">Wide</button></div></div>
   <nav class="rail" aria-label="Panels"><button data-rail="status" title="Status and SLOs" aria-label="Status and SLOs"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 9h3l2-5 3 10 2-5h4"/></svg></button><button data-rail="levers" title="Runbook levers" aria-label="Runbook levers"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 3v12M9 3v12M14 3v12"/><circle cx="4" cy="11" r="1.8"/><circle cx="9" cy="6" r="1.8"/><circle cx="14" cy="12" r="1.8"/></svg></button><button data-rail="metrics" title="Golden signals" aria-label="Golden signals"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 15V9M7.5 15V4M12 15v-5M16 15V7"/></svg></button><button data-rail="agents" title="Agent loops" aria-label="Agent loops"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M14.5 6.5A6 6 0 1 0 15 11"/><path d="M15 3v4h-4"/></svg></button><button data-rail="reports" title="Incident reports" aria-label="Incident reports"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 2.5h6l3 3V15.5H5z"/><path d="M7.5 9h4M7.5 12h4"/></svg></button><button data-rail="changes" title="Recent changes" aria-label="Recent changes"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="2.6"/><path d="M9 2v4.4M9 11.6V16"/></svg></button><button data-rail="inv" title="Investigate" aria-label="Investigate"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><circle cx="8" cy="8" r="4.6"/><path d="M11.5 11.5l4 4"/></svg></button><button data-rail="live" title="Live Docker stack" aria-label="Live Docker stack"><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 6 9 2.5 15.5 6v6L9 15.5 2.5 12z"/><path d="M2.5 6 9 9.5 15.5 6M9 9.5v6"/></svg></button></nav>
-  <details class="sp" data-k="status" open>
+  <details class="sp" data-k="status">
     <summary><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 9h3l2-5 3 10 2-5h4"/></svg><span class="spt">Status and SLOs</span><span class="sps" id="sum-status"></span></summary>
     <div class="spb"><div class="sys">
     <div class="flow" id="flow"></div>
@@ -735,7 +942,7 @@ a:hover{text-decoration-thickness:2px}
     <ul id="alerts"></ul>
   </div></div>
   </details>
-  <details class="sp" data-k="levers" open>
+  <details class="sp" data-k="levers">
     <summary><svg class="ic" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 3v12M9 3v12M14 3v12"/><circle cx="4" cy="11" r="1.8"/><circle cx="9" cy="6" r="1.8"/><circle cx="14" cy="12" r="1.8"/></svg><span class="spt">Runbook levers</span><span class="sps" id="sum-levers"></span></summary>
     <div class="spb">
     <div class="grp"><h3>Serving</h3>
@@ -1592,6 +1799,13 @@ function frame(ts){
 const HOT=window.claude?.hot;
 HOT?.snapshot?.(()=>S);
 SysGraph.mount($('gx'));
+
+/* magnetic controls: a button under the cursor leans toward it, then springs back */
+{let mg=null;const reduceM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ if(!reduceM&&typeof addEventListener==='function')addEventListener('pointermove',e=>{const b=e.target.closest&&e.target.closest('header button,.side button,.insp button,.dock button,.gxbar button,.mnav button,.achips button');
+  if(mg&&mg!==b){mg.style.removeProperty('--mgx');mg.style.removeProperty('--mgy');mg=null;}
+  if(!b||b.disabled)return;const r=b.getBoundingClientRect(),dx=(e.clientX-(r.left+r.width/2))/r.width,dy=(e.clientY-(r.top+r.height/2))/r.height;
+  b.style.setProperty('--mgx',(dx*Math.min(6,r.width*.08)).toFixed(1)+'px');b.style.setProperty('--mgy',(dy*3).toFixed(1)+'px');mg=b;},{passive:true});}
 /* console dock and sidebar */
 const ui=(()=>{let st={};try{st=JSON.parse(localStorage.getItem('sim-ui3')||'{}');}catch(e){}
   const save=()=>{try{localStorage.setItem('sim-ui3',JSON.stringify(st));}catch(e){}};
@@ -1604,7 +1818,7 @@ const ui=(()=>{let st={};try{st=JSON.parse(localStorage.getItem('sim-ui3')||'{}'
     root.style.setProperty('--sl',sl+'px');root.style.setProperty('--ir',iw+'px');root.style.setProperty('--db',db+'px');
     const bar=document.querySelector('.stage .gxbar').getBoundingClientRect();
     // the graph fits the whole window (panels are see-through); labels stay clear of the sidebar
-    SysGraph.setInsets(m?{l:0,r:0,t:hh+ph,b:70,ll:8}:{l:0,r:0,t:hh+ph+g,b:db+16,ll:sl+g});
+    SysGraph.setInsets(m?{l:0,r:0,t:hh+ph,b:70,ll:8}:{l:0,r:0,t:hh+ph+g,b:db+16,ll:sl+g,rr:insp.hidden?0:insp.offsetWidth+g,rb:insp.hidden?0:insp.getBoundingClientRect().bottom});
   }
   const ro=new ResizeObserver(()=>layout());for(const e of [document.querySelector('header'),$('pager'),side,insp,dock,document.querySelector('.stage .gxbar')])ro.observe(e);
   addEventListener('resize',layout);
@@ -1643,7 +1857,7 @@ const ui=(()=>{let st={};try{st=JSON.parse(localStorage.getItem('sim-ui3')||'{}'
   function railMark(){for(const b of side.querySelectorAll('[data-rail]')){const d=document.querySelector(`.sp[data-k="${b.dataset.rail}"]`);b.hidden=!d||d.hidden;b.classList.toggle('on',!!(d&&d.open));}}
   $('sprail').onclick=()=>rail(!side.classList.contains('rail-on'));
   side.querySelector('.rail').addEventListener('click',e=>{const b=e.target.closest('[data-rail]');if(b){rail(false);panel(b.dataset.rail);}});
-  if(st.rail)rail(true);
+  if(st.rail!==false&&!mob())rail(true);
   function panel(k){const d=document.querySelector(`.sp[data-k="${k}"]`);if(!d)return;if(side.classList.contains('rail-on'))rail(false);if(mob())sheet('side');d.hidden=false;d.open=true;d.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});d.querySelector('summary').focus({preventScroll:true});}
   // phones: one bottom sheet at a time
   function sheet(k){const cur=document.body.dataset.sheet||'';const v=k===cur?'':k;document.body.dataset.sheet=v;for(const b of document.querySelectorAll('.mnav [data-sheet]'))b.setAttribute('aria-pressed',b.dataset.sheet===v);layout();}
