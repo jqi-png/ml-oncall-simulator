@@ -16,6 +16,18 @@ The system graph fills the whole window, and everything else floats over it on w
 
 The graph re-centres in whatever space the panels leave, and on a wide screen nothing scrolls. On a phone the graph is full screen, and the panels, inspector and console open one at a time as bottom sheets from a bar along the bottom edge.
 
+## The flight deck
+
+The whole page is styled as a spacecraft console drifting through a star cluster:
+
+- **Sky:** about 5,000 stars on a sphere around you, with a tilted galactic band and nebulae. They turn with the camera, so the slow spin feels like drifting. When the camera swings or flies to a target, the stars streak into warp lines.
+- **Instruments:** the windows are glass panels with corner brackets and faint scan lines, set in a HUD typeface (Chakra Petch). Along the bottom of the graph run a heading tape and a pitch and zoom readout. A radar scope shows the whole system from above, with blips for faults, and clicking a blip flies to that node.
+- **Targeting:** hovering a node shows rotating brackets. Selecting one locks on with a ring and a status readout, and every click sends out a ripple.
+- **Physics:** labels float and lean away from your cursor, and buttons lean toward it.
+- **Boot sequence:** a short boot runs once per session (click or press any key to skip), then the windows slide into place. Everything starts minimized: the sidebar is a rail of icons, the inspector opens when you select something, and the console shows only its tabs.
+
+Reduced-motion settings turn off the boot sequence, warp, twinkle and drift.
+
 ## What you can do
 
 - **System graph, in 3D:** every service, pod, GPU node, rack, alert rule, security layer, agent loop, incident and lesson as one glowing force-directed network (about 2,700 nodes in the fleet), laid out in three dimensions in a Web Worker and drawn with a perspective camera. Drag to rotate (or use the arrow keys), Shift-drag to pan, scroll or pinch to zoom; it spins slowly until you touch it. Nearer nodes are bigger and brighter, and labels show for the nearest ones only (or all, or none). Labels float: each springs toward its node, drifts a little, pushes overlapping labels aside, and a moving cursor blows labels out of its way; they settle back when it passes, a leader line ties a displaced label to its node, and clicking a label selects its node. It opens in **Layers**, one floor per tier stacked top to bottom: edge traffic; serving and inference (the 1,024-node fleet); the **training fleet** (2 pods × 4 racks × 16 nodes of 8×H100 on InfiniBand, with a scheduler, the nightly train_daily, a hyperparameter sweep, an eval harness and a checkpoint store); the **data lake** (Kafka ingest, raw, silver and gold zones and their tables, an Iceberg catalog and 48 object-storage nodes); features and pipelines (the feature store, ETL and a Spark cluster); security and alerting; and the control plane of agents and incidents. Data-lake and training failures (a bad ETL rename, expired credentials) show on the tables and nodes they hit. **3D** mixes the tiers into one cloud, and **2D** is still there. Particles are requests and red ones failed; search with `status:bad`, `cluster:security`, `type:pod`.

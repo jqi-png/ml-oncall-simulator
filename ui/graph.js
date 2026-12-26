@@ -312,12 +312,12 @@
     cx.globalCompositeOperation = 'lighter';
     for (const [x, y, z, sc, img] of NEB) { const p = pr(x, y, z); if (!p) continue; const r = F * sc / p[2]; if (p[0] < -r || p[0] > W + r || p[1] < -r || p[1] > H + r) continue; cx.globalAlpha = .9; cx.drawImage(img, p[0] - r, p[1] - r, r * 2, r * 2); }
     // warp: when the camera swings or zooms fast, stars streak along the motion
-    const wy = reduce ? 0 : WARP.y * .6, wk = reduce ? 0 : WARP.k, warp = Math.abs(wy) > .0025 || Math.abs(wk) > .006;
+    const wy = reduce ? 0 : WARP.y * .6, wk = reduce ? 0 : WARP.k, wi = Math.max(Math.abs(wy) / .02, Math.abs(wk) / .05), warp = wi > .3;
     if (warp) { const c2 = Math.cos(cam.yaw * .6 - wy * 9), s2 = Math.sin(cam.yaw * .6 - wy * 9), zs = Math.exp(-wk * 14);
       cx.lineWidth = 1; cx.lineCap = 'round';
       for (let j = 0; j < SKY.length; j += 2) { const [x, y, z, r, , c, a] = SKY[j], p = pr(x, y, z); if (!p || p[0] < 0 || p[0] > W || p[1] < 0 || p[1] > H) continue;
         const x1 = c2 * x - s2 * z, z1 = s2 * x + c2 * z, y2 = cp * y - sp * z1, z2 = sp * y + cp * z1; if (z2 <= .08) continue;
-        const qx = ox + (x1 / z2 * F) * zs, qy = oy + (y2 / z2 * F) * zs; cx.globalAlpha = Math.min(.8, a * .9); cx.strokeStyle = c; cx.beginPath(); cx.moveTo(qx, qy); cx.lineTo(p[0], p[1]); cx.stroke(); } }
+        const qx = ox + (x1 / z2 * F) * zs, qy = oy + (y2 / z2 * F) * zs; cx.globalAlpha = Math.min(.8, a * .9 * Math.min(1, (wi - .3) * 1.6)); cx.strokeStyle = c; cx.beginPath(); cx.moveTo(qx, qy); cx.lineTo(p[0], p[1]); cx.stroke(); } }
     for (const [x, y, z, r, ph, c, a] of SKY) { const p = pr(x, y, z); if (!p || p[0] < 0 || p[0] > W || p[1] < 0 || p[1] > H) continue;
       const tw = reduce ? 1 : .7 + .3 * Math.sin(t * (1.2 + ph % 1.7) + ph); cx.globalAlpha = a * tw; cx.fillStyle = c;
       if (r > 1.5) { cx.beginPath(); cx.arc(p[0], p[1], r * .8, 0, 7); cx.fill(); cx.globalAlpha = a * tw * .35; cx.fillRect(p[0] - r * 3, p[1] - .4, r * 6, .8); cx.fillRect(p[0] - .4, p[1] - r * 3, .8, r * 6); }
@@ -371,7 +371,7 @@
     const n = G.N.length; let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
     for (let i = 0; i < n; i++) { const z = Z[i] || 0; if (X[i] < x0) x0 = X[i]; if (X[i] > x1) x1 = X[i]; if (Y[i] < y0) y0 = Y[i]; if (Y[i] > y1) y1 = Y[i]; if (z < z0) z0 = z; if (z > z1) z1 = z; }
     const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = (z0 + z1) / 2;
-    const rad = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2; FOC += (Math.max(1100, rad * 2.6) - FOC) * (lerp ? .06 : 1);
+    const rad = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2; WR = Math.max(x1 - x0, z1 - z0) / 2 + 40; FOC += (Math.max(1100, rad * 2.6) - FOC) * (lerp ? .06 : 1);
     // measured after perspective, so near nodes (drawn larger and further out) still fit
     let rx = 1, ry = 1; for (let i = 0; i < n; i++) { const [a, b, c] = rot(X[i] - mx + cam.x, Y[i] - my + cam.y, (Z[i] || 0) - mz + cam.z), f = persp(c); rx = Math.max(rx, Math.abs(a * f)); ry = Math.max(ry, Math.abs(b * f)); }
     const k = Math.min(2.2, Math.max(.06, Math.min((W - IL - IR) / (2 * rx + 140), (H - IT - IB) / (2 * ry + 150)) * .86)), t = lerp ? .06 : 1;
@@ -409,6 +409,10 @@
         const R0 = Math.max(120, f.r + 30), col = CL[f.k].c; let lx = 1e9, lp = null;
         cx.beginPath(); for (let a = 0; a <= 72; a++) { const th = a / 72 * Math.PI * 2, [sx, sy] = toS(f.x + Math.cos(th) * R0, f.y, f.z + Math.sin(th) * R0); a ? cx.lineTo(sx, sy) : cx.moveTo(sx, sy); if (sx < lx) { lx = sx; lp = [sx, sy]; } }
         cx.globalAlpha = .05; cx.fillStyle = col; cx.fill(); cx.globalAlpha = .3; cx.strokeStyle = col; cx.lineWidth = 1; cx.stroke();
+        // orbital ticks, turning slowly, every tenth one long
+        const rot0 = reduce ? 0 : ts / 1000 * .05 * (+t % 2 ? 1 : -1); cx.globalAlpha = .28; cx.beginPath();
+        for (let a = 0; a < 60; a++) { const th = a / 60 * Math.PI * 2 + rot0, o = a % 10 ? 1.03 : 1.07, [x1, y1] = toS(f.x + Math.cos(th) * R0, f.y, f.z + Math.sin(th) * R0), [x2, y2] = toS(f.x + Math.cos(th) * R0 * o, f.y, f.z + Math.sin(th) * R0 * o); cx.moveTo(x1, y1); cx.lineTo(x2, y2); }
+        cx.stroke();
         floors.push({ t: +t, lp, col, n: f.n, one: Object.keys(cs).filter(k => TIER[k] == t).length === 1 });
       }
     }
@@ -419,8 +423,9 @@
       const on = vis(e.a) && vis(e.b), fl = e.k === 'flow' && e.w > 0, fog = Math.min(fogOf(e.a), fogOf(e.b));
       cx.strokeStyle = fl ? CL[G.N[e.a].cl === 'path' || G.N[e.a].cl === 'edge' ? 'path' : G.N[e.b].cl].c : '#fff';
       cx.globalAlpha = (on ? (fl ? .32 : sel || sq ? .35 : .09) : .025) * fog; cx.lineWidth = (fl ? Math.min(3.2, .6 + Math.sqrt(e.w) / 10) : .7) * lw * (SS[e.a] + SS[e.b]) / (2 * cam.k);
-      cx.beginPath(); cx.moveTo(SX[e.a], SY[e.a]); cx.lineTo(SX[e.b], SY[e.b]); cx.stroke();
+      cx.globalCompositeOperation = fl ? 'lighter' : 'source-over'; cx.beginPath(); cx.moveTo(SX[e.a], SY[e.a]); cx.lineTo(SX[e.b], SY[e.b]); cx.stroke();
     }
+    cx.globalCompositeOperation = 'source-over';
     // request particles
     cx.globalCompositeOperation = 'lighter';
     if (!reduce) {
@@ -440,6 +445,7 @@
       if (r > 2.2) { const gr = cx.createRadialGradient(x - r * .35, y - r * .35, r * .1, x, y, r); gr.addColorStop(0, '#fff'); gr.addColorStop(.35, n.st === 'off' ? '#7a6a64' : c); gr.addColorStop(1, n.st === 'off' ? '#2a201d' : shade(c)); cx.fillStyle = gr; }
       else cx.fillStyle = n.st === 'off' ? '#5a4a44' : c;
       cx.beginPath(); cx.arc(x, y, Math.max(.6, r), 0, 7); cx.fill();
+      if (on && r > 4.5 && n.st !== 'off') { cx.globalCompositeOperation = 'lighter'; const L = r * 5.5, a2 = .32 * fog; cx.globalAlpha = a2; cx.fillStyle = c; cx.fillRect(x - L, y - .5, L * 2, 1); cx.fillRect(x - .5, y - L, 1, L * 2); cx.globalAlpha = a2 * .45; cx.save(); cx.translate(x, y); cx.rotate(Math.PI / 4); cx.fillRect(-L * .55, -.4, L * 1.1, .8); cx.fillRect(-.4, -L * .55, .8, L * 1.1); cx.restore(); cx.globalAlpha = .85 * fog; cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(x, y, r * .28, 0, 7); cx.fill(); cx.globalCompositeOperation = 'source-over'; }
       if (on && (n.st === 'bad' || n.st === 'warn')) { cx.strokeStyle = n.st === 'bad' ? BAD : WARN; cx.globalAlpha = (n.st === 'bad' ? .4 + .6 * (1 - pulse) : .7) * fog; cx.lineWidth = 1.4; cx.beginPath(); cx.arc(x, y, r + (3 + (n.st === 'bad' ? 5 * pulse : 1.5)) * SS[i] / cam.k * .8 + 1, 0, 7); cx.stroke(); }
       if (i === focus || i === hover) { cx.strokeStyle = '#fff'; cx.globalAlpha = 1; cx.lineWidth = 1.8; cx.beginPath(); cx.arc(x, y, r + 5, 0, 7); cx.stroke(); }
     }
@@ -478,15 +484,15 @@
     ripples(ts);
     floatLabels(want, ts);
     instruments();
+    radar(ts);
     cx.globalAlpha = 1;
-    drawGizmo();
   }
   // ---------- flight-deck effects: reticles, ripples, warp streaks, instruments ----------
   const RIP = []; let PY = 0, PK = 1, WARP = { y: 0, k: 0 };
   const HF = '"Chakra Petch","Instrument Sans",system-ui,sans-serif';
   function ripple(x, y, col) { if (!reduce) RIP.push({ x, y, t0: performance.now(), col: col || '#6cf0ff' }); if (RIP.length > 8) RIP.shift(); }
   function motion() { // camera angular and zoom speed this frame, smoothed; drives the warp streaks
-    const dy = cam.yaw - PY, dk = Math.log(cam.k / (PK || cam.k)); PY = cam.yaw; PK = cam.k;
+    const dy = cam.yaw - PY, dk = moved ? Math.log(cam.k / (PK || cam.k)) : 0; PY = cam.yaw; PK = cam.k;
     WARP.y = WARP.y * .7 + dy * .3; WARP.k = WARP.k * .7 + dk * .3;
   }
   function reticle(i, ts, lock) {
@@ -517,9 +523,11 @@
       cx.restore(); }
   }
   // instruments: a heading tape along the bottom of the graph, with pitch, zoom and target readouts
+  // the free width between the sidebar and the inspector (if the inspector reaches down to the instruments); the tape and scope sit centred in it
+  const deckRight = () => W - (RB > H - IB - 200 ? RR : 0), deckX = () => { const l = LL, r = deckRight(); return (l + r) / 2 - (r - l > 640 ? 60 : 0); };
   function instruments() {
     if (view === '2d' || W < 700) return;
-    const cxm = (LL + W) / 2, y = H - IB - 30, half = 170, deg = ((cam.yaw * 180 / Math.PI) % 360 + 360) % 360;
+    const y = H - IB - 46, half = 150, cxm = deckX(), deg = ((cam.yaw * 180 / Math.PI) % 360 + 360) % 360;
     cx.save(); cx.globalCompositeOperation = 'source-over'; cx.font = `600 10px ${HF}`; cx.textAlign = 'center'; cx.textBaseline = 'alphabetic';
     if ('letterSpacing' in cx) cx.letterSpacing = '1px';
     const g = cx.createLinearGradient(cxm - half, 0, cxm + half, 0); g.addColorStop(0, 'rgba(108,240,255,0)'); g.addColorStop(.5, 'rgba(108,240,255,.9)'); g.addColorStop(1, 'rgba(108,240,255,0)');
@@ -531,9 +539,53 @@
     cx.fillStyle = '#6cf0ff'; cx.shadowColor = '#6cf0ff'; cx.shadowBlur = 8; cx.beginPath(); cx.moveTo(cxm, y + 2); cx.lineTo(cxm - 5, y + 9); cx.lineTo(cxm + 5, y + 9); cx.closePath(); cx.fill(); cx.shadowBlur = 0;
     cx.font = `600 10.5px ${HF}`; cx.fillStyle = 'rgba(200,236,255,.85)';
     cx.textAlign = 'right'; cx.fillText(`HDG ${String(Math.round(deg)).padStart(3, '0')}°`, cxm - half - 14, y + 4);
-    cx.textAlign = 'left'; cx.fillText(`PITCH ${cam.pitch >= 0 ? '+' : '−'}${Math.abs(Math.round(cam.pitch * 180 / Math.PI))}°   ZOOM ${cam.k.toFixed(2)}×   ${G.N.length.toLocaleString('en-US')} CONTACTS`, cxm + half + 14, y + 4);
+    cx.textAlign = 'center'; cx.fillStyle = 'rgba(160,200,230,.65)'; cx.fillText(`PITCH ${cam.pitch >= 0 ? '+' : '−'}${Math.abs(Math.round(cam.pitch * 180 / Math.PI))}°  ·  ZOOM ${cam.k.toFixed(2)}×  ·  ${G.N.length.toLocaleString('en-US')} CONTACTS`, cxm, y + 22);
     if ('letterSpacing' in cx) cx.letterSpacing = '0px';
     cx.restore();
+  }
+  // ---------- radar: a top-down scope of the whole system around the camera target ----------
+  let WR = 800, RR = 0, RB = 0, RAD = null; // world radius on the scope; inspector width; last scope geometry for hit tests
+  function radar(ts) {
+    if (W < 700 || !G.N.length) { RAD = null; return; }
+    const R = 60, oy = H - IB - R - 26, ox = Math.min(deckRight() - R - 24, deckX() + 150 + R + 40), t = ts / 1000, cy = Math.cos(-cam.yaw), sy = Math.sin(-cam.yaw), sc = R / (WR * 1.05);
+    RAD = { ox, oy, R, sc, cy, sy };
+    cx.save();
+    // glass disc, rings, crosshair
+    const bg = cx.createRadialGradient(ox, oy, 0, ox, oy, R); bg.addColorStop(0, 'rgba(10,40,64,.55)'); bg.addColorStop(1, 'rgba(3,10,24,.7)');
+    cx.globalCompositeOperation = 'source-over'; cx.fillStyle = bg; cx.beginPath(); cx.arc(ox, oy, R, 0, 7); cx.fill();
+    cx.strokeStyle = 'rgba(108,240,255,.55)'; cx.lineWidth = 1; cx.shadowColor = '#6cf0ff'; cx.shadowBlur = 8; cx.beginPath(); cx.arc(ox, oy, R, 0, 7); cx.stroke(); cx.shadowBlur = 0;
+    cx.strokeStyle = 'rgba(108,240,255,.16)'; for (const f of [.33, .66]) { cx.beginPath(); cx.arc(ox, oy, R * f, 0, 7); cx.stroke(); }
+    cx.beginPath(); cx.moveTo(ox - R, oy); cx.lineTo(ox + R, oy); cx.moveTo(ox, oy - R); cx.lineTo(ox, oy + R); cx.stroke();
+    // what the camera is looking at: a wedge pointing up the scope
+    cx.fillStyle = 'rgba(108,240,255,.07)'; cx.beginPath(); cx.moveTo(ox, oy); cx.arc(ox, oy, R, -Math.PI / 2 - .5, -Math.PI / 2 + .5); cx.closePath(); cx.fill();
+    // the sweep and its fading trail
+    if (!reduce && cx.createConicGradient) { const a = t * 1.3 % (Math.PI * 2), cg = cx.createConicGradient(a - Math.PI / 2 * 0, ox, oy);
+      cg.addColorStop(0, 'rgba(108,240,255,.0)'); cg.addColorStop(.86, 'rgba(108,240,255,.0)'); cg.addColorStop(.995, 'rgba(108,240,255,.35)'); cg.addColorStop(1, 'rgba(108,240,255,0)');
+      cx.fillStyle = cg; cx.beginPath(); cx.arc(ox, oy, R, 0, 7); cx.fill(); }
+    // blips: everything faint, faults bright, the locked target ringed
+    cx.beginPath(); cx.arc(ox, oy, R - 1, 0, 7); cx.clip();
+    cx.globalCompositeOperation = 'lighter';
+    const n = G.N.length, step = n > 1500 ? 2 : 1;
+    for (let i = 0; i < n; i += step) { const nd = G.N[i]; if (nd.st === 'bad') continue; const dx = X[i] - cam.x, dz = (Z[i] || 0) - cam.z, px = ox + (cy * dx - sy * dz) * sc, py = oy - (sy * dx + cy * dz) * sc;
+      cx.globalAlpha = .35; cx.fillStyle = CL[nd.cl].c; cx.fillRect(px - .6, py - .6, 1.2, 1.2); }
+    for (let i = 0; i < n; i++) { const nd = G.N[i]; if (nd.st !== 'bad' && i !== focus) continue; const dx = X[i] - cam.x, dz = (Z[i] || 0) - cam.z, px = ox + (cy * dx - sy * dz) * sc, py = oy - (sy * dx + cy * dz) * sc;
+      if (i === focus) { cx.globalAlpha = 1; cx.strokeStyle = '#6cf0ff'; cx.lineWidth = 1.2; cx.beginPath(); cx.arc(px, py, 4, 0, 7); cx.stroke(); }
+      else { cx.globalAlpha = .6 + .4 * Math.sin(t * 5 + i); cx.fillStyle = '#ff6b7a'; cx.beginPath(); cx.arc(px, py, 1.8, 0, 7); cx.fill(); } }
+    cx.restore();
+    // caption and heading marks
+    cx.save(); cx.font = `600 9.5px ${HF}`; cx.fillStyle = 'rgba(160,220,255,.8)'; cx.textAlign = 'center'; if ('letterSpacing' in cx) cx.letterSpacing = '1.5px';
+    const bad = G.N.reduce((a, nd) => a + (nd.st === 'bad'), 0);
+    cx.fillText(bad ? `SCOPE · ${bad} FAULT${bad > 1 ? 'S' : ''}` : 'SCOPE · CLEAR', ox, oy + R + 14);
+    for (const [lab, a] of [['N', 0], ['E', Math.PI / 2], ['S', Math.PI], ['W', -Math.PI / 2]]) { const aa = a - cam.yaw - Math.PI / 2; cx.fillStyle = lab === 'N' ? '#6cf0ff' : 'rgba(160,220,255,.55)'; cx.fillText(lab, ox + Math.cos(aa) * (R + 9), oy + Math.sin(aa) * (R + 9) + 3); }
+    if ('letterSpacing' in cx) cx.letterSpacing = '0px'; cx.restore();
+  }
+  // a click on the scope selects the nearest node there
+  function radarHit(sx, sy) {
+    if (!RAD) return false; const { ox, oy, R, sc, cy, sy: s } = RAD, dx = sx - ox, dy = sy - oy; if (dx * dx + dy * dy > R * R) return false;
+    const u = dx / sc, v = -dy / sc, wx = cam.x + cy * u + s * v, wz = cam.z - s * u + cy * v; let best = -1, bd = 1e18;
+    for (let i = 0; i < G.N.length; i++) { const d = (X[i] - wx) ** 2 + ((Z[i] || 0) - wz) ** 2 - (G.N[i].st === 'bad' ? 4e3 : 0); if (d < bd) { bd = d; best = i; } }
+    if (best >= 0) { ripple(sx, sy); setFocus(best); }
+    return true;
   }
   // ---------- floating labels ----------
   // Each label is a body: a spring pulls it to its place beside its node, it drifts a little so it never looks pinned,
@@ -634,6 +686,7 @@
     let pts = new Map(), pinch = 0, down = null;
     cv.addEventListener('contextmenu', e => e.preventDefault());
     cv.addEventListener('pointerdown', e => {
+      if (e.button === 0 && radarHit(e.offsetX, e.offsetY)) return;
       cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.offsetX, e.offsetY]);
       if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); drag = null; return; }
       const i = pick(e.offsetX, e.offsetY); down = [e.offsetX, e.offsetY, i];
@@ -708,6 +761,6 @@
   function info(id) { const i = G.ix[id]; if (i == null) return null; return { ...G.N[i], nbrs: (adj[i] || []).map(j => G.N[j]) }; }
   function select(id) { const i = id == null ? -1 : G.ix[id]; if (i == null) return false; setFocus(i); if (i >= 0) cam.k = Math.max(cam.k, 1.6); return true; }
   function setInset(px) { IR = px; }
-  let LL = 0; function setInsets(o) { IL = o.l || 0; IR = o.r || 0; IT = o.t || 0; IB = o.b || 0; LL = o.ll ?? IL; }
+  let LL = 0; function setInsets(o) { IL = o.l || 0; IR = o.r || 0; IT = o.t || 0; IB = o.b || 0; LL = o.ll ?? IL; RR = o.rr || 0; RB = o.rb || 0; }
   window.SysGraph = { get cam() { return { ...cam }; }, mount, setInset, setInsets, update, build, layoutCore, clusters: CL, info, select, set onSelect(f) { onSel = f; }, get focus() { return focus >= 0 ? G.N[focus].id : null; } };
 })();

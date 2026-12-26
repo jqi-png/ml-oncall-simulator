@@ -856,6 +856,14 @@ html.booted:not(.instant) .dock{animation:inBottom .7s .3s var(--ease) both}
 @keyframes inRight{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
 @keyframes inBottom{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}
 @media (max-width:760px){.bt-logo{font-size:34px}.bt-ring{width:260px;height:260px;margin:-130px 0 0 -130px}}
+
+/* rail tooltips glow out from the icons */
+.rail button{position:relative}
+.rail button::after{content:attr(aria-label);position:absolute;left:calc(100% + 12px);top:50%;transform:translate(-8px,-50%);opacity:0;pointer-events:none;white-space:nowrap;padding:5px 11px;border-radius:4px;
+  font:600 11.5px/1 var(--hf);letter-spacing:.14em;text-transform:uppercase;color:#e6f7ff;background:rgba(4,12,28,.9);border:1px solid var(--hudd);box-shadow:0 0 18px rgba(108,240,255,.25);transition:opacity .18s var(--ease),transform .25s var(--ease);z-index:30}
+.rail button:hover::after,.rail button:focus-visible::after{opacity:1;transform:translate(0,-50%)}
+/* magnetic controls: they lean toward the cursor */
+button{translate:var(--mgx,0) var(--mgy,0);transition-property:background-color,color,border-color,box-shadow,transform,opacity,translate}
 </style>
 </head>
 <body>
@@ -1791,6 +1799,13 @@ function frame(ts){
 const HOT=window.claude?.hot;
 HOT?.snapshot?.(()=>S);
 SysGraph.mount($('gx'));
+
+/* magnetic controls: a button under the cursor leans toward it, then springs back */
+{let mg=null;const reduceM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ if(!reduceM&&typeof addEventListener==='function')addEventListener('pointermove',e=>{const b=e.target.closest&&e.target.closest('header button,.side button,.insp button,.dock button,.gxbar button,.mnav button,.achips button');
+  if(mg&&mg!==b){mg.style.removeProperty('--mgx');mg.style.removeProperty('--mgy');mg=null;}
+  if(!b||b.disabled)return;const r=b.getBoundingClientRect(),dx=(e.clientX-(r.left+r.width/2))/r.width,dy=(e.clientY-(r.top+r.height/2))/r.height;
+  b.style.setProperty('--mgx',(dx*Math.min(6,r.width*.08)).toFixed(1)+'px');b.style.setProperty('--mgy',(dy*3).toFixed(1)+'px');mg=b;},{passive:true});}
 /* console dock and sidebar */
 const ui=(()=>{let st={};try{st=JSON.parse(localStorage.getItem('sim-ui3')||'{}');}catch(e){}
   const save=()=>{try{localStorage.setItem('sim-ui3',JSON.stringify(st));}catch(e){}};
@@ -1803,7 +1818,7 @@ const ui=(()=>{let st={};try{st=JSON.parse(localStorage.getItem('sim-ui3')||'{}'
     root.style.setProperty('--sl',sl+'px');root.style.setProperty('--ir',iw+'px');root.style.setProperty('--db',db+'px');
     const bar=document.querySelector('.stage .gxbar').getBoundingClientRect();
     // the graph fits the whole window (panels are see-through); labels stay clear of the sidebar
-    SysGraph.setInsets(m?{l:0,r:0,t:hh+ph,b:70,ll:8}:{l:0,r:0,t:hh+ph+g,b:db+16,ll:sl+g});
+    SysGraph.setInsets(m?{l:0,r:0,t:hh+ph,b:70,ll:8}:{l:0,r:0,t:hh+ph+g,b:db+16,ll:sl+g,rr:insp.hidden?0:insp.offsetWidth+g,rb:insp.hidden?0:insp.getBoundingClientRect().bottom});
   }
   const ro=new ResizeObserver(()=>layout());for(const e of [document.querySelector('header'),$('pager'),side,insp,dock,document.querySelector('.stage .gxbar')])ro.observe(e);
   addEventListener('resize',layout);
