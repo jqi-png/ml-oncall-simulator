@@ -16,6 +16,45 @@ The system graph fills the whole window, and everything else floats over it on w
 
 The graph re-centres in whatever space the panels leave, and on a wide screen nothing scrolls. On a phone the graph is full screen, and the panels, inspector and console open one at a time as bottom sheets from a bar along the bottom edge.
 
+## The ML deck
+
+Press **ML** in the header (or open `#ml`) for the ML engineer's side of the same world. It has its own clock, incidents and grading, and the SRE deck keeps its state while you're away.
+
+Everything in it is live, and every control changes the world. The models train in your browser on synthetic card transactions, and the labels are real: each transaction is fraud or not under a known rule.
+
+| Tab | What you can do |
+|---|---|
+| **Overview** | Live AUC, catch rate and decline rate at the production threshold, drift, training throughput, fleet GPUs, feature freshness, pipeline health, LLM cost; event stream |
+| **Training** | A distributed run (`risk-encoder-v4`, 64 GPUs): loss, gradient norm, throughput; learning rate, warmup, clipping, precision, loader workers and the NCCL timeout, all hot-reloaded; per-rank GPU utilisation, temperature and ECC errors; exclude a node; resume from any checkpoint |
+| **Ingestion & ETL** | Five sources (Kafka, SFTP, REST) with schema versions and contracts, the raw → silver → gold → feature store flow, ETL and materialisation jobs (run, pause, backfill), quarantine, schema mappings, and a form to onboard a new source |
+| **Data lake** | Cultivate the lake: compact small files, vacuum, dedupe, partition, set retention, move to the cold tier, drop orphans; size, cost and possible savings |
+| **Feature store** | Lifecycle (draft → staging → production → deprecated → archived), version pinning, freshness against SLA, PSI drift per feature, train-serve skew, which models read each feature |
+| **Models** | Registry with lineage (data snapshot → feature view → commit), canary at 10% with a live comparison, promote, roll back, archive; ensemble members with live AUC, weights, retraining, fixed weights or stacking |
+| **HPO** | Random, Bayesian or grid search, ASHA early stopping, the search range, parallelism; a trial scatter, divergence rate, GPU-hours spent |
+| **LLM** | `risk-copilot`: dense 13B or MoE 8×7B, bf16/int8/int4 weights, KV cache dtype, context window, history in the prompt, prefix caching, speculative decoding, 2:4 sparsity, router aux loss and capacity factor; memory against 2× H100, time to first token, time per output token, cost per 1k requests, quality, expert load |
+| **Debug** | AUC by slice (with the canary alongside), a threshold slider with a confusion matrix, a calibration diagram, permutation importance, and a what-if scorer for a single transaction |
+| **Notebook** | Jupyter-style cells. The **JavaScript** kernel is built in and works offline; the **Python** kernel is real CPython with numpy (Pyodide, about 10 MB, loaded on first run from a CDN). Both reach the live world: sample traffic, train, evaluate, register a model, then canary and promote it |
+
+### ML incidents
+
+| Group | Incident | What is going on |
+|---|---|---|
+| Training | Training run stalled | One GPU has an uncorrectable ECC error and hangs an allreduce; every other rank reads 100% while waiting |
+| Training | Loss went NaN | 10× learning rate, no warmup or clipping, fp16 overflow; the newest checkpoint is already poisoned |
+| Training | GPUs at 30% | Streaming appends left 2.1M tiny files; the data loader is the bottleneck |
+| Training | HPO burning the budget | lr range up to 1.0 with no early stopping; the weekly retrain is starved |
+| Training | Can't resume | A preempted checkpoint upload plus a 3-day lifecycle rule deleted the rest |
+| Data | Catch rate sliding | Covariate drift plus a new card-testing pattern (concept drift); retrain, canary, promote |
+| Data | Velocity frozen | The online store hit maxmemory; materialisation fails, so velocity features are hours stale |
+| Data | Null storm | An upstream producer changed `mcc` from INT to STRING without a compatibility check |
+| Models | Too good to be true | v8 learned a label-derived feature (`cb_30d`): 0.997 offline, and it catches nothing live |
+| Models | Great offline, bad online | Feature v4 serves amounts in cents; the model was trained in dollars |
+| Models | One bad member | An archived feature id was reused, so one ensemble member reads unrelated numbers |
+| Models | Fine-tune regression | A fine-tune on fraud-ring cases forgot everything else; it is on canary |
+| LLM | Expert collapse | Router fine-tuned without the load-balancing loss; two experts take 78% of tokens |
+| LLM | Copilot bill tripled | The prompt now carries the full 90-day history with prefix caching off |
+| LLM | Copilot OOM at long context | A 32k context with a bf16 KV cache no longer fits in 2× 80 GB |
+
 ## The flight deck
 
 The whole page is styled as a spacecraft console drifting through a star cluster:
