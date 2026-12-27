@@ -18,7 +18,7 @@ The graph re-centres in whatever space the panels leave, and on a wide screen no
 
 ## The ML deck
 
-Press **ML** in the header (or open `#ml`) for the ML engineer's side of the same world. It has its own clock, incidents and grading, and the SRE deck keeps its state while you're away.
+Press **ML** in the header (or open `#ml`) for the ML engineer's side of the same world, or **NET** for the network engineer's (see below). It has its own clock, incidents and grading, and the SRE deck keeps its state while you're away.
 
 Everything in it is live, and every control changes the world. The models train in your browser on synthetic card transactions, and the labels are real: each transaction is fraud or not under a known rule.
 
@@ -62,6 +62,43 @@ Everything in it is live, and every control changes the world. The models train 
 | LLM | Expert collapse | Router fine-tuned without the load-balancing loss; two experts take 78% of tokens |
 | LLM | Copilot bill tripled | The prompt now carries the full 90-day history with prefix caching off |
 | LLM | Copilot OOM at long context | A 32k context with a bf16 KV cache no longer fits in 2× 80 GB |
+
+## The NET deck
+
+Press **NET** in the header (or open `#net`) for the network engineer's side. You run the edge for six customers, and **each customer has its own CDN distribution** on the anycast network: their custom domain, certificate, TLS profile, cache rules and WAF. Clients reach eight POPs by anycast. Cache misses go to three origin regions that every customer shares, so one customer's misses or attack traffic can slow everyone. You also own DNS and the pipes customers send their data through. It has its own clock, incidents and grading, and pauses while you're on another deck.
+
+| Tab | What you can do |
+|---|---|
+| **Overview** | Edge availability, request rate, cache hit ratio, p95, origin load, attack traffic blocked, DNS and DNSSEC health, certificates, feeds; an edge map of client catchments, POPs and origins; customer health; event stream |
+| **Customers & CDNs** | Each customer's distribution: domain and CNAME, who hosts their DNS, resolvers holding stale answers, certificate and renewal, TLS profile, HSTS and mTLS; cache TTL, cache-key rules (query strings, authenticated requests), origin shield and purge; WAF mode, per-IP rate limits, bot management, under-attack mode, the top request signatures with a block button, null routing; the portal view the customer sees with their scoped API token; their data feeds |
+| **Edge & BGP** | The anycast map, every POP's BGP state, load and router config version (roll back, drain, withdraw, announce); origin regions with health checks, weights, utilisation and scale-out |
+| **DNS** | The zones we host, with editable records, an add-record form, change history with revert, what resolvers currently see for each customer domain, the legacy-LB proxy and public-resolver flush, and DNSSEC (KSK, DS at the registrar) |
+| **Security** | Certificates across customers, TLS profiles (the edge default and per-customer overrides), WAF across customers, and posture: the public ingest bucket, cached private responses, global under-attack mode |
+| **Customer data** | Seven feeds bringing customer data into the lake: SFTP with an allowlist, signed webhooks with rotating secrets, an S3 drop bucket (Block Public Access, PII tokenisation), PrivateLink, an IPsec VPN with IKE proposals, Kafka with mTLS, and an HTTPS API |
+| **Network** | Topology, the ingest link's security group, TCP MSS clamp and interface MTU |
+| **Deploy** | Change config for many customers at once. Groups (built in: all, regulated, APIs, web and media, Enterprise, DNS hosted by us; plus your own) and templates (regulated baseline, API edge, static site, under attack, TLS 1.3 only; plus your own) over TLS profile, HSTS, WAF, rate limit, bot management, cache TTL, cache key, authenticated-request caching and origin shield. **Auto-config** recommends settings per customer from what it is. The plan shows every change per customer with risk checks (breaks kiosks or API clients, TLS 1.0 on a regulated customer, caching private data, origin load) and a forecast of extra origin misses; high-risk plans need an explicit override. Rollouts go in waves (canary on the smallest customer, one at a time, or all at once), each wave baked behind a health gate on success ratio and p95, with automatic rollback. Bind a template to a group as a policy to see drift and **Enforce** it to correct drift automatically. Edge config versions go to POP groups the same way: a canary POP first, halted and rolled back if it stops announcing anycast |
+| **Agents** | Six agent loops: an edge guardian (per-customer rate limits, bot rules and signatures against floods), a cache tuner (cache-busting keys, cached private responses), a routing watcher (POPs that stop announcing, dead origins with paused health checks, hot origins and POPs), a DNS sentinel (reverts a change that mis-points a customer, repairs DNSSEC), a cert & TLS warden (renewals, fixing CAA first; regulated customers off TLS 1.0) and a feed doctor (SFTP allowlists from signed tickets, rotated webhook secrets, IKE proposals, MSS clamping, public buckets). Same off/advise/auto modes, orchestrator and verification as the ML deck. Edge-wide moves (global under-attack mode, the global TLS default, purge-all, null routes) are never automated |
+| **Simulate** | Floods and surges on any customer, cache busting, POP withdrawals, origin failures, certificates about to expire, a TLS default change, plus every known incident; now or later, stacked, or as a game day (Black Friday, Patch Tuesday, compliance audit week, DNS has a bad day), with availability, worst customer, origin load and attack traffic charted. Not graded |
+| **Console** | `dig` (types, resolver regions, DNSSEC), `curl -sv` with cookies, `openssl s_client`, `traceroute --from`, the BGP looking glass, router config history, `waf top`, and logs for ACME, SFTP, webhooks and IKE, `s3 status`, `ping -M do -s`, `tcpdump` |
+
+### NET incidents
+
+| Group | Incident | What is going on |
+|---|---|---|
+| Edge & CDN | L7 flood on Quanta Games | An uncacheable HTTP flood on one customer saturates the shared origin; a JavaScript challenge would break their game clients |
+| Edge & CDN | Orbital cache hit ratio 4% | A deploy added a random query parameter, and the cache key includes the full query string |
+| Edge & CDN | Europe routed to Tokyo | A router prefix-list typo at Frankfurt stopped it announcing the anycast /24 |
+| Edge & CDN | Origin down, traffic still sent | us-east lost its gateway route while its health check was still paused from maintenance |
+| DNS | Helios API unreachable after DNS change | A CNAME pointed at a decommissioned LB with a 24-hour TTL; reverting doesn't clear resolver caches |
+| DNS | SERVFAIL for a third of users | A KSK rollover removed the old key before the registrar had the new DS |
+| Security | Kestrel certificate expired | Their CAA record allows only DigiCert, so ACME renewal failed for 30 days |
+| Security | TLS 1.0 on a bank | The edge default was set to compat for one customer's kiosks; regulated customers inherited it |
+| Security | Patient data in the cache | Authenticated responses were cached without the session in the key; cached objects outlive the fix until you purge |
+| Security | Customer upload bucket is public | A terraform change turned off Block Public Access on an ingest bucket |
+| Customer data | Northwind files not arriving | Their egress IP changed; a scanner is also knocking from another address |
+| Customer data | Helios webhooks rejected | They rotated their signing secret on schedule |
+| Customer data | Marlow VPN down | Their firewall upgrade changed the IKEv2 proposal (DH group 20) |
+| Customer data | Kestrel uploads hang | A security-group change dropped ICMP fragmentation-needed: a path MTU blackhole |
 
 ## The flight deck
 
