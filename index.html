@@ -912,6 +912,7 @@ button{translate:var(--mgx,0) var(--mgy,0);transition-property:background-color,
 @media (max-width:760px){.tt-toast{left:8px;right:8px;bottom:76px;transform:none}.tt-toast.out{transform:translateY(10px)}header{grid-template-columns:1fr auto auto auto!important}#tourbtn{grid-column:4;grid-row:1;min-height:30px;min-width:30px}}
 </style>
 <link rel="stylesheet" href="ui/ml.css">
+<link rel="stylesheet" href="ui/net.css">
 </head>
 <body>
 <div id="boot" aria-hidden="true"><div class="bt">
@@ -964,7 +965,7 @@ setTimeout(done,2600);addEventListener('pointerdown',done,{once:true});addEventL
       <button id="sp0" title="Pause">Pause</button><button id="sp1">1×</button><button id="sp3">3×</button><button id="sp10">10×</button>
     </div>
   </div>
-  <div class="deckseg" role="group" aria-label="Deck"><button type="button" data-deck="sre" aria-pressed="true" title="Site reliability: the serving fleet">SRE</button><button type="button" data-deck="ml" aria-pressed="false" title="ML engineering: data, training, models, LLM, notebook">ML</button></div>
+  <div class="deckseg" role="group" aria-label="Deck"><button type="button" data-deck="sre" aria-pressed="true" title="Site reliability: the serving fleet">SRE</button><button type="button" data-deck="ml" aria-pressed="false" title="ML engineering: data, training, models, LLM, notebook">ML</button><button type="button" data-deck="net" aria-pressed="false" title="Network engineering: edge, BGP, DNS, customer CDNs, customer data">NET</button></div>
   <span id="clock">09:00</span>
   <button id="tourbtn" type="button" title="Take the tour" aria-label="Take the tour">?</button>
 </header>
@@ -1102,6 +1103,7 @@ setTimeout(done,2600);addEventListener('pointerdown',done,{once:true});addEventL
 </div>
 
 <section id="mldeck" hidden aria-label="ML deck"></section>
+<section id="netdeck" hidden aria-label="NET deck"></section>
 <nav class="mnav" aria-label="Views"><button data-sheet="side" aria-pressed="false">Panels</button><button data-sheet="insp" aria-pressed="false">Inspect</button><button data-sheet="dock" aria-pressed="false">Console</button></nav>
 
 <div id="pm" role="dialog" aria-modal="true" aria-labelledby="pmt"><div class="card" id="pmc"></div></div>
@@ -1124,6 +1126,8 @@ setTimeout(done,2600);addEventListener('pointerdown',done,{once:true});addEventL
 <script src="ml/sim.js"></script>
 <script src="ml/weights.js"></script>
 <script src="ui/mldeck.js"></script>
+<script src="net/sim.js"></script>
+<script src="net/deck.js"></script>
 <script src="ui/notebook.js"></script>
 <script src="ui/orchview.js"></script>
 <script>
@@ -1924,14 +1928,16 @@ const ui=(()=>{let st={};try{st=JSON.parse(localStorage.getItem('sim-ui3')||'{}'
   return {tab,panel,mini,layout,sheet:k=>{if(document.body.dataset.sheet!==k)sheet(k);}};})();
 window.AreaUI=ui;
 if($('tourbtn'))$('tourbtn').onclick=()=>window.Tour&&Tour.start();
-// SRE / ML deck switch: remembered, and #ml in the URL opens the ML deck
-{const dk=document.querySelectorAll('.deckseg [data-deck]'),md=$('mldeck');let mounted=false;
- const deck=d=>{if(!md||!window.MLDeck)return;if(d==='ml'&&!mounted){MLDeck.mount(md);mounted=true;}
-  document.body.dataset.deck=d;dk.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.deck===d)));MLDeck.show(d==='ml');
-  try{localStorage.setItem('area16-deck',d);}catch(e){}if((location.hash==='#ml')!==(d==='ml'))history.replaceState(null,'',d==='ml'?'#ml':location.pathname+location.search);};
+// SRE / ML / NET deck switch: remembered, and #ml or #net in the URL opens that deck
+{const dk=document.querySelectorAll('.deckseg [data-deck]'),md=$('mldeck'),nd=$('netdeck'),mounted={};
+ const deck=d=>{if((d==='ml'&&!(md&&window.MLDeck))||(d==='net'&&!(nd&&window.NetDeck)))d='sre';
+  if(d==='ml'&&!mounted.ml){MLDeck.mount(md);mounted.ml=1;}if(d==='net'&&!mounted.net){NetDeck.mount(nd);mounted.net=1;}
+  document.body.dataset.deck=d;dk.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.deck===d)));
+  if(mounted.ml)MLDeck.show(d==='ml');if(mounted.net)NetDeck.show(d==='net');
+  try{localStorage.setItem('area16-deck',d);}catch(e){}const h=d==='sre'?'':'#'+d;if(location.hash!==h)history.replaceState(null,'',h||location.pathname+location.search);};
  dk.forEach(b=>b.onclick=()=>deck(b.dataset.deck));
- let d0='sre';try{d0=location.hash==='#ml'?'ml':localStorage.getItem('area16-deck')||'sre';}catch(e){}
- if(d0==='ml')deck('ml');
+ let d0='sre';try{d0=location.hash==='#ml'||location.hash==='#net'?location.hash.slice(1):localStorage.getItem('area16-deck')||'sre';}catch(e){}
+ if(d0!=='sre')deck(d0);
  window.Deck=deck;}
 OrchView.mount($('orchv'),{S:()=>S,clock,alerts});
 Ask.mount($('ask'),{S:()=>S,alerts,approve:(id,key)=>{Agents.approve(S,api,id,key);render();},dismiss:(id,key)=>{Agents.dismiss(S,api,id,key);render();},setMode:mode=>{for(const m of Agents.mods)Agents.setMode(S,m.id,mode);render();},select:id=>{SysGraph.select(id);if(window.Inspector)Inspector.select(id);}});

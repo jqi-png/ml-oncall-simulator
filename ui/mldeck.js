@@ -467,9 +467,9 @@ replicas  = ${e.replicas} → utilisation ${M.fleet.demand.toFixed(1)} / (${e.rp
     const nb = pane.querySelector('.mnb'); if (t === 'nb') { pane.innerHTML = ''; if (nbEl) pane.append(nbEl); else { nbEl = document.createElement('div'); nbEl.className = 'mnb'; pane.append(nbEl); window.Notebook && Notebook.mount(nbEl); } } else { if (nb) nbEl = nb; render(true); } }
   let nbEl = null, prevSpeed = 1, started = false;
   function show(on) {
-    if (!root) return; root.hidden = !on;
-    if (on) { if (!started) { started = true; MLSim.setSpeed(1); } else MLSim.setSpeed(prevSpeed); lastHtml = ''; render(true); }
-    else { prevSpeed = MLSim.M.running ? MLSim.M.speed : 0; MLSim.setSpeed(0); }
+    if (!root) return; const was = !root.hidden; root.hidden = !on;
+    if (on) { if (!started) { started = true; MLSim.setSpeed(1); } else if (!was) MLSim.setSpeed(prevSpeed); lastHtml = ''; render(true); }
+    else if (was) { prevSpeed = MLSim.M.running ? MLSim.M.speed : 0; MLSim.setSpeed(0); }
   }
-  window.MLDeck = { mount, show, chart, go: t => go(t) };
+  window.MLDeck = { mount, show, chart, go: t => go(t), kit: { esc, pct, fx, num, money, sci, C, chart, spark, bar, chip, btn, sel, seg, tog, card, kpi, tbl, ico } };
 })();
