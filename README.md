@@ -16,6 +16,90 @@ The system graph fills the whole window, and everything else floats over it on w
 
 The graph re-centres in whatever space the panels leave, and on a wide screen nothing scrolls. On a phone the graph is full screen, and the panels, inspector and console open one at a time as bottom sheets from a bar along the bottom edge.
 
+## The ML deck
+
+Press **ML** in the header (or open `#ml`) for the ML engineer's side of the same world, or **NET** for the network engineer's (see below). It has its own clock, incidents and grading, and the SRE deck keeps its state while you're away.
+
+Everything in it is live, and every control changes the world. The models train in your browser on synthetic card transactions, and the labels are real: each transaction is fraud or not under a known rule.
+
+| Tab | What you can do |
+|---|---|
+| **Overview** | Live AUC, catch rate and decline rate at the production threshold, drift, training throughput, fleet GPUs, feature freshness, pipeline health, LLM cost; event stream |
+| **Compute & fleets** | A compact map of every node and GPU the ML org runs on, coloured by utilisation, with a per-node inspector (GPU util, memory, temperature, ECC; exclude a node or run diagnostics on it). Node pools (training A100s, LLM-serving H100s, ETL CPUs): GPU type, node count, autoscaling, spot share and monthly cost. Who holds the training pool right now, priority classes with preemption, GPU quotas for dev clusters and HPO, and the training job's resource requests (CPU per GPU, memory, `/dev/shm`, checkpoint interval, auto-resume) |
+| **My cluster** | Your own private debug cluster (1–2 nodes, spot or on-demand, idle auto-stop) in an isolated namespace with read-only sampled data. A console with `nvidia-smi`, `kubectl get pods`, `profile` (torch profiler step breakdown), `py-spy dump`, `nccl-tests`, `dcgmi diag` (also against a fleet node), `df -h /dev/shm`, and `repro risk-encoder-v4 [--lr --prec --clip --warmup --workers]`, which reruns the production job from its last good checkpoint so you can try a fix there and then apply it to production |
+| **Training** | A distributed run (`risk-encoder-v4`, 64 GPUs): loss, gradient norm, throughput; learning rate, warmup, clipping, precision, loader workers and the NCCL timeout, all hot-reloaded; per-rank GPU utilisation, temperature and ECC errors; exclude a node; resume from any checkpoint |
+| **Ingestion & ETL** | Five sources (Kafka, SFTP, REST) with schema versions and contracts, the raw → silver → gold → feature store flow, ETL and materialisation jobs (run, pause, backfill), quarantine, schema mappings, and a form to onboard a new source |
+| **Data lake** | Cultivate the lake: compact small files, vacuum, dedupe, partition, set retention, move to the cold tier, drop orphans; size, cost and possible savings |
+| **Feature store** | Lifecycle (draft → staging → production → deprecated → archived), version pinning, freshness against SLA, PSI drift per feature, train-serve skew, which models read each feature |
+| **Models** | Registry with lineage (data snapshot → feature view → commit), canary at 10% with a live comparison, promote, roll back, archive; ensemble members with live AUC, weights, retraining, fixed weights or stacking |
+| **HPO** | Random, Bayesian or grid search, ASHA early stopping, the search range, parallelism; a trial scatter, divergence rate, GPU-hours spent |
+| **LLM** | `risk-copilot`: dense 13B or MoE 8×7B, bf16/int8/int4 weights, KV cache dtype, context window, history in the prompt, prefix caching, speculative decoding, 2:4 sparsity, router aux loss and capacity factor; memory against 2× H100, time to first token, time per output token, cost per 1k requests, quality, expert load |
+| **LLM weights** | The `risk-copilot` checkpoint layer by layer: per-layer precision (bf16, fp8, int8, int4), RTN, GPTQ or AWQ with a group size, residual scaling, layer skipping, expert ablation, a LoRA adapter. Each layer's tensors with shapes and sizes, the weight distribution before and after quantisation, and the signal-to-noise ratio measured on sampled weights for every method. A **self-quantisation agent** (off, advise, or auto) observes memory and quality, picks the layer whose next precision step costs the least quality per GB, quantises and calibrates it, and verifies against a quality floor, reverting and pinning the layer when the check fails |
+| **Agents** | Six agent loops on the ML platform: a training guardian (bad GPUs, divergence, crashed runs, slow data loaders), a drift watcher (opens a retrain experiment when production falls behind, never promotes), a pipeline doctor (failing jobs, breaking schema changes, train-serve skew), a model monitor (broken ensemble members, losing canaries, models that look too good to be true), a compute steward (runaway HPO, starved production jobs, training on spot) and an LLM tuner (KV-cache OOM, prompt cost and latency, router collapse). Each is off, advise (proposes and waits for you) or auto. An orchestrator caps automatic changes at 5 per 10 minutes, keeps agents from changing the same target within 5 minutes, holds high-risk changes for a human, and can freeze everything; every change is verified a few minutes later and undone or escalated if it did not help |
+| **Experiments** | The test → deploy → verify loop. Train a candidate in the browser (model, data window, size, hyperparameters), evaluate it on fresh holdout data against production (overall AUC, six slices, calibration, a leakage check), pass or fail the gates you set, register it, canary it on live traffic for as long as you choose, then promote it if its live lift clears the bar or roll it back. Sweeps train three variants and deploy only the best one that passes. In advise mode the loop waits for you before the canary and before promoting |
+| **Simulate** | Build your own scenarios: fraud-pattern shifts, copilot demand surges, small-file explosions, spot moves, dev-cluster floods, the weekly retrain, plus every known incident. Inject now or in 3–20 minutes, stack them, clear them, or run a game day (holiday peak, bad-data Monday, budget crunch, copilot launch day) and watch live AUC, catch rate, throughput and LLM memory. Nothing here is graded |
+| **Debug** | AUC by slice (with the canary alongside), a threshold slider with a confusion matrix, a calibration diagram, permutation importance, and a what-if scorer for a single transaction, and **Show the math**: the same transaction traced through every number the production model computes (raw → engineered → standardised features, each weight × input, hidden units, every boosted stump's branch and leaf, each ensemble member's log-odds and weight, down to the final probability). Models also shows the real parameters of each registered model: edit logistic-regression weights, view MLP weight matrices and boosted stumps, quantise any model to int8, int4 or int2, evaluate on live traffic and register the result. LLM shows how every figure (memory, KV cache, latency, cost, replicas) is computed |
+| **Notebook** | Jupyter-style cells. The **JavaScript** kernel is built in and works offline; the **Python** kernel is real CPython with numpy (Pyodide, about 10 MB, loaded on first run from a CDN). Both reach the live world: sample traffic, train, evaluate, register a model, then canary and promote it. The JS kernel also has `ml.explain`, `ml.quantize`, `ml.evalLive`, `ml.weights` (layers, sampled weights, quantise, SNR, the agent), `ml.dev(cmd)` and `ml.fleet()` |
+
+### ML incidents
+
+| Group | Incident | What is going on |
+|---|---|---|
+| Training | Training run stalled | One GPU has an uncorrectable ECC error and hangs an allreduce; every other rank reads 100% while waiting |
+| Training | Loss went NaN | 10× learning rate, no warmup or clipping, fp16 overflow; the newest checkpoint is already poisoned |
+| Training | GPUs at 30% | Streaming appends left 2.1M tiny files; the data loader is the bottleneck |
+| Training | HPO burning the budget | lr range up to 1.0 with no early stopping; the weekly retrain is starved |
+| Training | Can't resume | A preempted checkpoint upload plus a 3-day lifecycle rule deleted the rest |
+| Data | Catch rate sliding | Covariate drift plus a new card-testing pattern (concept drift); retrain, canary, promote |
+| Data | Velocity frozen | The online store hit maxmemory; materialisation fails, so velocity features are hours stale |
+| Data | Null storm | An upstream producer changed `mcc` from INT to STRING without a compatibility check |
+| Models | Too good to be true | v8 learned a label-derived feature (`cb_30d`): 0.997 offline, and it catches nothing live |
+| Models | Great offline, bad online | Feature v4 serves amounts in cents; the model was trained in dollars |
+| Models | One bad member | An archived feature id was reused, so one ensemble member reads unrelated numbers |
+| Models | Fine-tune regression | A fine-tune on fraud-ring cases forgot everything else; it is on canary |
+| Compute | Spot reclaim storm | The training pool moved to 70% spot; every reclaim kills the 64-GPU job, and checkpoints every 2,000 steps lose more than they gain |
+| Compute | Retrain stuck pending | Five dev clusters (three idle) plus HPO fill the pool, and prod-retrain has dev's priority without preemption |
+| LLM | Expert collapse | Router fine-tuned without the load-balancing loss; two experts take 78% of tokens |
+| LLM | Copilot bill tripled | The prompt now carries the full 90-day history with prefix caching off |
+| LLM | Copilot OOM at long context | A 32k context with a bf16 KV cache no longer fits in 2× 80 GB |
+
+## The NET deck
+
+Press **NET** in the header (or open `#net`) for the network engineer's side. You run the edge for six customers, and **each customer has its own CDN distribution** on the anycast network: their custom domain, certificate, TLS profile, cache rules and WAF. Clients reach eight POPs by anycast. Cache misses go to three origin regions that every customer shares, so one customer's misses or attack traffic can slow everyone. You also own DNS and the pipes customers send their data through. It has its own clock, incidents and grading, and pauses while you're on another deck.
+
+| Tab | What you can do |
+|---|---|
+| **Overview** | Edge availability, request rate, cache hit ratio, p95, origin load, attack traffic blocked, DNS and DNSSEC health, certificates, feeds; an edge map of client catchments, POPs and origins; customer health; event stream |
+| **Customers & CDNs** | Each customer's distribution: domain and CNAME, who hosts their DNS, resolvers holding stale answers, certificate and renewal, TLS profile, HSTS and mTLS; cache TTL, cache-key rules (query strings, authenticated requests), origin shield and purge; WAF mode, per-IP rate limits, bot management, under-attack mode, the top request signatures with a block button, null routing; the portal view the customer sees with their scoped API token; their data feeds |
+| **Edge & BGP** | The anycast map, every POP's BGP state, load and router config version (roll back, drain, withdraw, announce); origin regions with health checks, weights, utilisation and scale-out |
+| **DNS** | The zones we host, with editable records, an add-record form, change history with revert, what resolvers currently see for each customer domain, the legacy-LB proxy and public-resolver flush, and DNSSEC (KSK, DS at the registrar) |
+| **Security** | Certificates across customers, TLS profiles (the edge default and per-customer overrides), WAF across customers, and posture: the public ingest bucket, cached private responses, global under-attack mode |
+| **Customer data** | Seven feeds bringing customer data into the lake: SFTP with an allowlist, signed webhooks with rotating secrets, an S3 drop bucket (Block Public Access, PII tokenisation), PrivateLink, an IPsec VPN with IKE proposals, Kafka with mTLS, and an HTTPS API |
+| **Network** | Topology, the ingest link's security group, TCP MSS clamp and interface MTU |
+| **Deploy** | Change config for many customers at once. Groups (built in: all, regulated, APIs, web and media, Enterprise, DNS hosted by us; plus your own) and templates (regulated baseline, API edge, static site, under attack, TLS 1.3 only; plus your own) over TLS profile, HSTS, WAF, rate limit, bot management, cache TTL, cache key, authenticated-request caching and origin shield. **Auto-config** recommends settings per customer from what it is. The plan shows every change per customer with risk checks (breaks kiosks or API clients, TLS 1.0 on a regulated customer, caching private data, origin load) and a forecast of extra origin misses; high-risk plans need an explicit override. Rollouts go in waves (canary on the smallest customer, one at a time, or all at once), each wave baked behind a health gate on success ratio and p95, with automatic rollback. Bind a template to a group as a policy to see drift and **Enforce** it to correct drift automatically. Edge config versions go to POP groups the same way: a canary POP first, halted and rolled back if it stops announcing anycast |
+| **Agents** | Six agent loops: an edge guardian (per-customer rate limits, bot rules and signatures against floods), a cache tuner (cache-busting keys, cached private responses), a routing watcher (POPs that stop announcing, dead origins with paused health checks, hot origins and POPs), a DNS sentinel (reverts a change that mis-points a customer, repairs DNSSEC), a cert & TLS warden (renewals, fixing CAA first; regulated customers off TLS 1.0) and a feed doctor (SFTP allowlists from signed tickets, rotated webhook secrets, IKE proposals, MSS clamping, public buckets). Same off/advise/auto modes, orchestrator and verification as the ML deck. Edge-wide moves (global under-attack mode, the global TLS default, purge-all, null routes) are never automated |
+| **Simulate** | Floods and surges on any customer, cache busting, POP withdrawals, origin failures, certificates about to expire, a TLS default change, plus every known incident; now or later, stacked, or as a game day (Black Friday, Patch Tuesday, compliance audit week, DNS has a bad day), with availability, worst customer, origin load and attack traffic charted. Not graded |
+| **Console** | `dig` (types, resolver regions, DNSSEC), `curl -sv` with cookies, `openssl s_client`, `traceroute --from`, the BGP looking glass, router config history, `waf top`, and logs for ACME, SFTP, webhooks and IKE, `s3 status`, `ping -M do -s`, `tcpdump` |
+
+### NET incidents
+
+| Group | Incident | What is going on |
+|---|---|---|
+| Edge & CDN | L7 flood on Quanta Games | An uncacheable HTTP flood on one customer saturates the shared origin; a JavaScript challenge would break their game clients |
+| Edge & CDN | Orbital cache hit ratio 4% | A deploy added a random query parameter, and the cache key includes the full query string |
+| Edge & CDN | Europe routed to Tokyo | A router prefix-list typo at Frankfurt stopped it announcing the anycast /24 |
+| Edge & CDN | Origin down, traffic still sent | us-east lost its gateway route while its health check was still paused from maintenance |
+| DNS | Helios API unreachable after DNS change | A CNAME pointed at a decommissioned LB with a 24-hour TTL; reverting doesn't clear resolver caches |
+| DNS | SERVFAIL for a third of users | A KSK rollover removed the old key before the registrar had the new DS |
+| Security | Kestrel certificate expired | Their CAA record allows only DigiCert, so ACME renewal failed for 30 days |
+| Security | TLS 1.0 on a bank | The edge default was set to compat for one customer's kiosks; regulated customers inherited it |
+| Security | Patient data in the cache | Authenticated responses were cached without the session in the key; cached objects outlive the fix until you purge |
+| Security | Customer upload bucket is public | A terraform change turned off Block Public Access on an ingest bucket |
+| Customer data | Northwind files not arriving | Their egress IP changed; a scanner is also knocking from another address |
+| Customer data | Helios webhooks rejected | They rotated their signing secret on schedule |
+| Customer data | Marlow VPN down | Their firewall upgrade changed the IKEv2 proposal (DH group 20) |
+| Customer data | Kestrel uploads hang | A security-group change dropped ICMP fragmentation-needed: a path MTU blackhole |
+
 ## The flight deck
 
 The whole page is styled as a spacecraft console drifting through a star cluster:
