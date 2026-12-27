@@ -415,7 +415,7 @@
 
   // ---------------------------------------------------------------- actions
   function grade(id) { const s = M.scen && SC[M.scen]; if (!s) return null; const v = s.v || {}; return v[id] ?? v[id.split(':').slice(0, 2).join(':')] ?? v[id.split(':')[0]] ?? null; }
-  function record(id, label) { if (!M.scen || M.resolved) return; const v = grade(id); M.acts.push({ t: now(), id, label, v: v || 'noop' }); }
+  function record(id, label) { if (!M.scen || M.resolved) return; const v = grade(id); M.acts.push({ t: now(), id, label: (M.actor ? `[${M.actor}] ` : '') + label, v: v || 'noop', by: M.actor || 'you' }); }
   function act(id, arg) {
     const [a, b] = id.split(':'), c = id.split(':').slice(2).join(':') || undefined, r = M.run, L = M.llm; let label = id;
     switch (a + ':' + b) {
@@ -620,7 +620,7 @@
     if (M.fleet.job.shm < r.loader.workers * 1.8 && r.status === 'running' && Math.random() < .3) { r.status = 'crashed'; log('trainer', 'err', `DataLoader worker (pid ${3000 + M.t}) is killed by signal: Bus error. It is possible that dataloader's workers are out of shared memory (/dev/shm ${M.fleet.job.shm}Gi, ${r.loader.workers} workers)`); }
     schedule(); devTick(); tickHooks.forEach(f => { try { f(M); } catch (e) { console.error(e); } });
     { const sp = M.fleet.pools['serve-h100']; if (sp.auto) { const e = llmEst(), want = Math.max(sp.min, Math.min(sp.max, Math.ceil(M.fleet.demand / (e.rps * .7)))); if (want !== sp.nodes && M.t % 3 === 0) { log('autoscaler', 'info', `serve-h100: ${sp.nodes} → ${want} replicas (target 70% utilisation)`); sp.nodes = want; } }
-      M.fleet.demand = 9 * (1 + .25 * Math.sin(M.t / 40)); }
+      M.fleet.demand = 9 * (M.fleet.demandX || 1) * (1 + .25 * Math.sin(M.t / 40)); }
     r.hist.push([M.t, r.tput]); if (r.hist.length > 240) r.hist.shift();
     // hpo
     const h = M.hpo;

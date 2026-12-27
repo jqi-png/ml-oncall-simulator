@@ -57,6 +57,9 @@
     ['hpo', 'HPO', 'M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 15a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6.5 15.5 10.5 9.5M13.5 9.5l4 3'],
     ['llm', 'LLM', 'M4 6h16v10H8l-4 4zM8 10h8M8 13h5'],
     ['weights', 'LLM weights', 'M4 20V10M8 20V4M12 20v-7M16 20V8M20 20v-4'],
+    ['agents', 'Agents', 'M12 4a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM5 15a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM19 15a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM12 10v3M12 13l-6 3M12 13l6 3'],
+    ['exp', 'Experiments', 'M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 14h9'],
+    ['sim', 'Simulate', 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6'],
     ['debug', 'Debug', 'M9 7V5a3 3 0 0 1 6 0v2M7 9h10v5a5 5 0 0 1-10 0zM4 11h3M17 11h3M4 17h3M17 17h3M12 9v10'],
     ['nb', 'Notebook', 'M6 3h10l3 3v15H6zM9 9h6M9 13h6M9 17h3M3 7h3M3 12h3M3 17h3']];
   let root, pane, tab = 'overview', down = false, lastT = 0, fadeNext = true, view = {}, lastHtml = '';
@@ -351,7 +354,37 @@ replicas  = ${e.replicas} → utilisation ${M.fleet.demand.toFixed(1)} / (${e.rp
     return card('Model weights · fraud-score', pick + body + `<div class="mrow"><span class="msub">Post-training quantisation (symmetric, per-tensor; per-row for W₁):</span>${[8, 4, 2].map(b => ui('w:quant', 'int' + b, { arg: b, cls: 'sm' })).join('')}</div>` + resH, { sub: 'The real parameters of each registered model. Edit or quantise them, evaluate on live traffic, register the result.' });
   }
 
-  const R = { overview, compute, dev: devTab, train: training, ingest, lake, feat: feats, models, hpo, llm, weights: weightsTab, debug };
+  // ---------------------------------------------------------------- agents, experiments, simulate
+  const kitK = () => window.MLDeck.kit;
+  function agentsTab() { const A = window.MLAgents; if (!A) return '<p class="msub">Loading agents…</p>'; return `<div class="mlh"><h2>Agent loops</h2><p>Six agents watch the ML platform. <b>advise</b> proposes a change and waits for you; <b>auto</b> applies it, verifies it a few minutes later and undoes it if it did not help. The orchestrator stops agents from piling onto the same target and caps the change rate.</p></div>${A.loops.render(kitK())}`; }
+  const EST = ['queued', 'training', 'offline eval', 'gates passed', 'registered', 'canary', 'verify', 'promoted'];
+  function expTab(M) {
+    const A = window.MLAgents; if (!A) return '<p class="msub">Loading…</p>'; const X = A.exp.state, D = A.exp.DEF;
+    const o = (v, t, d) => `<option value="${v}"${String(v) === String(d) ? ' selected' : ''}>${esc(t)}</option>`;
+    const form = `<form class="mxf" data-expform="1"><label><span>Name</span><input name="name" value="retrain" maxlength="40"></label>
+      <label><span>Model</span><select name="kind">${o('boost', 'gradient boosting', D.kind)}${o('mlp', 'MLP', D.kind)}${o('logreg', 'logistic regression', D.kind)}</select></label>
+      <label><span>Training data</span><select name="data">${o('recent', 'last 14 days', D.data)}${o('mixed', 'snapshot + last 14 days', D.data)}${o('train', 'training snapshot only', D.data)}</select></label>
+      <label><span>Rows</span><select name="n">${[3000, 6000, 12000].map(n => o(n, n.toLocaleString('en-US'), D.n)).join('')}</select></label>
+      <label><span>Rounds (boost)</span><select name="rounds">${[18, 36, 72].map(n => o(n, n, D.rounds)).join('')}</select></label>
+      <label><span>Hidden (MLP)</span><select name="hidden">${[8, 16, 32].map(n => o(n, n, D.hidden)).join('')}</select></label>
+      <label><span>Learning rate</span><select name="lr">${[.1, .3, 1].map(n => o(n, n, D.lr)).join('')}</select></label>
+      <label><span>Add cb_30d</span><select name="leak">${o('off', 'no', 'off')}${o('on', 'yes (leaks the label)', 'off')}</select></label>
+      <fieldset><legend>Gates</legend><label><span>Min Δ AUC vs prod</span><select name="minDelta">${[[-0.005, '−0.005'], [-0.002, '−0.002'], [0, '0'], [.005, '+0.005']].map(([v, t]) => o(v, t, D.minDelta)).join('')}</select></label>
+      <label><span>Max slice regression</span><select name="maxSlice">${[.02, .04, .08].map(n => o(n, n, D.maxSlice)).join('')}</select></label><label><span>Max ECE</span><select name="maxEce">${[.02, .03, .05].map(n => o(n, n, D.maxEce)).join('')}</select></label></fieldset>
+      <fieldset><legend>Deploy</legend><label><span>Canary traffic</span><select name="pct">${[5, 10, 25].map(n => o(n, n + '%', D.pct)).join('')}</select></label><label><span>Canary for</span><select name="mins">${[5, 10, 20].map(n => o(n, n + ' min', D.mins)).join('')}</select></label><label><span>Promote if live lift ≥</span><select name="minLift">${[[0, '0'], [.005, '+0.005'], [.01, '+0.01']].map(([v, t]) => o(v, t, D.minLift)).join('')}</select></label></fieldset>
+      <div class="mrow"><button type="submit" class="hot" name="go" value="run">Run experiment</button><button type="submit" name="go" value="sweep" title="Three variants of the model's main setting; only the best one that passes the gates is deployed">Run a sweep (×3)</button></div></form>`;
+    const pipe = e => `<ol class="mxp">${EST.map(s => { const hit = e.log.find(l => l.name === s), cur = e.stage === s, end = ['rejected', 'rolled back', 'not best', 'stopped'].includes(e.stage); return `<li class="${hit ? 'd' : ''}${cur ? ' c' : ''}${cur && e.wait ? ' w' : ''}">${s}</li>`; }).join('')}${['rejected', 'rolled back', 'not best', 'stopped'].includes(e.stage) ? `<li class="x">${e.stage}</li>` : ''}</ol>`;
+    const rows = X.list.map(e => `<tr class="${X.sel === e.id ? 'sel' : ''}"><td><button type="button" class="lnk" data-exp="sel" data-arg="${e.id}">${e.id}</button></td><td>${esc(e.name)}<small> · ${esc(e.by)}</small></td><td>${pipe(e)}</td><td class="num">${e.res.auc ? fx(e.res.auc, 3) : '—'}</td><td class="num ${e.res.delta > 0 ? 'tg' : e.res.delta < 0 ? 'tr' : ''}">${e.res.delta != null ? (e.res.delta >= 0 ? '+' : '') + (e.res.delta * 1000).toFixed(1) + 'e-3' : '—'}</td><td>${e.wait === 'deploy' ? `<button type="button" class="sm hot" data-exp="deploy" data-arg="${e.id}">Approve canary</button>` : e.wait === 'promote' ? `<button type="button" class="sm hot" data-exp="promote" data-arg="${e.id}">Promote</button>` : ''}${!['promoted', 'rolled back', 'rejected', 'not best', 'stopped'].includes(e.stage) ? `<button type="button" class="sm" data-exp="stop" data-arg="${e.id}">Stop</button>` : ''}</td></tr>`);
+    const e = X.list.find(x => x.id === X.sel); let det = '';
+    if (e) { const r = e.res; det = card(`${e.id} · ${esc(e.name)}`, `<ol class="lptl">${e.log.map(l => `<li class="k-${l.st === 'fail' ? 'fail' : l.st === 'run' ? 'propose' : l.st === 'skip' ? 'info' : 'ok'}"><time>${l.t}</time><b>${esc(l.name)}</b><span>${esc(l.note)}</span></li>`).join('')}</ol>
+      ${r.slices ? tbl(['Slice', 'Rows', 'Candidate AUC', 'Production AUC', 'Δ'], r.slices.map(s => `<tr><td>${esc(s.n)}</td><td class="num">${(s.rows || 0).toLocaleString('en-US')}</td><td class="num">${s.thin ? '<small>under 30 frauds</small>' : fx(s.a, 3)}</td><td class="num">${s.thin ? '' : fx(s.ap, 3)}</td><td class="num ${s.d < -e.cfg.maxSlice ? 'tr' : s.d > 0 ? 'tg' : ''}">${s.thin ? '' : (s.d >= 0 ? '+' : '') + (s.d * 1000).toFixed(0) + 'e-3'}</td></tr>`)) : ''}
+      ${r.lift != null ? `<p class="msub">Live: candidate ${fx(r.cema, 3)} vs production ${fx(r.ema, 3)} on the same traffic.</p>` : ''}`, { sub: `${e.cfg.kind} · ${e.cfg.data} · ${e.cfg.n.toLocaleString('en-US')} rows${e.ms ? ` · trained in ${e.ms} ms` : ''}${e.v ? ` · registered as ${e.v}` : ''}` }); }
+    return `<div class="mlh"><h2>Experiments</h2><p>Test, deploy and verify in one loop: train a candidate, evaluate it on fresh holdout data against production (overall, per slice, calibration, leakage), register it if it passes the gates, canary it on live traffic, then promote it or roll it back. The drift watcher opens experiments here too.</p></div>
+      <div class="mctl"><div class="mseg" role="group" aria-label="Experiment loop mode"><span>Loop</span>${['advise', 'auto'].map(m => `<button type="button" data-exp="mode" data-arg="${m}" aria-pressed="${X.mode === m}">${m === 'advise' ? 'ask before canary and promote' : 'fully automatic'}</button>`).join('')}</div>${M.canary ? chip(`canary ${M.canary.v} live`, 'a') : ''}</div>
+      <div class="mgrid2">${card('New experiment', form)}${card('Experiments', X.list.length ? tbl(['Id', 'Name', 'Pipeline', 'Holdout AUC', 'vs prod', ''], rows, { cls: 'mxt' }) : '<p class="msub">None yet. Run one, or let the drift watcher open one when the model falls behind.</p>')}</div>${det}`;
+  }
+  function simTab() { const A = window.MLAgents; if (!A) return '<p class="msub">Loading…</p>'; return `<div class="mlh"><h2>Simulate</h2><p>Your own scenarios: inject faults and traffic changes now or later, stack them, run scripted game days, and watch how you and the agents cope. Nothing here is graded.</p></div>${A.sim.render(kitK())}`; }
+  const R = { overview, compute, dev: devTab, train: training, ingest, lake, feat: feats, models, hpo, llm, weights: weightsTab, agents: agentsTab, exp: expTab, sim: simTab, debug };
   function render(force) {
     const M = MLSim.M; if (!root || root.hidden) return;
     topbar(M);
@@ -360,7 +393,7 @@ replicas  = ${e.replicas} → utilisation ${M.fleet.demand.toFixed(1)} / (${e.rp
     if (!force && (down || (a && pane.contains(a) && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName)))) return;
     const t = performance.now(); if (!force && t - lastT < 250) return; lastT = t;
     const html = R[tab](M); if (html === lastHtml) return; lastHtml = html;
-    const st = pane.scrollTop; pane.innerHTML = `<div class="mpi${fadeNext ? ' fade' : ''}">${html}</div>`; fadeNext = false; pane.scrollTop = st; const con = pane.querySelector('#mcon'); if (con) con.scrollTop = con.scrollHeight;
+    const st = pane.scrollTop, keep = window.Loops.keep(pane); pane.innerHTML = `<div class="mpi${fadeNext ? ' fade' : ''}">${html}</div>`; fadeNext = false; keep(); pane.scrollTop = st; const con = pane.querySelector('#mcon'); if (con) con.scrollTop = con.scrollHeight;
   }
   function topbar(M) {
     root.querySelector('#mlclock').textContent = MLSim.now();
@@ -382,6 +415,8 @@ replicas  = ${e.replicas} → utilisation ${M.fleet.demand.toFixed(1)} / (${e.rp
     if (t === 'hpo') return M.fleet.quota.hpo > 64 && M.hpo.status === 'running';
     if (t === 'compute') return M.fleet.alloc.pending > 0 || M.fleet.pools['train-a100'].spot > .2 || M.fleet.job.shm < M.run.loader.workers * 1.8 || MLSim.llmEst().util > 1;
     if (t === 'dev') return M.dev.repro && M.dev.repro.nan;
+    if (t === 'agents') return !!(window.MLAgents && MLAgents.loops.waiting());
+    if (t === 'exp') return !!(window.MLAgents && MLAgents.exp.state.list.some(e => e.wait));
     if (t === 'llm') { const e = MLSim.llmEst(); return e.oom || e.cost > M.budget.llmPer1k || e.drop > .05; }
     if (t === 'lake') return M.lake.some(x => x.small > .5 && x.zone === 'gold') || M.lake.some(x => x.id === 's3://train-ckpt' && x.ret < 14);
     return false;
@@ -421,6 +456,10 @@ replicas  = ${e.replicas} → utilisation ${M.fleet.demand.toFixed(1)} / (${e.rp
     el.addEventListener('change', e => { const s = e.target.closest('select[data-ui]'); if (s) { uiAct(s.dataset.ui, s.value); s.blur(); } });
     el.addEventListener('input', e => { const i = e.target.closest('[data-wedit]'); if (!i) return; const M = MLSim.M, ent = M.reg.find(r => r.v === (view.wv || M.prod)), m = ent.model; view.wedit = view.wedit && view.wedit.v === ent.v ? view.wedit : { v: ent.v, w: m.w.slice(0, 7), b: m.b }; if (i.dataset.wedit === 'b') view.wedit.b = +i.value; else view.wedit.w[+i.dataset.wedit] = +i.value; });
     el.addEventListener('submit', e => { const f = e.target.closest('form[data-form=devcmd]'); if (!f) return; e.preventDefault(); const c = f.cmd.value; f.cmd.value = ''; MLSim.act('dev:cmd', c); lastHtml = ''; render(true); const n = pane.querySelector('form[data-form=devcmd] input'); n && n.focus(); });
+    el.addEventListener('click', e => { const b = e.target.closest('button[data-loop],button[data-sim],button[data-exp]'); if (!b || !window.MLAgents) return; const A = MLAgents;
+      if (b.dataset.loop) A.loops.ui(b.dataset.loop, b.dataset.arg); else if (b.dataset.sim) A.sim.ui(b.dataset.sim, b.dataset.arg); else A.exp.ui(b.dataset.exp, b.dataset.arg, {}); lastHtml = ''; render(true); });
+    el.addEventListener('submit', e => { const f = e.target.closest('form[data-simform],form[data-expform]'); if (!f || !window.MLAgents) return; e.preventDefault(); const d = Object.fromEntries(new FormData(f));
+      if (f.dataset.simform) MLAgents.sim.ui('inject', f.dataset.simform, d); else MLAgents.exp.ui(e.submitter && e.submitter.value === 'sweep' ? 'sweep' : 'run', null, d); lastHtml = ''; fadeNext = false; render(true); });
     MLSim.on(() => render());
   }
   function uiAct(a, arg) {
@@ -471,5 +510,5 @@ replicas  = ${e.replicas} → utilisation ${M.fleet.demand.toFixed(1)} / (${e.rp
     if (on) { if (!started) { started = true; MLSim.setSpeed(1); } else if (!was) MLSim.setSpeed(prevSpeed); lastHtml = ''; render(true); }
     else if (was) { prevSpeed = MLSim.M.running ? MLSim.M.speed : 0; MLSim.setSpeed(0); }
   }
-  window.MLDeck = { mount, show, chart, go: t => go(t) };
+  window.MLDeck = { mount, show, chart, go: t => go(t), kit: { esc, pct, fx, num, money, sci, C, chart, spark, bar, chip, btn, sel, seg, tog, card, kpi, tbl, ico } };
 })();
