@@ -13,6 +13,9 @@
     ['sec', 'Security', 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4'],
     ['ingest', 'Customer data', 'M4 6h10M4 12h16M4 18h7m9-12-3 3 3 3'],
     ['net', 'Network', 'M5 5h4v4H5zM15 5h4v4h-4zM10 15h4v4h-4zM7 9v3h10V9M12 12v3'],
+    ['deploy', 'Deploy', 'M12 3v12M7 10l5 5 5-5M4 15v4h16v-4'],
+    ['agents', 'Agents', 'M12 4a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM5 15a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM19 15a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM12 10v3M12 13l-6 3M12 13l6 3'],
+    ['sim', 'Simulate', 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6'],
     ['con', 'Console', 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5']];
 
   const pctS = (v, d = 1) => K.pct(v, d);
@@ -152,7 +155,10 @@
     return K.card('Network console', `<pre class="mcon tall" id="ncon">${K.esc(M.out.slice(-220).join('\n'))}</pre><form class="mconf" data-form="ncmd"><span>netops $</span><input name="cmd" autocomplete="off" spellcheck="false" placeholder="help · dig · curl · openssl · traceroute · bgp show · waf top · *-log"><button type="submit">Run</button></form><div class="mrow chips">${quick.map(c => uib('ncq', K.esc(c), { arg: c, cls: 'sm' })).join('')}</div>`, { cls: 'wide', sub: 'Read-only tools against the live world. Click one to run it.' });
   }
 
-  const R = { overview, cust: customers, edge, dns, sec: security, ingest, net: network, con: consoleTab };
+  const deployTab = () => window.NetDeploy ? NetDeploy.render(K) : '<p class="msub">Loading…</p>';
+  const agentsTab = () => window.NetAgents ? `<div class="mlh"><h2>Agent loops</h2><p>Six agents watch the edge, DNS, certificates and customer feeds. <b>advise</b> proposes a change and waits for you; <b>auto</b> applies it, verifies it a few minutes later and undoes it if it did not help. Edge-wide moves (global under-attack mode, the global TLS default, purge-all, null routes) are never automated.</p></div>${NetAgents.loops.render(K)}` : '<p class="msub">Loading…</p>';
+  const simTab = () => window.NetAgents ? `<div class="mlh"><h2>Simulate</h2><p>Your own scenarios: floods, surges, POP and origin failures, certificate and TLS drift, plus every known fault. Inject them now or later, stack them, or run a game day. Nothing here is graded.</p></div>${NetAgents.sim.render(K)}` : '<p class="msub">Loading…</p>';
+  const R = { overview, cust: customers, edge, dns, sec: security, ingest, net: network, deploy: deployTab, agents: agentsTab, sim: simTab, con: consoleTab };
   function badge(M, t) {
     if (t === 'cust') return M.cust.some(c => c.live.ok < .97);
     if (t === 'edge') return M.pops.some(p => !p.announce || p.util > 1) || M.origins.some(o => !o.up || o.util > 1);
@@ -160,6 +166,8 @@
     if (t === 'sec') return M.cust.some(c => c.cert.st !== 'valid' || (c.reg && S().effTls(c) === 'compat') || c.priv > 0 && c.id === 'marlow' && c.leaked > 0) || !M.feeds.find(f => f.id === 'kr-s3').bpa;
     if (t === 'ingest') return M.feeds.some(f => f.st === 'failing');
     if (t === 'net') return M.feeds.find(f => f.id === 'kr-link').st === 'failing';
+    if (t === 'agents') return !!(window.NetAgents && NetAgents.loops.waiting());
+    if (t === 'deploy') return !!(window.NetDeploy && NetDeploy.D.rollouts.some(r => r.st === 'halted' || r.st === 'paused'));
     return false;
   }
   function topbar(M) {
@@ -177,7 +185,7 @@
     const a = document.activeElement; if (!force && (down || (a && pane.contains(a) && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName)))) return;
     const t = performance.now(); if (!force && t - lastT < 250) return; lastT = t;
     const html = R[tab](M); if (html === lastHtml) return; lastHtml = html;
-    const sc = pane.scrollTop; pane.innerHTML = `<div class="mpi${fadeNext ? ' fade' : ''}">${html}</div>`; fadeNext = false; pane.scrollTop = sc;
+    const sc = pane.scrollTop, keep = window.Loops ? Loops.keep(pane) : () => {}; pane.innerHTML = `<div class="mpi${fadeNext ? ' fade' : ''}">${html}</div>`; fadeNext = false; keep(); pane.scrollTop = sc;
     const con = pane.querySelector('#ncon'); if (con) con.scrollTop = con.scrollHeight;
   }
   function go(t) { tab = t; fadeNext = true; lastHtml = ''; pane.scrollTop = 0; root.querySelectorAll('.mlnav [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t))); render(true); }
@@ -220,6 +228,16 @@
       if (f.dataset.form === 'dns-add') S().act('dns:add', JSON.stringify({ zone: view.zone, name: d.name.trim(), type: d.type, value: d.value.trim(), ttl: +d.ttl }));
       if (f.dataset.form === 'sftp-allow') S().act('sftp:allow', d.cidr.trim());
       lastHtml = ''; render(true); });
+    // agents, simulator and deploy
+    el.addEventListener('click', e => { const b = e.target.closest('button[data-loop],button[data-sim],button[data-dep]'); if (!b) return;
+      if (b.dataset.loop && window.NetAgents) NetAgents.loops.ui(b.dataset.loop, b.dataset.arg); else if (b.dataset.sim && window.NetAgents) NetAgents.sim.ui(b.dataset.sim, b.dataset.arg); else if (b.dataset.dep && window.NetDeploy) { NetDeploy.ui(b.dataset.dep, b.dataset.arg); if (b.dataset.dep === 'use') pane.scrollTop = 0; } lastHtml = ''; render(true); });
+    el.addEventListener('change', e => { const t = e.target; if (!window.NetDeploy) return;
+      if (t.matches('select[data-depsel]')) { const v = t.value; NetDeploy.ui('sel', null, { [t.dataset.depsel]: isNaN(+v) || t.dataset.depsel === 'tpl' || t.dataset.depsel === 'group' || t.dataset.depsel === 'pg' ? v : +v, ack: false }); }
+      else if (t.matches('select[data-depbind]')) NetDeploy.ui('bind', t.dataset.depbind + '|' + t.value);
+      else if (t.matches('input[data-depack]')) NetDeploy.ui('sel', null, { ack: t.checked });
+      else return; t.blur(); lastHtml = ''; render(true); });
+    el.addEventListener('submit', e => { const f = e.target.closest('form[data-simform],form[data-depform]'); if (!f) return; e.preventDefault(); const d = Object.fromEntries(new FormData(f));
+      if (f.dataset.simform && window.NetAgents) NetAgents.sim.ui('inject', f.dataset.simform, d); else if (f.dataset.depform && window.NetDeploy) NetDeploy.ui(f.dataset.depform, null, d); lastHtml = ''; render(true); });
     S().on(() => render());
   }
   function show(on) {

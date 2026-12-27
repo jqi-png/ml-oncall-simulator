@@ -29,7 +29,7 @@
   const PROFILES = { strict: { min: 'TLS 1.3', grade: 'A+', kiosk: false }, modern: { min: 'TLS 1.2', grade: 'A', kiosk: false }, compat: { min: 'TLS 1.0', grade: 'C', kiosk: true } };
   const ANYCAST = '198.51.100.0/24';
 
-  let M, listeners = [], timer = null;
+  let M, listeners = [], timer = null; const tickHooks = [];
   const now = () => { const t = M.t, h = 9 + Math.floor(t / 60), mm = t % 60; return `${String(h % 24).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; };
   const log = (src, lvl, msg) => { M.log.push({ t: now(), src, lvl, msg }); if (M.log.length > 300) M.log.shift(); };
   const C = id => M.cust.find(c => c.id === id);
@@ -193,7 +193,7 @@
       hints: ['Check BGP: which POPs announce the anycast prefix? Then look at the last router change.', 'Roll back fra-er1 to config v42. The prefix-list in v43 dropped the anycast /24.'],
       root: 'A router config cleanup at Frankfurt removed the anycast /24 from the export prefix-list, so fra stopped announcing it. European users fell through to London (overloaded), Ashburn and Tokyo.',
       ideal: 'Roll back fra-er1 to v42, then fix the prefix-list in review with a check that every POP still exports the anycast prefix.',
-      v: { 'bgp:rollback:fra': 'fix', 'bgp:announce:fra': 'fix', 'pop:drain:lhr': 'harm', 'bgp:announce:lhr': 'harm', 'pop:drain:fra': 'noop', 'con:bgp': 'help', 'con:traceroute': 'help', 'con:router': 'help' } },
+      v: { 'bgp:rollback:fra': 'fix', 'bgp:announce:fra': 'fix', 'pop:cfg43': 'harm', 'pop:drain:lhr': 'harm', 'bgp:announce:lhr': 'harm', 'pop:drain:fra': 'noop', 'con:bgp': 'help', 'con:traceroute': 'help', 'con:router': 'help' } },
     origin: { name: 'Origin down, traffic still sent', group: 'Edge & CDN',
       page: '28% of North American API requests fail with 502. us-east reports healthy in DNS, but its gateway is not answering.',
       setup() { const o = M.origins.find(x => x.id === 'us-east'); o.up = false; o.hc = false; log('origin', 'err', 'us-east api-gw: connect() timed out (10.20.0.0/16 unreachable after TGW route change)'); log('healthcheck', 'info', 'us-east health check paused since 2026-12-20 (maintenance MNT-311, never resumed)'); },
@@ -292,7 +292,7 @@
 
   // ---------------------------------------------------------------- actions
   function grade(id) { const s = M.scen && SC[M.scen]; if (!s) return null; const v = s.v || {}; return v[id] ?? v[id.split(':').slice(0, 3).join(':')] ?? v[id.split(':').slice(0, 2).join(':')] ?? v[id.split(':')[0]] ?? null; }
-  function record(id, label) { if (!M.scen || M.resolved) return; M.acts.push({ t: now(), id, label, v: grade(id) || 'noop' }); }
+  function record(id, label) { if (!M.scen || M.resolved) return; M.acts.push({ t: now(), id, label: (M.actor ? `[${M.actor}] ` : '') + label, v: grade(id) || 'noop', by: M.actor || 'you' }); }
   const dnsHealth = () => M.cust.filter(c => c.hosted && dnsTarget(c).good).length * 10 + (caaAllows('kestrel-retail.example', 'letsencrypt.org') ? 1 : 0);
   function act(id, arg) {
     if (/^dns:(add|edit|del|revert)/.test(id)) { const h0 = dnsHealth(); act2(id, arg, gid => { const h1 = dnsHealth(); return h1 > h0 ? (id.startsWith('dns:revert') ? id : 'dns:good') : h1 < h0 ? 'dns:bad' : id.startsWith('dns:revert') ? id : 'dns:other'; }); return; }
@@ -334,6 +334,9 @@
       case 'origin:scale': { const o = M.origins.find(x => x.id === k); M.pend.push({ t: 10, f: () => { o.cap = Math.round(o.cap * 1.5); log('origin', 'info', `${k}: capacity now ${num(o.cap)} req/s`); } }); label = `Origin ${k}: scale out +50% (10 min)`; gid = 'origin:scale'; log('origin', 'info', `${k}: scaling out, new gateways in ~10 min`); break; }
       case 'bgp:rollback': { const P = M.pops.find(x => x.id === k); P.cfg = 42; P.announce = true; label = `${k}-er1: rolled back to config v42`; log('bgp', 'info', `${k}-er1: ${ANYCAST} advertised to 4 transit peers`); break; }
       case 'bgp:announce': { const P = M.pops.find(x => x.id === k); P.announce = !P.announce; label = `${k}: anycast ${P.announce ? 'announced' : 'withdrawn'}`; log('bgp', P.announce ? 'info' : 'warn', label); break; }
+      case 'pop:cfg': { const P = M.pops.find(x => x.id === k), v = +arg, was = P.cfg; P.cfg = v; P.announce = v !== 43; if (v === 42 && was !== 42) gid = 'bgp:rollback:' + k; else if (v === 43) gid = 'pop:cfg43:' + k;
+        label = `${k}-er1: edge config v${was} → v${v}`; log('deploy', v === 43 ? 'warn' : 'info', `${k}-er1: config v${v} committed${v === 43 ? `; ${ANYCAST} no longer advertised (route-map cleanup dropped the anycast prefix-list)` : ''}`); break; }
+      case 'pop:scale': { const P = M.pops.find(x => x.id === k); M.pend.push({ t: 5, f: () => { P.cap = Math.round(P.cap * 1.5); log('edge', 'info', `${k}: burst capacity online, ${num(P.cap)} req/s`); } }); label = `${k}: add burst edge capacity +50% (5 min)`; gid = 'pop:scale'; log('edge', 'info', `${k}: provisioning burst servers`); break; }
       case 'pop:drain': { const P = M.pops.find(x => x.id === k); P.drained = !P.drained; label = `${k}: ${P.drained ? 'drained' : 'back in service'}`; log('edge', 'info', label); break; }
       case 'sftp:allow': { const f = M.feeds.find(x => x.id === 'nw-sftp'); if (!/^\d+\.\d+\.\d+\.\d+(\/\d+)?$/.test(arg)) break; const v = arg.includes('/') ? arg : arg + '/32'; if (!f.allow.includes(v)) f.allow.push(v); label = `SFTP allowlist + ${v}`; gid = v.endsWith('/0') || cidrHas(v, '45.155.205.11') ? 'harm:sftp' : cidrHas(v, '203.0.113.77') ? 'sftp:allow' : 'sftp:other'; log('sftp', 'info', label); break; }
       case 'sftp:rm': { const f = M.feeds.find(x => x.id === 'nw-sftp'); f.allow = f.allow.filter(x => x !== arg); label = `SFTP allowlist − ${arg}`; break; }
@@ -420,6 +423,7 @@
     if (M.t % 9 === 4) { const o = M.origins.reduce((a, b) => b.util > a.util ? b : a); log('origin', o.util > 1 ? 'err' : 'info', `${o.id} at ${(o.util * 100).toFixed(0)}% of capacity`); }
     const s = M.scen && SC[M.scen];
     if (s && !M.resolved && M.t > M.started + 1 && s.fixed()) { M.resolved = summary(); log('pager', 'info', `${s.name}: resolved at ${now()}`); }
+    tickHooks.forEach(f => { try { f(M); } catch (e) { console.error(e); } });
     emit();
   }
   function summary() { const s = SC[M.scen], acts = M.acts, harm = acts.filter(a => a.v === 'harm').length, mins = M.t - M.started;
@@ -431,6 +435,6 @@
   function setSpeed(x) { M.speed = x; M.running = x > 0; clearInterval(timer); if (x > 0) timer = setInterval(tick, 1000 / x); emit(); }
   function emit() { listeners.forEach(f => { try { f(M); } catch (e) { console.error(e); } }); }
   fresh(); traffic();
-  window.NetSim = { popShares, get M() { return M; }, start, setSpeed, act, cmd: l => { cmd(l); emit(); }, on: f => listeners.push(f), SC, now, resolve, effTls, PROFILES, POPS, ROUTE, REGION, caaAllows, cidrHas, dnsTarget, hitOf,
+  window.NetSim = { onTick: f => tickHooks.push(f), log: (a, b, c) => log(a, b, c), emit: () => emit(), record: (i, l) => record(i, l), fresh: () => fresh(), popShares, get M() { return M; }, start, setSpeed, act, cmd: l => { cmd(l); emit(); }, on: f => listeners.push(f), SC, now, resolve, effTls, PROFILES, POPS, ROUTE, REGION, caaAllows, cidrHas, dnsTarget, hitOf,
     hint() { const s = SC[M.scen]; if (!s) return null; const h = s.hints[Math.min(M.hintN, s.hints.length - 1)]; M.hintN++; record('hint', 'Asked for a hint'); return h; } };
 })();
