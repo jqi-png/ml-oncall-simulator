@@ -215,3 +215,98 @@ body[data-deck=ml] #clock{display:none}
 @media (min-width:761px) and (max-width:1180px){
   #rand{display:none}
 }
+
+/* ---------- compute & fleets: compact cluster map ---------- */
+.fwrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+.fmap{display:flex;flex-direction:column;gap:12px}
+.fpool .fph{display:flex;gap:10px;align-items:baseline;margin-bottom:6px;font-size:12px}
+.fpool .fph b{color:var(--ink,#e8f4ff);font-weight:600;letter-spacing:.02em}
+.fpool .fph span{color:rgba(170,205,230,.7)}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}
+.fn{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:4px;padding:6px 7px;border-radius:8px;border:1px solid rgba(140,200,255,.14);background:rgba(10,24,40,.55);transition:border-color .15s,transform .15s}
+.fn:hover{border-color:rgba(108,240,255,.55);transform:translateY(-1px)}
+.fn:focus-visible{outline:2px solid #6cf0ff;outline-offset:2px}
+.fn.sel{border-color:#6cf0ff;box-shadow:0 0 0 1px #6cf0ff55,0 0 14px #6cf0ff33}
+.fn.bad{border-color:#ff6b7f99}
+.fn.ghost{border-style:dashed;opacity:.55;background:transparent}
+.fn.wk-dev{border-color:rgba(255,196,107,.45)}
+.fnn{font:500 10.5px/1 var(--mono,ui-monospace,monospace);color:rgba(220,236,255,.85)}
+.fnw{font-size:10px;color:rgba(170,205,230,.6);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fng{display:grid;grid-template-columns:repeat(4,1fr);gap:2px}
+.fng i{display:block;height:7px;border-radius:2px}
+.fmap.compact .fgrid{grid-template-columns:repeat(auto-fill,minmax(30px,1fr));gap:4px}
+.fmap.compact .fn{padding:4px}
+.fmap.compact .fng i{height:5px}
+.flegend{display:flex;flex-wrap:wrap;gap:12px;font-size:11px;color:rgba(170,205,230,.7)}
+.flegend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.flegend i.gh{border:1px dashed rgba(170,205,230,.6)}
+.fins{display:flex;flex-direction:column;gap:6px;font-size:12px;padding:10px;border-radius:10px;background:rgba(8,20,34,.6);border:1px solid rgba(140,200,255,.12)}
+.fins>b{font:600 13px var(--mono,ui-monospace,monospace)}
+.fins>span{color:rgba(170,205,230,.75)}
+.mt.tight td,.mt.tight th{padding:4px 8px}
+.mt td small{display:block;color:rgba(170,205,230,.6);font-size:10px}
+.mt tr.off td{opacity:.4;text-decoration:line-through}
+.mmem.tall{height:16px}
+.mspec{margin:10px 0 0;padding:10px 12px;border-radius:8px;background:rgba(4,12,22,.7);border:1px solid rgba(140,200,255,.1);font:11.5px/1.55 var(--mono,ui-monospace,monospace);color:rgba(214,234,255,.88);white-space:pre-wrap;overflow-x:auto}
+.mspec.math{white-space:pre}
+
+/* ---------- my cluster ---------- */
+.mrh{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:8px;flex-wrap:wrap}
+.mrh h2{margin:0;font-size:18px;font-weight:600}
+.mrh p{margin:2px 0 0;color:rgba(170,205,230,.75);font-size:12px}
+.mrs{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.mrs b{font-size:18px}
+.mrs span{font-size:11px;color:rgba(170,205,230,.7)}
+.devg{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+.devg .fn{cursor:default}
+.mcon{margin:0;height:300px;overflow:auto;padding:10px 12px;border-radius:8px 8px 0 0;background:#030a12;border:1px solid rgba(140,200,255,.12);font:11.5px/1.5 var(--mono,ui-monospace,monospace);color:#bfe6ff;white-space:pre}
+.mconf{display:flex;gap:8px;align-items:center;padding:6px 10px;border:1px solid rgba(140,200,255,.12);border-top:0;border-radius:0 0 8px 8px;background:#06121e}
+.mconf span{font:11.5px var(--mono,ui-monospace,monospace);color:#7ee0a1;white-space:nowrap}
+.mconf input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:#e8f4ff;font:12px var(--mono,ui-monospace,monospace)}
+.mrow.chips{margin-top:8px}
+.mrow.chips button{font-family:var(--mono,ui-monospace,monospace);font-size:10.5px}
+.mprof{display:flex;height:14px;border-radius:4px;overflow:hidden;margin-top:10px}
+.mprof i{display:block;height:100%}
+
+/* ---------- llm weights ---------- */
+.lstrip{display:flex;gap:3px;align-items:flex-end;height:90px;margin:12px 0 8px;overflow-x:auto}
+.lstrip button{all:unset;cursor:pointer;flex:1 0 14px;min-width:14px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;position:relative}
+.lstrip button i{display:block;width:100%;border-radius:3px 3px 0 0;background:var(--c);opacity:.8;transition:opacity .15s}
+.lstrip button:hover i,.lstrip button.sel i{opacity:1;box-shadow:0 0 10px var(--c)}
+.lstrip button.sel span{color:#fff}
+.lstrip button.skip i{opacity:.2;background:repeating-linear-gradient(45deg,var(--c) 0 3px,transparent 3px 6px)}
+.lstrip button.pin::after{content:'';position:absolute;top:0;width:5px;height:5px;border-radius:50%;background:#ff6b7f}
+.lstrip button:focus-visible{outline:2px solid #6cf0ff}
+.lstrip span{font:9px var(--mono,ui-monospace,monospace);color:rgba(170,205,230,.6)}
+.qprop{display:flex;flex-direction:column;gap:6px;margin:8px 0;padding:10px 12px;border-radius:8px;border:1px solid rgba(108,240,255,.35);background:rgba(108,240,255,.06);font-size:12px}
+.qhist{list-style:none;margin:8px 0 0;padding:0;max-height:220px;overflow:auto;font-size:11.5px}
+.qhist li{display:flex;gap:10px;padding:4px 0;border-bottom:1px solid rgba(140,200,255,.07)}
+.qhist time{font-family:var(--mono,ui-monospace,monospace);color:rgba(170,205,230,.55)}
+.qhist .q-keep{color:#bff3d2}.qhist .q-revert{color:#ffb3bd}.qhist .q-reject{color:#ffd9a0}.qhist .q-done{color:#6cf0ff}
+.ta{color:#ffc46b}
+.wedit{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:8px 0}
+.wedit label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:rgba(170,205,230,.75)}
+.wedit input{background:rgba(4,12,22,.7);border:1px solid rgba(140,200,255,.18);border-radius:6px;padding:5px 7px;color:#e8f4ff;font:12px var(--mono,ui-monospace,monospace)}
+.wheat{display:flex;flex-direction:column;gap:2px;margin:8px 0;max-width:420px}
+.wheat div{display:grid;grid-template-columns:repeat(7,1fr) 18px;gap:2px}
+.wheat i,.wheat b{display:block;height:12px;border-radius:2px}
+.wheat b{margin-left:6px}
+.mcmp{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.mcmp div{padding:10px;border-radius:8px;background:rgba(8,20,34,.6);border:1px solid rgba(140,200,255,.12);display:flex;flex-direction:column;gap:2px}
+.mcmp span{font-size:11px;color:rgba(170,205,230,.7)}
+.mcmp b{font-size:20px}
+.mcmp small{font-size:11px;color:rgba(170,205,230,.65)}
+
+/* ---------- show the math ---------- */
+.mtrace{display:flex;flex-direction:column;gap:8px}
+.tdet{border:1px solid rgba(140,200,255,.12);border-radius:8px;background:rgba(6,16,28,.5)}
+.tsum{all:unset;cursor:pointer;display:block;width:100%;box-sizing:border-box;padding:7px 10px;font-size:12px;color:#bfe6ff}
+.tsum::before{content:'▸ ';color:#6cf0ff}
+.tdet.open>.tsum::before{content:'▾ '}
+.tsum:focus-visible{outline:2px solid #6cf0ff}
+.tbody{padding:0 10px 10px}
+.tmath{margin:8px 0;font:12px/1.6 var(--mono,ui-monospace,monospace);color:#e8f4ff}
+
+@media (max-width:900px){.fwrap{grid-template-columns:1fr}.mcmp{grid-template-columns:1fr}}
+#mldeck .lstrip button{border:0;background:none;padding:0;min-width:0;flex:1 1 0;height:100%;box-shadow:none}
+#mldeck .fn,#mldeck .tsum{min-height:0;text-transform:none;letter-spacing:0;font-weight:400}

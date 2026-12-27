@@ -12,7 +12,7 @@
 
   const START = {
     js: [
-      ['md', '# Drift lab (JavaScript kernel)\nEverything here touches the **live** ML world: `ml.sample()` draws fresh transactions from current traffic, models train in your browser, and `ml.register()` puts a new version in the registry where you can canary and promote it.\n\nTry it during the **Catch rate sliding** incident: measure the drift, retrain, ship.\n\n- `ml.sample(n, "recent" | "train")` returns a frame (`.X`, `.y`, `.cols`, `.describe()`, `.col(name)`)\n- `ml.train.logreg | mlp | boost(frame, opts)`, `ml.auc(y, p)`, `ml.psi(a, b)`, `ml.calib(y, p)`\n- `ml.prod`, `ml.model("v7")`, `ml.register(model, {notes})`, `ml.canary(v)`, `ml.promote(v)`\n- `ml.llm.estimate({ctx, kv, quant, arch, ...})`, `show(x)`, `plot(series, opts)`, `hist(values)`'],
+      ['md', '# Drift lab (JavaScript kernel)\nEverything here touches the **live** ML world: `ml.sample()` draws fresh transactions from current traffic, models train in your browser, and `ml.register()` puts a new version in the registry where you can canary and promote it.\n\nTry it during the **Catch rate sliding** incident: measure the drift, retrain, ship.\n\n- `ml.sample(n, "recent" | "train")` returns a frame (`.X`, `.y`, `.cols`, `.describe()`, `.col(name)`)\n- `ml.train.logreg | mlp | boost(frame, opts)`, `ml.auc(y, p)`, `ml.psi(a, b)`, `ml.calib(y, p)`\n- `ml.prod`, `ml.model("v7")`, `ml.register(model, {notes})`, `ml.canary(v)`, `ml.promote(v)`\n- `ml.llm.estimate({ctx, kv, quant, arch, ...})`, `show(x)`, `plot(series, opts)`, `hist(values)`\n- `ml.explain("v7", row)` traces a prediction; `ml.quantize("v7", 4)` + `ml.evalLive(m)`; `ml.weights.sample(layer)` / `.quant(w, "int4", "AWQ")` / `.snr(...)` / `.agent("mode", "auto")`\n- `ml.dev("nvidia-smi")` runs a command on your private cluster; `ml.fleet()`'],
       ['code', 'const recent = ml.sample(4000, "recent")\nconst snap = ml.sample(4000, "train")\nshow(recent.describe())'],
       ['code', '// which features moved? PSI > 0.25 is significant\nshow(ml.psi(snap, recent))'],
       ['code', 'print(`production ${ml.prodVersion} on recent traffic: AUC ${ml.auc(recent.y, ml.prod.score(recent)).toFixed(3)}`)\nprint(`production ${ml.prodVersion} on its training window: AUC ${ml.auc(snap.y, ml.prod.score(snap)).toFixed(3)}`)'],
@@ -47,6 +47,12 @@
       register: (m, o = {}) => { const e = S.register(m, { notes: o.notes, data: o.data || 'notebook' }); return { v: e.v, holdoutAUC: +e.offAuc.toFixed(3) }; },
       canary: v => { S.act('reg:canary:' + v); return `${v} on 10% canary`; }, promote: v => { S.act('reg:promote:' + v); return `${v} promoted`; },
       llm: { estimate: (o = {}) => S.llmEst({ ...S.M.llm, ...o }), get config() { return { ...S.M.llm }; } },
+      weights: { layers: () => MLW.layers().layers, set: (i, k, v) => MLW.setLayer(i, k, v), snr: (i, prec, method = 'AWQ', group = 128) => MLW.snr(i, prec, method, group), sample: i => Array.from(MLW.sample(S.M.llm.arch, i)), quant: (w, prec, method = 'AWQ', group = 128) => Array.from(MLW.quant(Float32Array.from(w), prec, method, group)), agent: (k, v) => k ? MLW.agentSet(k, v) : MLW.agent() },
+      explain: (m, row) => MLW.explain(typeof m === 'string' ? S.M.reg.find(r => r.v === m).model : m, row, S.lib.COLS),
+      quantize: (m, bits = 8) => MLW.quantizeModel(typeof m === 'string' ? S.M.reg.find(r => r.v === m).model : m, bits),
+      evalLive: m => MLW.evalLive(typeof m === 'string' ? S.M.reg.find(r => r.v === m).model : m),
+      dev: cmd => { S.act('dev:cmd', cmd); const o = S.M.dev.out; return o.slice(o.lastIndexOf('$ ' + cmd) + 1).join('\n'); },
+      fleet: () => ({ pools: S.M.fleet.pools, alloc: S.M.fleet.alloc, quota: S.M.fleet.quota }),
       get state() { return S.M; }, lib: L
     };
     s.show = x => emit(toTable(x)); s.print = (...a) => emit({ t: 'text', v: a.map(fmt).join(' ') }); s.display = s.show;

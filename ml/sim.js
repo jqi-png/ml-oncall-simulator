@@ -79,9 +79,16 @@
     for (let e = 0; e < ep; e++) { for (let i = idx.length - 1; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [idx[i], idx[k]] = [idx[k], idx[i]]; }
       for (const i of idx) { const z = N[i], h = W1.map((row, k) => Math.tanh(b1[k] + row.reduce((a, v, j) => a + v * z[j], 0))), p = sig(b2 + h.reduce((a, v, k) => a + v * W2[k], 0)), g = p - f.y[i];
         for (let k = 0; k < H; k++) { const gh = g * W2[k] * (1 - h[k] * h[k]); W2[k] -= lr * g * h[k]; b1[k] -= lr * gh; for (let j = 0; j < d; j++) W1[k][j] -= lr * gh * z[j]; } b2 -= lr * g; } }
-    m.f = z => { const h = W1.map((row, k) => Math.tanh(b1[k] + row.reduce((a, v, j) => a + v * z[j], 0))); return sig(b2 + h.reduce((a, v, k) => a + v * W2[k], 0)); };
-    m.hidden = H; return m;
+    Object.assign(m, { W1, b1, W2, b2, hidden: H }); mlpF(m); return m;
   }
+  function mlpF(m) { m.f = z => { const h = m.W1.map((row, k) => Math.tanh(m.b1[k] + row.reduce((a, v, j) => a + v * z[j], 0))); return sig(m.b2 + h.reduce((a, v, k) => a + v * m.W2[k], 0)); }; return m; }
+  function boostF(m) { m.f = z => sig(m.base + m.stumps.reduce((a, st) => a + m.eta * (z[st.j] <= st.s ? st.l : st.r), 0)); return m; }
+  // rebuild a model of any kind from plain parameters (edited or quantised copies)
+  function rebuild(src, P) { const m = baseModel(src.kind, { mu: src.mu, sd: src.sd }, src.extra); m.mask = src.mask;
+    if (src.kind === 'logreg') { m.w = P.w; m.b = P.b; m.f = z => sig(m.b + z.reduce((a, v, j) => a + v * m.w[j], 0)); }
+    else if (src.kind === 'mlp') { Object.assign(m, { W1: P.W1, b1: P.b1, W2: P.W2, b2: P.b2, hidden: src.hidden }); mlpF(m); }
+    else if (src.kind === 'boost') { Object.assign(m, { stumps: P.stumps, base: P.base, eta: src.eta, rounds: src.rounds }); boostF(m); }
+    return m; }
   function boost(f, o = {}) { // gradient-boosted decision stumps on the logit
     const P = prep(f), m = baseModel('boost', P), N = P.Z.map(z => norm(z, P)), R = o.rounds ?? 40, eta = o.lr ?? .3, d = 7;
     const base = Math.log((f.fraudRate() + 1e-4) / (1 - f.fraudRate())), F = N.map(() => base), stumps = [];
@@ -92,7 +99,7 @@
         const gain = gl * gl / (hl + 1) + gr * gr / (hr + 1); if (!best || gain > best.gain) best = { j, s, l: gl / (hl + 1), r: gr / (hr + 1), gain }; }
       stumps.push(best); N.forEach((z, i) => F[i] += eta * (z[best.j] <= best.s ? best.l : best.r));
     }
-    m.f = z => sig(base + stumps.reduce((a, st) => a + eta * (z[st.j] <= st.s ? st.l : st.r), 0)); m.rounds = R;
+    Object.assign(m, { stumps, base, eta, rounds: R }); boostF(m);
     m.importance = () => COLS.map((c, j) => ({ feature: c, gain: +stumps.filter(s => s.j === j).reduce((a, s) => a + s.gain, 0).toFixed(1) })).sort((a, b) => b.gain - a.gain);
     return m;
   }
@@ -114,12 +121,13 @@
     const ha = hist(a), hb = hist(b); return ha.reduce((acc, pa, k) => acc + (hb[k] - pa) * Math.log((hb[k] + 1e-4) / (pa + 1e-4)), 0); }
   // a linear model built elsewhere (the Python kernel): weights on standardised engineered features
   function linear(w, b, mu, sd) { const m = baseModel('logreg', { mu, sd }); m.w = w; m.b = b; m.f = z => sig(b + z.reduce((a, v, j) => a + v * w[j], 0)); return m; }
-  const lib = { COLS, rng, draw, frame, logreg, mlp, boost, ensemble, linear, fe, auc, logloss, calib, atFpr, confusion, psi };
+  const lib = { COLS, rng, draw, frame, logreg, mlp, boost, ensemble, linear, rebuild, fe, sig, norm, auc, logloss, calib, atFpr, confusion, psi };
 
   // ---------------------------------------------------------------- world state
-  let M, listeners = [], timer = null;
+  let M, listeners = [], timer = null; const tickHooks = [];
   const now = () => { const t = M.t, h = 9 + Math.floor(t / 60), mm = t % 60; return `${String(h % 24).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; };
   const log = (src, lvl, msg) => { M.log.push({ t: now(), src, lvl, msg }); if (M.log.length > 400) M.log.shift(); };
+  const GPUS = { 'A100 80GB': { mem: 80, speed: .58, price: 2.4 }, 'H100 80GB': { mem: 80, speed: 1, price: 4.0 }, 'L40S 48GB': { mem: 48, speed: .42, price: 1.2 }, 'L4 24GB': { mem: 24, speed: .2, price: .8 } };
   const GPU_HR = 2.4, num = v => Math.round(v).toLocaleString('en-US'), fx3 = v => v == null || !isFinite(v) ? 'nan' : (+v).toFixed(3); // A100 list-ish price per GPU-hour
 
   function fresh() {
@@ -180,7 +188,20 @@
         { id: 'session_clicks_2023', v: 1, vs: [1], stage: 'deprecated', fresh: 99999, sla: 1440, online: false, owner: 'growth (left)', users: [] }],
       hpo: { status: 'idle', method: 'bayes', early: true, lo: 1e-5, hi: 1e-2, par: 8, trials: [], best: null, gpuh: 0, gpus: 0 },
       llm: { arch: 'moe', quant: 'bf16', kv: 'bf16', ctx: 8192, hist: 'last20', cache: true, spec: false, sparse: false, maxOut: 400, batch: 16, aux: .01, cap: 1.25, collapse: 0, promptTok: 2600, hot: [] },
-      budget: { gpu: 128, llmPer1k: 6.0 }
+      budget: { gpu: 128, llmPer1k: 6.0 },
+      // compute: node pools, priority classes + quotas, the training job's resource requests
+      fleet: {
+        pools: {
+          'train-a100': { role: 'Training', gpu: 'A100 80GB', gpn: 8, nodes: 16, min: 8, max: 32, spot: 0, auto: false },
+          'serve-h100': { role: 'LLM serving', gpu: 'H100 80GB', gpn: 2, nodes: 6, min: 2, max: 16, spot: 0, auto: true },
+          'etl-cpu': { role: 'ETL / Spark', gpu: 'none', gpn: 0, cpu: 64, nodes: 40, min: 10, max: 120, spot: .6, auto: true }
+        },
+        prio: { 'prod-retrain': { pri: 1000, preempt: true }, training: { pri: 800, preempt: false }, dev: { pri: 500, preempt: false }, hpo: { pri: 300, preempt: false } },
+        quota: { dev: 64, hpo: 64 }, devOthers: 8,
+        job: { cpu: 12, mem: 1400, shm: 64, autoResume: true },
+        retrain: { st: 'running', prog: .35, gpus: 16, waited: 0 }, alloc: {}, demand: 9
+      },
+      dev: { st: 'none', gpu: 'A100 80GB', nodes: 1, spot: true, idle: 60, idleT: 0, prov: 0, spent: 0, attached: false, repro: null, out: [], image: 'risk-ml:cuda12.4-torch2.5' }
     };
     M.run.ranks = Array.from({ length: 8 }, (_, i) => ({ node: `tn:ta1-${String(i + 1).padStart(2, '0')}`, util: 96, mem: 71, temp: 64, ecc: 0, st: 'ok', out: false }));
     for (let s = 2000; s <= 30000; s += 2000) M.run.ckpts.push({ step: s, ok: true, nan: false, shards: 8 });
@@ -227,12 +248,15 @@
     const qb = { bf16: 2, int8: 1, int4: .5 }[L.quant], qs = { bf16: 1, int8: 1.3, int4: 1.55 }[L.quant], kvb = { bf16: 2, fp8: 1, int8: 1 }[L.kv];
     const prompt = L.hist === 'full' ? L.promptFull || 14200 : L.hist === 'last20' ? L.promptTok : 900;
     const used = Math.min(L.ctx, prompt + L.maxOut), kvPerTok = 32 * 2 * 8 * 128 * kvb / 1e9; // GB per token
-    const wts = P.tot * qb * (L.sparse ? .62 : 1), kv = L.batch * used * kvPerTok, mem = wts + kv + 6, cap = 160;
+    const sp = M.fleet.pools['serve-h100'], G = GPUS[sp.gpu] || GPUS['H100 80GB'];
+    const W = window.MLW && MLW.est(L);
+    const wts = W ? W.gb * (L.sparse ? .62 : 1) : P.tot * qb * (L.sparse ? .62 : 1), kv = L.batch * used * kvPerTok, mem = wts + kv + 6, cap = sp.gpn * G.mem;
     const collapse = L.arch === 'moe' ? L.collapse : 0, drop = collapse > .3 ? Math.min(.45, (collapse - .3) * (L.cap < 1.2 ? 1.1 : .6)) : 0;
-    const cachedFrac = L.cache ? .8 : 0, ttft = prompt * (1 - cachedFrac) / (P.pre * qs) + .08, tpot = P.tpot / qs / (L.sparse ? 1.3 : 1) / (L.spec ? 1.8 : 1) * (1 + L.batch / 64) * (1 + collapse * 1.6);
-    const reqS = Math.max(.01, ttft + L.maxOut * .55 * tpot / 1000), rps = L.batch / reqS, cost = 1000 * 2 * GPU_HR * 1.65 / 3600 / rps;
-    let q = P.q - { bf16: 0, int8: .004, int4: .03 }[L.quant] - (L.kv === 'int8' ? .006 : L.kv === 'fp8' ? .002 : 0) - (L.sparse ? .015 : 0) - (L.hist === 'none' ? .05 : L.hist === 'last20' ? .004 : 0) - drop * .25;
-    return { mem, cap, oom: mem > cap * .97, weights: wts, kv, ttft, tpot, rps, cost, quality: q, prompt, used, drop, tokReq: prompt + L.maxOut * .55, P };
+    const cachedFrac = L.cache ? .8 : 0, ttft0 = prompt * (1 - cachedFrac) / (P.pre * (W ? W.qs : qs) * G.speed) + .08, tpot = P.tpot / G.speed / (W ? W.qs : qs) / (L.sparse ? 1.3 : 1) / (L.spec ? 1.8 : 1) * (1 + L.batch / 64) * (1 + collapse * 1.6);
+    const reqS = Math.max(.01, ttft0 + L.maxOut * .55 * tpot / 1000), rps = L.batch / reqS, cost = 1000 * sp.gpn * G.price / 3600 / rps;
+    const replicas = sp.nodes, util = M.fleet.demand / (rps * replicas || 1), ttft = ttft0 + Math.max(0, util - .95) * 6;
+    let q = P.q - (W ? W.dq : { bf16: 0, int8: .004, int4: .03 }[L.quant]) - (L.kv === 'int8' ? .006 : L.kv === 'fp8' ? .002 : 0) - (L.sparse ? .015 : 0) - (L.hist === 'none' ? .05 : L.hist === 'last20' ? .004 : 0) - drop * .25;
+    return { mem, cap, oom: mem > cap * .97, weights: wts, kv, ttft, tpot, rps, cost, quality: q, prompt, used, drop, tokReq: prompt + L.maxOut * .55, P, replicas, util, gpu: sp.gpu };
   }
   function experts() { const L = M.llm, c = L.arch === 'moe' ? L.collapse : 0, base = Array(8).fill(1 / 8); const hot = [2, 5]; return base.map((v, i) => hot.includes(i) ? v + c * .39 * (i === 2 ? 1.1 : .9) : v * (1 - c * .9)).map((v, _, a) => v / a.reduce((x, y) => x + y, 0)); }
 
@@ -364,6 +388,28 @@
       ideal: 'fp8 KV cache (about 0.2% quality cost), or batch 8 for long-context requests on a separate pool. Paged attention for mixed lengths. int4 weights would fit too but cost quality.',
       v: { 'llm:kv': 'fix', 'llm:batch': 'help', 'llm:ctx': 'noop', 'llm:quant:int4': 'harm', 'llm:quant:int8': 'help', 'llm:hist': 'help' } }
   };
+  Object.assign(SC, {
+    spot: { name: 'Spot reclaim storm', group: 'Compute',
+      page: 'risk-encoder-v4 has been "running" all morning but is at the same step it was at 06:00. Finance is thrilled with the GPU bill.',
+      setup() { M.fleet.pools['train-a100'].spot = .7; log('finops', 'info', 'train-a100: spot share 0% → 70% (cost initiative FIN-212, -45% on the pool)'); },
+      fixed: () => M.run.status === 'running' && (M.fleet.pools['train-a100'].spot <= .2 || M.run.ckptEvery <= 500),
+      hints: ['Look at the event stream and the step counter: how often is a node reclaimed, and how often does the job checkpoint?', 'Either move training back to on-demand (spot ≤ 20%) or checkpoint far more often (every 500 steps) so a reclaim costs little. Spot suits HPO and dev clusters better than a 64-GPU synchronous job.'],
+      root: 'The training pool moved to 70% spot. A 64-GPU synchronous job fails whenever any one node is reclaimed, which happened every few minutes, and with a checkpoint only every 2,000 steps (about 16 minutes) each restart threw away more work than it had done.',
+      ideal: 'Keep synchronous training on on-demand (or a small spot share), checkpoint every 500 steps if you use spot, keep auto-resume on, and put HPO and dev clusters on spot instead.',
+      v: { 'fleet:spot:train-a100': 'fix', 'run:ckpt': 'fix', 'fleet:autoresume': 'noop', 'run:resume': 'noop', 'run:restart': 'noop', 'run:scratch': 'harm' } },
+    pending: { name: 'Retrain stuck pending', group: 'Compute',
+      page: 'The weekly fraud-score retrain has been Pending for 9 hours: "0/16 nodes are available: Insufficient nvidia.com/gpu".',
+      setup() { const F = M.fleet; F.devOthers = 40; F.prio['prod-retrain'] = { pri: 500, preempt: false }; F.retrain = { st: 'pending', prog: 0, gpus: 16, waited: 540 }; Object.assign(M.hpo, { status: 'running', method: 'bayes', early: true, par: 12 }); for (let i = 0; i < 12; i++) M.hpo.trials.push(trial(i));
+        log('scheduler', 'warn', '0/16 nodes are available: Insufficient nvidia.com/gpu. preemption: 0/16 nodes are available: No preemption victims found for incoming pod'); log('dev', 'info', '5 private clusters running (40 GPUs), 3 idle since yesterday'); },
+      fixed: () => ['running', 'done'].includes(M.fleet.retrain.st),
+      hints: ['Open Compute: who holds the training pool\'s GPUs, and what priority does prod-retrain have compared with them?', 'Give prod-retrain a higher priority than dev and HPO with preemption allowed, or cap dev clusters at 16 GPUs (three are idle). Growing the pool by two nodes works too, at a price.'],
+      root: 'Five private dev clusters (40 GPUs, three idle overnight) plus HPO filled the training pool. prod-retrain had the same priority as dev clusters and no preemption, so the scheduler found no victims and the retrain waited.',
+      ideal: 'PriorityClass for prod-retrain above everything else with preemption, a dev quota (16 GPUs) with idle auto-stop, HPO on spot under its own quota, and an alert when a production job is Pending for more than 30 minutes.',
+      v: { 'fleet:preempt:prod-retrain': 'fix', 'fleet:prio:prod-retrain': 'help', 'fleet:quota:dev': 'fix', 'fleet:nodes:train-a100': 'fix', 'hpo:stop': 'help', 'fleet:quota:hpo': 'help', 'run:scratch': 'harm', 'run:pause': 'noop', 'dev:delete': 'help' } }
+  });
+  SC.stall.v['dev:diag'] = 'help'; SC.stall.v['dev:nccl'] = 'help'; SC.diverge.v['dev:repro'] = 'help'; SC.loader.v['dev:profile'] = 'help'; SC.loader.v['dev:pyspy'] = 'help'; SC.loader.v['dev:repro'] = 'help';
+  SC.hpo.v['fleet:quota:hpo'] = 'fix'; { const f = SC.hpo.fixed; SC.hpo.fixed = () => f() || (M.fleet.quota.hpo <= 32 && M.hpo.early); }
+  { const s0 = SC.hpo.setup; SC.hpo.setup = () => { s0(); const F = M.fleet; F.quota.hpo = 128; F.prio['prod-retrain'].preempt = false; F.retrain = { st: 'pending', prog: 0, gpus: 16, waited: 360 }; }; }
   function trial(i) { const h = M.hpo, r = Math.random(), lr = Math.exp(Math.log(h.lo) + r * (Math.log(h.hi) - Math.log(h.lo))), div = lr > 3e-2, best = Math.abs(Math.log10(lr) + 3.5);
     return { id: i + 1, lr, st: 'running', prog: Math.random() * .4, obj: div ? NaN : +(0.935 - best * .02 + (Math.random() - .5) * .006).toFixed(4), div }; }
 
@@ -422,8 +468,28 @@
       case 'hpo:method': M.hpo.method = arg || (M.hpo.method === 'random' ? 'bayes' : 'random'); label = `Search → ${M.hpo.method}`; break;
       case 'hpo:stop': M.hpo.status = 'stopped'; M.hpo.gpus = 0; M.hpo.trials.forEach(t => t.st === 'running' && (t.st = 'stopped')); label = 'Stopped the HPO study'; break;
       case 'hpo:start': if (M.hpo.status === 'running') break; M.hpo.status = 'running'; M.hpo.gpus = M.hpo.par * 2; if (!M.hpo.trials.length) for (let i = 0; i < M.hpo.par; i++) M.hpo.trials.push(trial(i)); label = 'Started the HPO study'; break;
-      case 'llm:arch': L.arch = c; label = `Copilot → ${c === 'dense' ? 'dense 13B' : 'MoE 8×7B'}`; break;
-      case 'llm:quant': L.quant = c; label = `Weights → ${c}`; break;
+      case 'fleet:nodes': { const p = M.fleet.pools[c]; p.nodes = Math.max(0, +arg); if (p.auto) { p.min = Math.min(p.min, p.nodes); p.max = Math.max(p.max, p.nodes); } label = `${c} → ${p.nodes} nodes`; log('cluster-autoscaler', 'info', `${c}: node group resized to ${p.nodes}`); break; }
+      case 'fleet:gpu': { const p = M.fleet.pools[c]; p.gpu = arg; label = `${c} → ${arg}`; log('cluster', 'info', `${c}: rolling node replacement to ${arg}`); break; }
+      case 'fleet:spot': { const p = M.fleet.pools[c]; p.spot = +arg; label = `${c} spot share → ${Math.round(+arg * 100)}%`; break; }
+      case 'fleet:auto': { const p = M.fleet.pools[c]; p.auto = !p.auto; label = `${c} autoscaling ${p.auto ? 'on' : 'off'}`; break; }
+      case 'fleet:max': { const p = M.fleet.pools[c]; p.max = +arg; label = `${c} max → ${arg}`; break; }
+      case 'fleet:prio': M.fleet.prio[c].pri = +arg; label = `PriorityClass ${c} → ${arg}`; break;
+      case 'fleet:preempt': M.fleet.prio[c].preempt = !M.fleet.prio[c].preempt; label = `${c} preemption ${M.fleet.prio[c].preempt ? 'allowed' : 'off'}`; break;
+      case 'fleet:quota': M.fleet.quota[c] = +arg; label = `${c} GPU quota → ${arg}`; if (c === 'dev' && M.fleet.devOthers > +arg) log('scheduler', 'info', `dev quota ${arg}: ${M.fleet.devOthers - Math.max(0, +arg - (M.dev.st === 'ready' ? M.dev.nodes * 8 : 0))} GPUs of other dev clusters scaled down (idle ones first)`); break;
+      case 'fleet:job': { M.fleet.job[c] = +arg; label = `risk-encoder-v4 ${{ cpu: 'CPU per GPU', mem: 'memory per node (GiB)', shm: '/dev/shm (GiB)' }[c] || c} → ${arg}`; break; }
+      case 'fleet:autoresume': M.fleet.job.autoResume = !M.fleet.job.autoResume; label = `Auto-resume ${M.fleet.job.autoResume ? 'on' : 'off'}`; break;
+      case 'run:ckpt': r.ckptEvery = +arg; label = `Checkpoint every ${num(+arg)} steps`; break;
+      case 'dev:create': { const o = typeof arg === 'string' ? JSON.parse(arg) : arg || {}; const D = M.dev; Object.assign(D, { gpu: o.gpu || 'A100 80GB', nodes: +o.nodes || 1, spot: o.spot !== false && o.spot !== 'false', idle: +o.idle || 0, image: o.image || D.image });
+        const free = M.fleet.alloc.free ?? 0; if (D.nodes * 8 > 16) { dout(['[dev] per-engineer limit is 16 GPUs']); break; }
+        D.st = 'provisioning'; D.prov = D.spot ? 2 : 4; D.out = [`[dev] creating dev-you: ${D.nodes}× node, ${D.nodes * 8}× ${D.gpu}, ${D.spot ? 'spot' : 'on-demand'}, idle stop ${D.idle ? D.idle + ' min' : 'never'}${free < D.nodes * 8 ? ' · training pool is full: this will take GPUs the scheduler can find, lowest priority first' : ''}`]; label = `Created private cluster (${D.nodes * 8}× ${D.gpu})`; log('dev', 'info', `dev-you provisioning`); break; }
+      case 'dev:stop': M.dev.st = 'stopped'; if (M.dev.repro) M.dev.repro.st = 'stopped'; dout(['[dev] stopped: disk kept, no GPU cost']); label = 'Stopped your cluster'; break;
+      case 'dev:start': M.dev.st = 'provisioning'; M.dev.prov = 2; dout(['[dev] starting…']); label = 'Started your cluster'; break;
+      case 'dev:delete': M.dev.st = 'none'; M.dev.repro = null; M.dev.attached = false; M.dev.out = []; label = 'Deleted your cluster'; log('dev', 'info', 'dev-you deleted'); break;
+      case 'dev:attach': M.dev.attached = !M.dev.attached; label = M.dev.attached ? 'Attached the notebook to your cluster' : 'Detached the notebook'; dout([M.dev.attached ? '[dev] notebook kernel now runs on dev-you (jupyter-kernel-0)' : '[dev] notebook kernel back in the browser']); break;
+      case 'dev:cmd': devCmd(String(arg || '')); emit(); return;
+      case 'dev:apply': { const R = M.dev.repro; if (!R) break; if (R.lr !== r.lr) act('run:lr', R.lr); if (R.prec !== r.prec) act('run:prec:' + R.prec); if (!!R.clip !== !!r.clip) act('run:clip'); if (R.warmup !== r.warmup) act('run:warmup', R.warmup); if (R.workers !== r.loader.workers) act('run:workers', R.workers); dout(['[dev] applied the repro settings to production risk-encoder-v4 (hot-reload)']); emit(); return; }
+      case 'llm:arch': L.arch = c; if (window.MLW) MLW.setAll(L.quant); label = `Copilot → ${c === 'dense' ? 'dense 13B' : 'MoE 8×7B'}`; break;
+      case 'llm:quant': L.quant = c; if (window.MLW) MLW.setAll(c); label = `Weights → ${c}`; break;
       case 'llm:kv': L.kv = arg; label = `KV cache → ${arg}`; break;
       case 'llm:ctx': L.ctx = +arg; label = `Context → ${(+arg / 1024)}k`; break;
       case 'llm:hist': L.hist = arg; label = `History in prompt → ${arg}`; break;
@@ -447,6 +513,89 @@
     M.reg.push(e); log('registry', 'info', `registered fraud-score@${e.v} (${e.kind}, holdout AUC ${e.offAuc.toFixed(3)})`); if (!o.quiet) emit(); return e;
   }
 
+  // ---------------------------------------------------------------- compute: scheduling on the training pool
+  // Workloads hold GPUs once scheduled. A new one waits (Pending) unless it fits, or its PriorityClass can
+  // preempt lower-priority holders. HPO is also capped by its quota, dev clusters by theirs.
+  function schedule() {
+    const F = M.fleet, P = F.pools['train-a100'], cap = P.nodes * P.gpn, r = M.run, D = M.dev, pr = F.prio;
+    const devYou = ['ready', 'provisioning'].includes(D.st) ? D.nodes * 8 : 0;
+    const devOthers = Math.max(0, Math.min(F.devOthers, F.quota.dev - devYou));
+    const hpo = M.hpo.status === 'running' ? Math.min(M.hpo.par * 2, F.quota.hpo) : 0;
+    const hold = { training: ['running', 'paused', 'crashed'].includes(r.status) ? 64 : 0, devYou, devOthers, hpo };
+    let used = hold.training + devYou + devOthers + hpo;
+    // over capacity (pool shrunk): the lowest priority loses first
+    const order = Object.entries({ hpo: 'hpo', devOthers: 'dev', devYou: 'dev' }).sort((a, b) => pr[a[1]].pri - pr[b[1]].pri);
+    for (const [k] of order) { if (used <= cap) break; const cut = Math.min(hold[k], used - cap); hold[k] -= cut; used -= cut; }
+    M.hpo.gpus = M.hpo.status === 'running' ? hold.hpo : 0;
+    const R = F.retrain; let rt = 0;
+    if (R.st === 'running') rt = R.gpus;
+    else if (R.st === 'pending') {
+      if (cap - used >= R.gpus) { R.st = 'running'; rt = R.gpus; log('scheduler', 'info', `prod-retrain scheduled (${R.gpus} GPUs) after ${R.waited} min pending`); }
+      else if (pr['prod-retrain'].preempt) {
+        let need = R.gpus - (cap - used); const vict = Object.entries({ hpo: 'hpo', devOthers: 'dev', devYou: 'dev', training: 'training' }).filter(([k, c]) => pr[c].pri < pr['prod-retrain'].pri).sort((a, b) => pr[a[1]].pri - pr[b[1]].pri);
+        for (const [k, c] of vict) { if (need <= 0) break; const take = Math.min(hold[k], need); if (take > 0) { hold[k] -= take; need -= take; used -= take; log('scheduler', 'warn', `preempted ${take} GPUs from ${k === 'devYou' ? 'your dev cluster' : k === 'devOthers' ? 'other dev clusters' : k} for prod-retrain`); if (k === 'hpo') { M.hpo.par = Math.max(1, Math.floor(hold.hpo / 2)); } if (k === 'devYou') { D.st = 'stopped'; dout(['[scheduler] your cluster was preempted by prod-retrain (PriorityClass 1000). Start it again when there is room.']); } if (k === 'training') { r.status = 'crashed'; } } }
+        if (need <= 0) { R.st = 'running'; rt = R.gpus; log('scheduler', 'info', 'prod-retrain scheduled by preemption'); }
+      }
+      if (R.st === 'pending') { R.waited++; if (R.waited % 15 === 0) log('scheduler', 'warn', `0/${P.nodes} nodes are available: Insufficient nvidia.com/gpu. prod-retrain pending ${R.waited} min`); }
+    }
+    if (R.st === 'running') { R.prog += 1 / 90; if (R.prog >= 1) { R.st = 'done'; log('trainer', 'info', 'weekly prod-retrain finished: fraud-score candidate ready for review'); } }
+    used += rt; F.alloc = { cap, training: hold.training, retrain: rt, hpo: hold.hpo, devYou: hold.devYou, devOthers: hold.devOthers, free: Math.max(0, cap - used), pending: R.st === 'pending' ? R.gpus : 0 };
+    M.budget.gpu = cap;
+  }
+  function fleetCost() { const P = M.fleet.pools; let m = 0; for (const [id, p] of Object.entries(P)) { const g = GPUS[p.gpu]; m += p.gpu === 'none' ? p.nodes * p.cpu * .045 * 730 * (1 - .6 * p.spot) : p.nodes * p.gpn * g.price * 730 * (1 - .65 * p.spot); } const D = M.dev; if (D.st === 'ready') m += devRate() * 730; return m; }
+  const devRate = () => { const D = M.dev; return D.nodes * 8 * (GPUS[D.gpu] || GPUS['A100 80GB']).price * (D.spot ? .35 : 1); };
+
+  // ---------------------------------------------------------------- your private cluster
+  const dout = lines => { const D = M.dev; D.out.push(...lines); if (D.out.length > 400) D.out.splice(0, D.out.length - 400); };
+  function devTick() {
+    const D = M.dev; if (D.st === 'none') return;
+    if (D.st === 'provisioning') { D.prov--; if (D.prov <= 0) { D.st = 'ready'; D.idleT = 0; dout([`[dev] cluster dev-you is ready: ${D.nodes}× node, ${D.nodes * 8}× ${D.gpu}${D.spot ? ' (spot)' : ''}, image ${D.image}`, '[dev] namespace dev-you · read-only access to 1% tokenized samples · no production credentials · egress to the internet blocked', 'type help for commands']); log('dev', 'info', `dev-you ready (${D.nodes * 8}× ${D.gpu})`); } }
+    if (D.st === 'ready') { D.spent += devRate() / 60; D.idleT = D.repro && D.repro.st === 'running' ? 0 : D.idleT + 1; if (D.idle && D.idleT >= D.idle) { D.st = 'stopped'; dout([`[dev] idle for ${D.idle} min: stopped automatically (disk kept, no GPU cost)`]); }
+      if (D.spot && Math.random() < .004) { D.st = 'provisioning'; D.prov = 3; dout(['[dev] spot capacity reclaimed: replacing the node, your disk is kept']); } }
+    const R = D.repro; if (R && R.st === 'running' && D.st === 'ready') {
+      const t = M.lake.find(x => x.id === 'gold.training_snapshots'), small = t ? t.small : 0, supply = Math.min(Math.min(R.workers, M.fleet.job.cpu) * .25, (1 + R.workers / 64) / Math.max(.05, small * 3.5)), dataFrac = Math.max(.04, 1 - Math.min(1, supply));
+      R.prof = { data: dataFrac, fwd: (1 - dataFrac) * .3, bwd: (1 - dataFrac) * .52, comm: (1 - dataFrac) * (D.nodes > 1 ? .12 : .05), opt: (1 - dataFrac) * .06 };
+      R.step += Math.round(40 * Math.min(1, supply));
+      if (!R.nan) { if (R.lr > 1e-3 && !(R.clip && R.warmup)) R.inst = Math.min(1, R.inst + (R.prec === 'fp16' ? .09 : .05) * (R.clip ? .4 : 1)); else R.inst = Math.max(0, R.inst * .7 - .01); if ((R.inst > .55 && R.prec === 'fp16') || R.inst > .85) { R.nan = true; dout([`[repro] step ${R.step}: loss=nan grad_norm=inf${R.prec === 'fp16' ? ' (fp16 overflow)' : ''}`]); } }
+      const l = R.nan ? NaN : lossAt(R.base + R.step) + (Math.random() - .5) * .03 + R.inst * Math.random() * 1.5, g = R.nan ? NaN : .6 + Math.random() * .25 + R.inst * 30 * Math.random();
+      R.loss.push([R.step, l]); R.gn.push([R.step, g]); if (R.loss.length > 200) { R.loss.shift(); R.gn.shift(); }
+      if (R.step >= 1200) { R.st = 'done'; dout([`[repro] finished 1200 steps: ${R.nan ? 'DIVERGED' : 'stable'} · final grad_norm ${isFinite(g) ? g.toFixed(2) : 'inf'} · data loading ${(dataFrac * 100).toFixed(0)}% of step time`]); }
+    }
+  }
+  function startRepro(o = {}) { const D = M.dev, r = M.run; if (D.st !== 'ready') { dout(['repro: your cluster is not ready']); return false; }
+    const ck = [...r.ckpts].reverse().find(k => k.shards === 8 && !k.nan) || { step: 0 };
+    D.repro = { st: 'running', step: 0, base: ck.step, lr: o.lr ?? r.lr, prec: o.prec ?? r.prec, clip: o.clip ?? r.clip, warmup: o.warmup ?? r.warmup, workers: o.workers ?? r.loader.workers, inst: r.lr > 1e-3 && !r.clip ? .2 : 0, nan: false, loss: [], gn: [], prof: null };
+    if (o.lr != null || o.clip != null) D.repro.inst = D.repro.lr > 1e-3 && !D.repro.clip ? .2 : 0;
+    dout([`[repro] risk-encoder-v4 on dev-you from checkpoint ${ck.step} (copied read-only): lr=${D.repro.lr} precision=${D.repro.prec} clip=${D.repro.clip ? '1.0' : 'off'} warmup=${D.repro.warmup} workers=${D.repro.workers}`, '[repro] 1 node, global batch scaled 1/8 · gold.training_snapshots 1% sample']); return true; }
+  function devCmd(line) {
+    const D = M.dev, r = M.run, a = line.trim().split(/\s+/), c = a[0] || '', arg = k => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : undefined; };
+    dout(['$ ' + line]); D.idleT = 0;
+    if (D.st !== 'ready' && !['help', 'clear', ''].includes(c)) { dout([`dev-you is ${D.st}. ${D.st === 'stopped' ? 'Start it first.' : D.st === 'none' ? 'Create a cluster first.' : 'Wait a moment.'}`]); return; }
+    const G = D.nodes * 8, gpus = Array.from({ length: G }, (_, i) => i), busy = D.repro && D.repro.st === 'running';
+    switch (c) {
+      case '': return;
+      case 'clear': D.out = []; return;
+      case 'help': dout(['commands:', '  nvidia-smi                      GPUs on your cluster', '  kubectl get pods                 what is running in namespace dev-you', '  ls /data                         datasets you can read (sampled, tokenized)', '  repro risk-encoder-v4 [--lr 3e-4] [--prec bf16|fp16] [--clip 1|0] [--warmup N] [--workers N]', '                                   rerun the production job from its last good checkpoint', '  repro stop                       stop the reproduction', '  profile                          torch profiler: where each step\'s time goes', '  py-spy dump                      Python stacks of the repro\'s main process', '  nccl-tests                       all_reduce_perf bandwidth on your GPUs', '  dcgmi diag -r 2 [--host NODE]    GPU diagnostics (your GPUs, or a fleet node by name, read-only)', '  df -h /dev/shm                   shared memory for data loader workers', '  clear']); return;
+      case 'nvidia-smi': dout(['+-----------------------------------------------------------------------------+', `| GPU  Name        Temp  Pwr:Usage/Cap |   Memory-Usage   | GPU-Util  ECC  |`, '|=============================================================================|',
+        ...gpus.map(i => `|  ${String(i).padEnd(2)} ${D.gpu.split(' ')[0].padEnd(11)} ${busy ? 61 + (i % 3) : 34}C   ${busy ? 312 : 62}W / 400W | ${busy ? '61234' : '    0'}MiB / ${(GPUS[D.gpu] || GPUS['A100 80GB']).mem * 1024}MiB |   ${busy ? Math.round((1 - (D.repro.prof?.data || 0)) * 97) : 0}%      0   |`), '+-----------------------------------------------------------------------------+']); return;
+      case 'kubectl': dout(['NAME                         READY   STATUS    RESTARTS   AGE', 'jupyter-kernel-0             1/1     Running   0          ' + (D.attached ? '12m' : '—'), ...(D.repro ? [`repro-risk-encoder-v4-0       1/1     ${D.repro.st === 'running' ? 'Running  ' : 'Completed'} 0          ${Math.round(D.repro.step / 40)}m`] : []), 'tensorboard-0                1/1     Running   0          1h']); return;
+      case 'ls': dout(['/data/gold.training_snapshots@1pct/   4.1 GB   tokenized, read-only', '/data/features_offline@1pct/          1.2 GB', '/data/ckpt/risk-encoder-v4/            read-only mirror of complete checkpoints', '/data/holdout-2026-12/                 0.3 GB']); return;
+      case 'df': dout(['Filesystem      Size  Used Avail Use% Mounted on', `shm              ${M.fleet.job.shm}G  ${busy ? Math.min(M.fleet.job.shm, (D.repro.workers * 1.8).toFixed(0)) : 0}G   ${busy ? Math.max(0, M.fleet.job.shm - D.repro.workers * 1.8).toFixed(0) : M.fleet.job.shm}G  ${busy ? Math.min(100, Math.round(D.repro.workers * 1.8 / M.fleet.job.shm * 100)) : 0}% /dev/shm`]); return;
+      case 'repro': { if (a[1] === 'stop') { if (D.repro) D.repro.st = 'stopped'; dout(['[repro] stopped']); record('dev:repro:stop', 'Stopped the reproduction'); return; }
+        const o = {}; if (arg('--lr')) o.lr = +arg('--lr'); if (arg('--prec')) o.prec = arg('--prec'); if (arg('--clip')) o.clip = +arg('--clip') ? 1 : 0; if (arg('--warmup')) o.warmup = +arg('--warmup'); if (arg('--workers')) o.workers = +arg('--workers');
+        if (startRepro(o)) record('dev:repro', 'Reproduced risk-encoder-v4 on your cluster' + (Object.keys(o).length ? ' with ' + Object.entries(o).map(([k, v]) => `${k}=${v}`).join(' ') : '')); return; }
+      case 'profile': { const R = D.repro; if (!R || !R.prof) { dout(['profile: start a repro first (repro risk-encoder-v4)']); return; } const P = R.prof, row = (k, v) => `  ${k.padEnd(22)} ${(v * 100).toFixed(1).padStart(5)}%  ${'█'.repeat(Math.round(v * 40))}`;
+        dout(['torch.profiler: average step on dev-you (last 20 steps)', row('DataLoader.__next__', P.data), row('forward', P.fwd), row('backward', P.bwd), row('nccl:all_reduce', P.comm), row('optimizer.step', P.opt), P.data > .4 ? '  → input-bound: GPUs wait for data. Look at the table being read and the loader.' : '  → compute-bound: GPUs are busy. Input is not the bottleneck.']); record('dev:profile', 'Profiled the reproduction'); return; }
+      case 'py-spy': { const R = D.repro; if (!R || R.st !== 'running') { dout(['py-spy: no repro process running']); return; } const P = R.prof || { data: 0 };
+        dout(['Thread 0x7f3c (active): "MainThread"', ...(P.data > .4 ? ['    open (s3fs/core.py:812)', '    _open_file (pyarrow/parquet/core.py:1311)', '    read_table (pyarrow/parquet/core.py:1793)', '    __getitem__ (risk/data/snapshots.py:88)', '    fetch (torch/utils/data/_utils/fetch.py:51)', '    __next__ (torch/utils/data/dataloader.py:631)', '  2,140,000 files in gold.training_snapshots: each sample opens its own tiny file'] : R.nan ? ['    _foreach_add_ (torch/optim/adamw.py:503)', '    step (torch/optim/adamw.py:184)', '  grads contain inf; GradScaler disabled'] : ['    backward (torch/autograd/__init__.py:266)', '    train_step (risk/train.py:142)'])]); record('dev:pyspy', 'py-spy dump of the reproduction'); return; }
+      case 'nccl-tests': case 'all_reduce_perf': dout([`# nThread 1 nGpus ${G} minBytes 8 maxBytes 4294967296 step: 2(factor)`, '#       size    time   algbw   busbw', '  1073741824   9.41ms  114.1  199.7', '  4294967296  35.20ms  122.0  213.5', `# Avg bus bandwidth    : ${D.nodes > 1 ? '181.3 (inter-node over InfiniBand)' : '213.5 (NVLink)'} GB/s · healthy`, ...(M.scen === 'stall' ? ['# your GPUs are fine: the fault is specific to a fleet node, not the NCCL setup'] : [])]); record('dev:nccl', 'Ran nccl-tests on your cluster'); return;
+      case 'dcgmi': { const host = arg('--host'); if (host) { const k = r.ranks.findIndex(x => x.node.endsWith(host.replace(/^tn:/, '')) || x.node === host); if (k < 0) { dout([`dcgmi: unknown host ${host} (try tn:ta1-01 … tn:ta1-08)`]); return; } const x = r.ranks[k];
+          dout([`Successfully ran diagnostic for ${x.node} (read-only, via fleet API)`, '+---------------------------+----------------+', `| Deployment                | Pass           |`, `| PCIe                      | ${x.ecc ? 'Pass' : 'Pass'}           |`, `| GPU Memory                | ${x.ecc ? 'FAIL: GPU 3, 214 DBE (uncorrectable ECC)' : 'Pass'} |`, `| Thermal                   | ${x.temp > 84 ? 'Warn: 88C, throttling' : 'Pass'}           |`, '+---------------------------+----------------+', ...(x.ecc ? ['→ take this node out of service (exclude from the job, then drain for RMA)'] : [])]); record('dev:diag', `dcgmi diag on ${x.node}`); return; }
+        dout(['Successfully ran diagnostic for your GPUs', '| Deployment | Pass |', '| GPU Memory | Pass |', '| Diagnostic | Pass |']); return; }
+      default: dout([`${c}: command not found. Type help.`]);
+    }
+  }
+
   // ---------------------------------------------------------------- clock
   function tick() {
     if (!M.running) return;
@@ -463,13 +612,22 @@
         pushCurve(r.step); if (r.step >= r.total) { r.status = 'finished'; log('trainer', 'info', 'run finished'); } }
     } else { r.tput = 0; live.forEach(x => x.util = 0); }
     if (r.hang >= 0) { const h = r.ranks[r.hang]; h.util = r.status === 'running' ? 0 : 0; h.st = 'hung'; }
+    // spot capacity on the training pool can be reclaimed; the run loses everything since its last checkpoint
+    const TP = M.fleet.pools['train-a100'];
+    if (TP.spot > 0 && r.status === 'running' && Math.random() < TP.spot * .25) { const k = Math.floor(Math.random() * 8), ck = [...r.ckpts].reverse().find(c => c.shards === 8 && !c.nan); r.status = 'crashed'; r.reclaimT = 0; log('cloud', 'warn', `spot instance reclaimed: ${r.ranks[k].node} (2-minute notice)`); log('trainer', 'err', `rank ${k} lost; job failed at step ${num(r.step)}, last checkpoint ${ck ? num(ck.step) : 'none'}`); if (ck) { r.lost = (r.lost || 0) + (r.step - ck.step); r.step = ck.step; ['loss', 'val', 'gn'].forEach(q => r[q] = r[q].filter(p => p[0] <= ck.step)); } }
+    if (r.status === 'crashed' && r.reclaimT != null && M.fleet.job.autoResume) { r.reclaimT++; if (r.reclaimT >= 2) { r.status = 'running'; r.reclaimT = null; r.resumedOk = true; log('trainer', 'info', `auto-resumed from checkpoint ${num(r.step)} on a replacement node`); } }
+    if (r.status === 'running' && r.ckptEvery < 2000) r.tput = +(r.tput * (1 - (2000 / r.ckptEvery - 1) * .012)).toFixed(2);
+    if (M.fleet.job.shm < r.loader.workers * 1.8 && r.status === 'running' && Math.random() < .3) { r.status = 'crashed'; log('trainer', 'err', `DataLoader worker (pid ${3000 + M.t}) is killed by signal: Bus error. It is possible that dataloader's workers are out of shared memory (/dev/shm ${M.fleet.job.shm}Gi, ${r.loader.workers} workers)`); }
+    schedule(); devTick(); tickHooks.forEach(f => { try { f(M); } catch (e) { console.error(e); } });
+    { const sp = M.fleet.pools['serve-h100']; if (sp.auto) { const e = llmEst(), want = Math.max(sp.min, Math.min(sp.max, Math.ceil(M.fleet.demand / (e.rps * .7)))); if (want !== sp.nodes && M.t % 3 === 0) { log('autoscaler', 'info', `serve-h100: ${sp.nodes} → ${want} replicas (target 70% utilisation)`); sp.nodes = want; } }
+      M.fleet.demand = 9 * (1 + .25 * Math.sin(M.t / 40)); }
     r.hist.push([M.t, r.tput]); if (r.hist.length > 240) r.hist.shift();
     // hpo
     const h = M.hpo;
     if (h.status === 'running') {
-      h.gpus = h.par * 2; h.gpuh += h.gpus / 60;
+      h.gpuh += h.gpus / 60;
       h.trials.filter(x => x.st === 'running').forEach(x => { x.prog += .04; if (h.early && x.prog > .25 && (x.div || x.obj < (h.best || 0) - .01)) { x.st = 'pruned'; } else if (x.prog >= 1) x.st = x.div ? 'diverged' : 'done'; });
-      const running = h.trials.filter(x => x.st === 'running').length; for (let i = running; i < h.par; i++) h.trials.push(trial(h.trials.length));
+      const running = h.trials.filter(x => x.st === 'running').length; for (let i = running; i < Math.floor(h.gpus / 2); i++) h.trials.push(trial(h.trials.length));
       if (h.trials.length > 200) h.trials.splice(0, h.trials.length - 200);
       const done = h.trials.filter(x => x.st === 'done'); h.best = done.length ? Math.max(...done.map(x => x.obj)) : h.best;
     } else h.gpus = 0;
@@ -505,6 +663,6 @@
   }
   function setSpeed(x) { M.speed = x; M.running = x > 0; clearInterval(timer); if (x > 0) timer = setInterval(tick, 1000 / x); emit(); }
   function emit() { listeners.forEach(f => { try { f(M); } catch (e) { console.error(e); } }); }
-  window.MLSim = { get M() { return M; }, start, setSpeed, act, register, on: f => listeners.push(f), SC, lib, llmEst, experts, now, hint() { const s = SC[M.scen]; if (!s) return null; const h = s.hints[Math.min(M.hintN, s.hints.length - 1)]; M.hintN++; return h; } };
+  window.MLSim = { onTick: f => tickHooks.push(f), log: (a, b, c) => log(a, b, c), record: (id, l) => record(id, l), emit: () => emit(), get M() { return M; }, start, setSpeed, act, register, fleetCost, devRate, GPUS, on: f => listeners.push(f), SC, lib, llmEst, experts, now, hint() { const s = SC[M.scen]; if (!s) return null; const h = s.hints[Math.min(M.hintN, s.hints.length - 1)]; M.hintN++; return h; } };
   fresh();
 })();
