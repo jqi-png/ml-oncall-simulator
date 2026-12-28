@@ -1,7 +1,7 @@
 /* Area XVI · NET deck agent loops and scenario library.
  *
- * Six agents on the shared Loops runtime: edge guardian, cache tuner, routing watcher, DNS sentinel,
- * cert & TLS warden, feed doctor. They never take edge-wide actions (global under-attack mode, global TLS
+ * Eight agents on the shared Loops runtime: edge guardian, cache tuner, routing watcher, DNS sentinel,
+ * cert & TLS warden, feed doctor, and for the routers and switches the config steward and the network doctor. They never take edge-wide actions (global under-attack mode, global TLS
  * default, purge-all, null routes, deleting buckets, turning signature checks off); those stay human decisions.
  *
  * window.NetAgents = { loops, sim }
@@ -52,7 +52,20 @@
         const vp = F('mh-vpn'); if (vp.st === 'failing' && M.mhPeer === 'g20' && vp.proposal === 'g14') out.push({ key: 'vpn', target: vp.id, what: 'Marlow VPN: accept both IKE proposals (DH 14 and DH 20)', why: "IKE_SA_INIT: NO_PROPOSAL_CHOSEN after Marlow's firewall upgrade; their side now offers AES-GCM / DH 20", risk: 'low', steps: [['vpn:proposal', 'both']], undo: [['vpn:proposal', 'g14']], verify: M => M.feeds.find(f => f.id === 'mh-vpn').st !== 'failing', after: 2 });
         const pl = F('kr-link'); if (pl.st === 'failing' && M.mtuBlackhole && !M.net.icmpFrag && !M.net.mss && M.net.mtu <= 1500) out.push({ key: 'mtu', target: pl.id, what: 'Kestrel link: clamp TCP MSS to 1360', why: 'large uploads stall after the handshake: ICMP fragmentation-needed is dropped, so path MTU discovery fails', risk: 'low', steps: [['net:mss', 1360]], undo: [['net:mss', 0]], verify: M => M.feeds.find(f => f.id === 'kr-link').st !== 'failing', after: 3 });
         const s3 = F('kr-s3'); if (!s3.bpa && !s3.deleted) out.push({ key: 's3', target: s3.id, what: 'area16-ingest-kestrel: turn Block Public Access back on', why: `customer order exports are publicly readable${s3.pub ? ` (${s3.pub} anonymous GETs so far)` : ''}. Notifying Kestrel stays with you.`, risk: 'low', steps: [['s3:bpa']], verify: M => M.feeds.find(f => f.id === 'kr-s3').bpa, after: 1 });
-        return out; } }];
+        return out; } },
+    { id: 'steward', name: 'Config steward', does: 'Owns the config store: backs up every change, writes running configs to startup once they have run cleanly for 10 minutes, fixes drift from the golden rules (telnet, SNMP communities, open unused ports, NTP, syslog) and restores the approved version when a reload lost config.', watches: 'running vs startup vs the config store, compliance per device', never: 'erases or reloads a device, approves its own baseline, or saves a config while probes fail',
+      observe: M => { if (!window.NetDev) return '…'; const s = NetDev.steward(), un = s.filter(x => !x.saved), dr = s.filter(x => x.comp.length); return `${s.length - un.length}/${s.length} saved · ${dr.length ? dr.map(x => `${x.id}: ${x.comp.map(c => c.id).join(',')}`).join(' · ') : 'compliant'}`; },
+      detect(M) { const N = window.NetDev; if (!N) return []; const out = [], W = N.W, fail = N.probes().filter(p => !p.r.ok), diag = N.diagnose();
+        for (const x of N.steward()) {
+          const lost = diag.find(d => d.kind === 'svi' && d.dev === x.id), appr = W.repo[x.id].find(v => v.v === W.approved[x.id]);
+          if (lost && appr && N.render(x.id, appr.cfg).includes(lost.lines[0] + '\n')) { out.push({ key: 'restore:' + x.id, target: x.id, what: `${x.id}: restore approved v${appr.v} from the config store, then write memory`, why: `${lost.why}; the approved version has it, the running config lost it (reboot from an old startup-config)`, risk: 'med', steps: [['cfg:restore:' + x.id, appr.v], ['cfg:save:' + x.id]], verify: () => N.W.startup[x.id] && !N.diagnose().some(d => d.key === lost.key), after: 2 }); continue; }
+          if (x.comp.length) { const lines = x.comp.flatMap(c => c.lines); if (lines.length) out.push({ key: 'comp:' + x.id + ':' + x.comp.map(c => c.id).join(','), target: x.id, what: `${x.id}: ${x.comp.map(c => c.name.toLowerCase()).join('; ')}`, why: `drift from the golden rules: ${lines.slice(0, 4).join(' · ')}${lines.length > 4 ? ' …' : ''}`, risk: x.comp.some(c => c.id === 'unused') ? 'med' : 'low', steps: [['dev:cli:' + x.id, lines.join('\n')]], verify: () => { const ids = x.comp.map(c => c.id); return N.compliance(x.id).filter(c => ids.includes(c.id)).every(c => c.ok); }, after: 1 }); continue; }
+          if (!x.backed && !W.pendingBk[x.id] && !fail.length) out.push({ key: 'bk:' + x.id + ':' + x.last, target: x.id, what: `${x.id}: back up the running config to the config store`, why: 'the running config differs from the latest backup', risk: 'low', steps: [['cfg:backup:' + x.id, 'steward: change found outside the collector']], verify: () => N.steward().find(y => y.id === x.id).backed, after: 1 });
+          if (!x.saved && x.unsavedSince != null && M.t - x.unsavedSince >= 10 && !fail.length) out.push({ key: 'save:' + x.id + ':' + x.unsavedSince, target: x.id, what: `${x.id}: write memory`, why: `the running config has differed from startup for ${M.t - x.unsavedSince} min with every probe passing; a reboot now would lose it`, risk: 'low', steps: [['cfg:save:' + x.id]], verify: () => N.steward().find(y => y.id === x.id).saved, after: 1 }); }
+        return out; } },
+    { id: 'netdoc', name: 'Network doctor', does: 'Runs the reachability probes every minute and fixes what the configs show: aligns OSPF MTUs and timers, re-adds VLANs a trunk pruned, parks a port whose host duplicates an address, re-targets a port forward to the host that now offers the service, and inserts a narrow ACL permit for a required flow.', watches: '19 probes (customers in, servers out, management, syslog, NTP, DHCP), OSPF adjacencies, duplicate addresses', never: 'removes an ACL or an access-group, reloads a device, or changes addressing on a host',
+      observe: M => { if (!window.NetDev) return '…'; const p = NetDev.probes(), bad = p.filter(x => !x.r.ok); return `${p.length - bad.length}/${p.length} probes pass${bad.length ? ' · failing: ' + bad.slice(0, 3).map(x => x.id).join(', ') + (bad.length > 3 ? '…' : '') : ''}`; },
+      detect(M) { const N = window.NetDev; if (!N) return []; return N.diagnose().filter(d => d.kind !== 'svi').map(d => ({ key: d.key, target: d.dev, what: d.what, why: d.why, risk: d.risk, steps: [['dev:cli:' + d.dev, d.lines.join('\n')]], verify: () => !N.diagnose().some(x => x.key === d.key), after: 1 })); } },];
 
   // ---------------------------------------------------------------- scenario library
   const custOpts = () => S().M.cust.map(c => [c.id, c.name]);
@@ -71,16 +84,26 @@
       apply(M, p) { const c = C(M, p.c || 'marlow'); c.cert.exp = 3; S().log('cert', 'warn', `${c.domain}: certificate expires in 3 days; last renewal attempt failed`); } },
     { id: 'tlsdown', group: 'Security', name: 'Someone sets the edge default to TLS 1.0', desc: 'A change to support an old partner flips the global default to the compat profile.', label: () => 'edge default TLS → compat',
       apply(M) { const was = M.edge.tlsDefault; M.edge.tlsDefault = 'compat'; S().log('change', 'info', 'edge default TLS profile → compat (ticket: "partner on TLS 1.0")'); return () => S().M.edge.tlsDefault = was; } },
+    { id: 'telnet', group: 'Device config', name: 'Vendor turns telnet back on', desc: 'A support engineer enables telnet on a switch\'s vty lines to debug.', params: [{ k: 'd', label: 'Device', opts: [['acc-sw2', 'acc-sw2'], ['acc-sw1', 'acc-sw1'], ['core-sw1', 'core-sw1'], ['wan-r1', 'wan-r1']] }], label: p => `telnet enabled on ${p.d || 'acc-sw2'}`,
+      apply(M, p) { NetDev._setup((W, h) => h.applyText(p.d || 'acc-sw2', 'line vty 0 4\n transport input telnet ssh')); S().log(p.d || 'acc-sw2', 'warn', '%SYS-5-CONFIG_I: Configured from console by vendor-support on vty1'); } },
+    { id: 'snmp', group: 'Device config', name: 'SNMP "public" RW added', desc: 'A monitoring trial adds a read-write community called public.', params: [{ k: 'd', label: 'Device', opts: [['wan-r1', 'wan-r1'], ['core-sw1', 'core-sw1']] }], label: p => `SNMP public RW on ${p.d || 'wan-r1'}`,
+      apply(M, p) { NetDev._setup((W, h) => h.applyText(p.d || 'wan-r1', 'snmp-server community public RW')); } },
+    { id: 'portup', group: 'Device config', name: 'Unused port left enabled', desc: 'Someone enables a parked access port for a laptop and walks away.', label: () => 'acc-sw1 Gi0/7 enabled in INGEST',
+      apply() { NetDev._setup((W, h) => h.applyText('acc-sw1', 'interface GigabitEthernet0/7\n description temp vendor laptop\n switchport access vlan 20\n no shutdown')); } },
+    { id: 'unsavedchg', group: 'Device config', name: 'A change nobody saved', desc: 'A late-night change is left in the running config only.', label: () => 'core-sw1: unsaved description and OSPF cost change',
+      apply() { NetDev._setup((W, h) => { h.applyText('core-sw1', 'interface GigabitEthernet1/0/1\n description to wan-r1 Gi0/1 (circuit 7731)\n ip ospf cost 10'); h.backup('core-sw1', 'NETOPS-9960 late-night tweak', 'netops (j.park)'); }); } },
     ...Object.entries(S().SC).map(([k, s]) => ({ id: 'sc:' + k, group: 'Known faults', name: s.name, desc: s.page, apply: () => { if (s.chg) S().log('change', 'info', s.chg); s.setup(); } }))];
   const presets = [
     { id: 'blackfriday', name: 'Black Friday', desc: 'Kestrel traffic triples, Quanta gets flooded, then a European POP drops out.', steps: [{ at: 0, ev: 'surge', p: { c: 'kestrel', x: 3 } }, { at: 3, ev: 'flood', p: { c: 'quanta', x: 20000 } }, { at: 8, ev: 'popdown', p: { p: 'fra' } }] },
     { id: 'patchtue', name: 'Patch Tuesday', desc: 'Partners rotate credentials and upgrade firewalls on the same morning.', steps: [{ at: 0, ev: 'sc:webhook' }, { at: 4, ev: 'sc:vpn' }, { at: 9, ev: 'sc:sftp' }] },
     { id: 'audit', name: 'Compliance audit week', desc: 'TLS drifts, a bucket goes public and a certificate is days from expiry.', steps: [{ at: 0, ev: 'tlsdown' }, { at: 3, ev: 'sc:pii' }, { at: 6, ev: 'certsoon', p: { c: 'marlow' } }] },
+    { id: 'window', name: 'Change window gone wrong', desc: 'Tuesday night\'s change window: jumbo frames on the core, a new camera VLAN on the ingest uplink, a vendor enabling telnet, and a security ACL that is a little too tight.', steps: [{ at: 0, ev: 'sc:ospfmtu' }, { at: 4, ev: 'sc:trunk' }, { at: 7, ev: 'telnet', p: { d: 'acc-sw2' } }, { at: 10, ev: 'sc:aclsys' }, { at: 13, ev: 'unsavedchg' }] },
     { id: 'dnsday', name: 'DNS has a bad day', desc: 'A KSK rollover goes wrong, then a customer re-points their API.', steps: [{ at: 0, ev: 'sc:dnssec' }, { at: 6, ev: 'sc:dnsbad' }] }];
   const metrics = [
     { name: 'Requests served OK (all customers, weighted)', get: M => { const t = M.cust.reduce((a, c) => a + c.live.rps, 0); return M.cust.reduce((a, c) => a + c.live.ok * c.live.rps, 0) / t; }, fmt: v => (v * 100).toFixed(1) + '%', ref: .99, refl: 'SLO 99%', y1: 1 },
     { name: 'Worst customer success ratio', get: M => Math.min(...M.cust.map(c => c.live.ok)), fmt: v => (v * 100).toFixed(0) + '%', col: '#ff9bd2', y0: 0, y1: 1 },
     { name: 'Busiest origin (% of capacity)', get: M => Math.max(...M.origins.map(o => o.util)), fmt: v => Math.round(v * 100) + '%', col: '#ffc46b', ref: 1, refl: 'capacity', y0: 0 },
+    { name: 'Network probes passing', get: M => window.NetDev ? NetDev.probes().filter(p => p.r.ok).length / NetDev.PROBES.length : 1, fmt: v => Math.round(v * 100) + '%', col: '#7ee0c3', y0: 0, y1: 1 },
     { name: 'Attack requests reaching origin (req/s)', get: M => M.cust.reduce((a, c) => a + c.live.pass, 0), fmt: v => num(v), col: '#9b8cff', y0: 0 }];
 
   function init() {
