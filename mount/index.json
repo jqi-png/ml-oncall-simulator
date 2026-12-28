@@ -1,0 +1,90 @@
+{
+ "note": "Sample manifest for servers without directory listings (GitHub Pages). Servers that list folders (python3 -m http.server, the Docker stack) ignore it.",
+ "files": [
+  {
+   "path": "docs/data_processing_addendum.docx",
+   "size": 1002,
+   "mtime": "sample"
+  },
+  {
+   "path": "docs/invoice_scan_8841.pdf",
+   "size": 9654,
+   "mtime": "sample"
+  },
+  {
+   "path": "docs/msa_northwind_2026.pdf",
+   "size": 1302,
+   "mtime": "sample"
+  },
+  {
+   "path": "events/pg_customers_cdc.avro",
+   "size": 421,
+   "mtime": "sample"
+  },
+  {
+   "path": "events/stripe_events.ndjson",
+   "size": 1712,
+   "mtime": "sample"
+  },
+  {
+   "path": "media/earnings_call_q4.vtt",
+   "size": 262,
+   "mtime": "sample"
+  },
+  {
+   "path": "media/iphone_clip_hevc_vfr.mov",
+   "size": 813,
+   "mtime": "sample"
+  },
+  {
+   "path": "media/podcast_feed.xml",
+   "size": 865,
+   "mtime": "sample"
+  },
+  {
+   "path": "media/product_demo_h264.mp4",
+   "size": 797,
+   "mtime": "sample"
+  },
+  {
+   "path": "media/tone_440hz.wav",
+   "size": 64044,
+   "mtime": "sample"
+  },
+  {
+   "path": "social/reddit_r_fintech.json",
+   "size": 3688,
+   "mtime": "sample"
+  },
+  {
+   "path": "social/x_filtered_stream.ndjson",
+   "size": 4200,
+   "mtime": "sample"
+  },
+  {
+   "path": "social/youtube_videos.json",
+   "size": 2406,
+   "mtime": "sample"
+  },
+  {
+   "path": "support/escalation.eml",
+   "size": 356,
+   "mtime": "sample"
+  },
+  {
+   "path": "support/zendesk_tickets.json",
+   "size": 2172,
+   "mtime": "sample"
+  },
+  {
+   "path": "tables/salesforce_opportunities.xlsx",
+   "size": 1160,
+   "mtime": "sample"
+  },
+  {
+   "path": "tables/vendor_payouts_cp1252.csv",
+   "size": 326,
+   "mtime": "sample"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+# DATA deck mount: your own files stay local; only the bundled samples are tracked
+mount/**
+!mount/*/
+!mount/README.md
+!mount/index.json
+!mount/docs/data_processing_addendum.docx
+!mount/docs/invoice_scan_8841.pdf
+!mount/docs/msa_northwind_2026.pdf
+!mount/events/pg_customers_cdc.avro
+!mount/events/stripe_events.ndjson
+!mount/media/earnings_call_q4.vtt
+!mount/media/iphone_clip_hevc_vfr.mov
+!mount/media/podcast_feed.xml
+!mount/media/product_demo_h264.mp4
+!mount/media/tone_440hz.wav
+!mount/social/reddit_r_fintech.json
+!mount/social/x_filtered_stream.ndjson
+!mount/social/youtube_videos.json
+!mount/support/escalation.eml
+!mount/support/zendesk_tickets.json
+!mount/tables/salesforce_opportunities.xlsx
+!mount/tables/vendor_payouts_cp1252.csv

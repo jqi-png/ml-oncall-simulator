@@ -4,7 +4,7 @@ Area XVI is a browser game for practising SRE incident response on a machine-lea
 
 Pick an incident, read the alerts, charts and logs, run investigation commands, revert recent changes and pull runbook levers. Once the system has been stable for 10 minutes you get a postmortem: root cause, what a strong response looks like, your time to resolve, the error budget you burned, and a verdict on every action you took.
 
-It's plain HTML and JavaScript with no build step and no dependencies: `index.html`, one script per agent loop in `agents/`, and the system graph, rack heatmap, terminal and live-stack panel in `ui/`. Open `index.html` in a browser, or use the hosted version on GitHub Pages.
+It's plain HTML and JavaScript with no build step and no dependencies: `index.html`, one script per agent loop in `agents/`, the ML, NET and DATA decks in `ml/`, `net/` and `data/`, and the system graph, rack heatmap, terminal and live-stack panel in `ui/`. Open `index.html` in a browser, or use the hosted version on GitHub Pages.
 
 ## The screen
 
@@ -99,6 +99,47 @@ Press **NET** in the header (or open `#net`) for the network engineer's side. Yo
 | Customer data | Helios webhooks rejected | They rotated their signing secret on schedule |
 | Customer data | Marlow VPN down | Their firewall upgrade changed the IKEv2 proposal (DH group 20) |
 | Customer data | Kestrel uploads hang | A security-group change dropped ICMP fragmentation-needed: a path MTU blackhole |
+
+## The DATA deck
+
+Press **DATA** in the header (or open `#data`) for the data engineer's side: heterogeneous ingestion into one lake. Fifteen sources are shaped like the real ones, each with its own format, delivery and quirks: the X API v2 filtered stream (NDJSON), Reddit listings, the Instagram Graph API, the YouTube Data API v3 with its 10,000-unit daily quota, the TikTok Research API, an S3 bucket of contract PDFs with a Textract OCR fallback, a SharePoint drive through Microsoft Graph, S3 video uploads through MediaConvert and Whisper, podcast RSS, the Zendesk incremental export, Stripe webhooks (at-least-once), Salesforce Bulk API CSV, Postgres CDC through Debezium in Avro, a partner SFTP CSV, and the GA4 BigQuery export. Every minute each source emits real sample payloads, which go through that source's settings (encoding, OCR, decoders, dedupe, PII redaction) and its mapping to a canonical model. Conformance, drift and errors are measured on those records, not assumed. The deck has its own clock, incidents and grading.
+
+| Tab | What you can do |
+|---|---|
+| **Overview** | Conformance (weighted by volume), ingest rate, worst source, open findings, quarantine, lake size, YouTube quota, your mounted data; a flow diagram from every source through bronze and silver to the gold data products, with failing paths in red |
+| **Sources** | Every source's raw payload, last batch (rejected records and why, duplicates, PII), and its mapping: each canonical field's payload path and transform, editable, with the first parsed value and error count. Settings per source: encoding, PII redaction, writer batching, dedupe on the natural key, OCR for documents, decoders and constant frame rate for video, backfill, cursor and poll interval for YouTube. Replay quarantine, pause, re-run auto-config |
+| **Mount your data** | Bring your own files (see below). They are grouped into proposed feeds by folder and record shape; review each feed's model and mapping, change any field, then ingest it as a source |
+| **Auto-config** | For every source, what auto-config would change now: the payloads are profiled field by field (types; timestamp notation: ISO with Z or offset, no offset, epoch seconds, ms or µs, RFC 2822; number notation: 1.2K, 1.240,50, $9,000, minor units; encodings; language codes), matched to a canonical model and turned into a mapping with transforms. Apply one or all. The canonical models and transforms are listed |
+| **Consistency** | Cross-platform consistency: a matrix of social platforms × canonical fields (coverage, transform, errors), every source's timestamp as sent, as interpreted and as stored in UTC, engagement per platform (a platform without shares makes totals under-count), and language codes against BCP-47 |
+| **Lake** | Bronze, silver and gold tables: rows, files, small-file share, size, freshness, duplicates per 1,000, PII rows, mojibake and completeness gaps. Compact, dedupe, rebuild, purge PII, move to cold tier, or drop |
+| **Quality** | Findings from the checks (conformance, schema drift, new fields, duplicates, freshness against the source SLA, UTC timestamps, cross-platform engagement, PII, encoding, small files, gold completeness, API quota) with one-click fixes, the quarantine per source with replay, and the pipeline log |
+| **Agents** | Seven agent loops that keep formats consistent and the lake clean: a schema sentinel (re-infers a mapping when a mapped path disappears), a format normaliser (epoch units, offsets, number notation, encodings), a doc & media worker (OCR for image-only PDFs, decoders and CFR for new codecs), a lake quality guard (dedupe at ingest and in silver, replays, rebuilds), a lake janitor (batching, compaction), a PII guard (redaction on, purge and rebuild gold; purges always wait for a human) and an API budget keeper (pauses backfills, incremental cursors; never adds API keys). Same off/advise/auto modes, orchestrator and verification as the other decks |
+| **Simulate** | Break sources the way real platforms break: renamed fields, millisecond timestamps, timestamps without offsets, compact numbers, an encoding change, scanned PDFs, HEVC uploads, retry storms, volume surges and outages, a backfill, redaction switched off, a writer that stops batching, plus every known incident; now or later, stacked, or as a game day (API changelog day, quarter-end documents, launch week media, privacy review). Not graded |
+
+### Mount your own data
+
+Three ways in, all parsed in the browser with no libraries and nothing uploaded:
+
+- **The repo's `mount/` folder.** Put files in `mount/<feed-name>/` and serve the repo (`python3 -m http.server`, or the Docker stack). The tab lists the folder and re-checks it every 5 seconds; new or changed files are re-ingested. With Docker, point it at any folder: `DATA_DIR=~/exports docker compose -f docker/compose.yml up`, mounted read-only at `/mount/`. Files you add are ignored by git except the bundled samples.
+- **Mount a folder…** (Chrome and Edge) reads any folder on your machine directly and watches it while the page is open.
+- **Drop** files or whole folders on the tab, or choose files.
+
+Formats: PDF (text layer, metadata, scanned detection), DOCX, XLSX, PPTX, CSV/TSV (any delimiter, Windows-1252 detection), JSON, NDJSON, X/Twitter archives (`tweets.js`), Reddit and YouTube API JSON, Avro (schema), Parquet (schema and row count), MP4/MOV (codecs, resolution, fps, variable frame rate), MP3, WAV, PNG/JPEG/GIF (EXIF), WebVTT/SRT, RSS, EML, HTML. The samples in `mount/` mirror real exports, including a Stripe event retried twice, a scanned invoice with no text layer, a vendor CSV in Windows-1252 and a header-only HEVC clip with a variable frame rate.
+
+### DATA incidents
+
+| Group | Incident | What is going on |
+|---|---|---|
+| Schema | X engagement went blank | X renamed `retweet_count` to `repost_count`; shares is optional, so nothing failed, it just went null |
+| Documents | Contracts search returns nothing | Procurement started scanning paper contracts: image-only PDFs with no text layer |
+| Media | Uploaded videos stuck in processing | Phones upload HEVC with a variable frame rate; the profile only decodes H.264 |
+| Formats | TikTok posts dated year 58,000 | The Research API moved `create_time` to epoch milliseconds |
+| Formats | Vendor names full of Ã© | The partner moved its CSV from Windows-1252 to UTF-8 without notice |
+| Formats | YouTube views will not parse | The fallback endpoint returns compact numbers like 1.2M |
+| Quality | Revenue double counted | Stripe retried webhooks while dedupe on event id was off |
+| APIs | YouTube quota about to run out | A backfill with full `search.list` polling burns 100 units per call; extra API keys break the terms |
+| Privacy | Phone numbers in the brand dashboard | A sentiment config turned PII redaction off on two social sources; gold needs a purge and rebuild |
+| Lake | Bronze queries take minutes | The X writer flushes per message: millions of tiny files |
 
 ## The flight deck
 

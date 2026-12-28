@@ -1,0 +1,10 @@
+From: Dana Ortiz <dana.ortiz@helios-pay.example>
+To: support@area16.example
+Subject: Duplicate charges after webhook retries
+Date: Sat, 26 Dec 2026 22:14:03 +0000
+Message-ID: <c0ffee42@helios-pay.example>
+Content-Type: text/plain; charset=utf-8
+
+Hi team,
+since 21:00 UTC we see each charge.succeeded event twice. Call me on +1 415 555 0199.
+Dana

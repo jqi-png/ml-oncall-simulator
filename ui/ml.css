@@ -4,30 +4,30 @@
 .deckseg button[aria-pressed=true]{background:linear-gradient(180deg,#9ef7ff,#3fcde8);color:#021220;box-shadow:0 0 14px rgba(108,240,255,.5)}
 .deckseg button:focus-visible{outline:2px solid var(--hud);outline-offset:2px}
 
-body:is([data-deck=ml],[data-deck=net]) header .ctl,body:is([data-deck=ml],[data-deck=net]) #pager,body:is([data-deck=ml],[data-deck=net]) #side,body:is([data-deck=ml],[data-deck=net]) .insp,body:is([data-deck=ml],[data-deck=net]) .stage .gxbar,body:is([data-deck=ml],[data-deck=net]) #dock,body:is([data-deck=ml],[data-deck=net]) .mnav,body:is([data-deck=ml],[data-deck=net]) #gst,body:is([data-deck=ml],[data-deck=net]) .gtip,body:is([data-deck=ml],[data-deck=net]) #tourbtn{display:none!important}
-body:is([data-deck=ml],[data-deck=net]) .stage .gxc canvas{opacity:.3;filter:saturate(.6) blur(1px);transition:opacity .6s,filter .6s}
-body:is([data-deck=ml],[data-deck=net]) #clock{display:none}
+body:is([data-deck=ml],[data-deck=net],[data-deck=data]) header .ctl,body:is([data-deck=ml],[data-deck=net],[data-deck=data]) #pager,body:is([data-deck=ml],[data-deck=net],[data-deck=data]) #side,body:is([data-deck=ml],[data-deck=net],[data-deck=data]) .insp,body:is([data-deck=ml],[data-deck=net],[data-deck=data]) .stage .gxbar,body:is([data-deck=ml],[data-deck=net],[data-deck=data]) #dock,body:is([data-deck=ml],[data-deck=net],[data-deck=data]) .mnav,body:is([data-deck=ml],[data-deck=net],[data-deck=data]) #gst,body:is([data-deck=ml],[data-deck=net],[data-deck=data]) .gtip,body:is([data-deck=ml],[data-deck=net],[data-deck=data]) #tourbtn{display:none!important}
+body:is([data-deck=ml],[data-deck=net],[data-deck=data]) .stage .gxc canvas{opacity:.3;filter:saturate(.6) blur(1px);transition:opacity .6s,filter .6s}
+body:is([data-deck=ml],[data-deck=net],[data-deck=data]) #clock{display:none}
 
-:is(#mldeck,#netdeck){position:fixed;z-index:30;top:calc(var(--hh,52px) + 8px);left:10px;right:10px;bottom:10px;display:grid;grid-template-columns:200px 1fr;grid-template-rows:auto auto 1fr;gap:8px 10px;color:#e6f4ff;font-size:14px;
+:is(#mldeck,#netdeck,#datadeck){position:fixed;z-index:30;top:calc(var(--hh,52px) + 8px);left:10px;right:10px;bottom:10px;display:grid;grid-template-columns:200px 1fr;grid-template-rows:auto auto 1fr;gap:8px 10px;color:#e6f4ff;font-size:14px;
   --ink:#e6f4ff;--mute:#9fbad0;animation:mlIn .5s var(--ease,ease)}
-:is(#mldeck,#netdeck)[hidden]{display:none}
+:is(#mldeck,#netdeck,#datadeck)[hidden]{display:none}
 @keyframes mlIn{from{opacity:0;transform:translateY(8px);filter:blur(4px)}to{opacity:1;transform:none;filter:none}}
-:is(#mldeck,#netdeck) .mlbar,:is(#mldeck,#netdeck) .mlpage,:is(#mldeck,#netdeck) .mlnav,:is(#mldeck,#netdeck) .mlpane{background:linear-gradient(180deg,rgba(9,24,46,.78),rgba(4,11,26,.74));border:1px solid rgba(108,240,255,.22);border-radius:8px;backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);box-shadow:0 10px 40px rgba(0,0,0,.35),inset 0 1px 0 rgba(170,240,255,.08)}
+:is(#mldeck,#netdeck,#datadeck) .mlbar,:is(#mldeck,#netdeck,#datadeck) .mlpage,:is(#mldeck,#netdeck,#datadeck) .mlnav,:is(#mldeck,#netdeck,#datadeck) .mlpane{background:linear-gradient(180deg,rgba(9,24,46,.78),rgba(4,11,26,.74));border:1px solid rgba(108,240,255,.22);border-radius:8px;backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);box-shadow:0 10px 40px rgba(0,0,0,.35),inset 0 1px 0 rgba(170,240,255,.08)}
 .mlbar{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:8px 12px}
 .mlt{display:flex;flex-direction:column;gap:2px;margin-right:auto}
 .mlt b{font:700 15px/1 var(--hf);letter-spacing:.28em;color:var(--hud);text-shadow:0 0 12px rgba(108,240,255,.6)}
 .mlt span{font-size:11.5px;color:var(--mute);letter-spacing:.06em}
 .mlctl{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-:is(#mldeck,#netdeck) select,:is(#mldeck,#netdeck) input:not([type=checkbox]):not([type=range]){min-height:34px;padding:4px 10px;border-radius:4px;border:1px solid rgba(120,210,255,.3);background:rgba(2,10,22,.7);color:#e6f4ff;font:inherit;font-size:13.5px}
-:is(#mldeck,#netdeck) select:focus-visible,:is(#mldeck,#netdeck) input:focus-visible,:is(#mldeck,#netdeck) button:focus-visible,:is(#mldeck,#netdeck) textarea:focus-visible{outline:2px solid var(--hud);outline-offset:1px}
-:is(#mldeck,#netdeck) button{min-height:32px;padding:4px 12px;border-radius:4px;border:1px solid rgba(120,210,255,.3);background:rgba(108,240,255,.06);color:#dff3ff;font:600 12.5px/1.1 var(--hf);letter-spacing:.06em;cursor:pointer;transition:border-color .2s,box-shadow .2s,background .2s}
-:is(#mldeck,#netdeck) button:hover{border-color:var(--hud);box-shadow:0 0 14px rgba(108,240,255,.28)}
-:is(#mldeck,#netdeck) button[aria-pressed=true]{background:rgba(108,240,255,.22);border-color:var(--hud);color:#fff;box-shadow:0 0 12px rgba(108,240,255,.35)}
-:is(#mldeck,#netdeck) button.sm{min-height:28px;padding:3px 9px;font-size:11.5px}
-:is(#mldeck,#netdeck) button.hot{border-color:#ffc46b;color:#ffe2b3}
-:is(#mldeck,#netdeck) button.danger{border-color:rgba(255,107,127,.6);color:#ffc2cb}
-:is(#mldeck,#netdeck) button.danger:hover{box-shadow:0 0 14px rgba(255,107,127,.35)}
-:is(#mldeck,#netdeck) .mgo{background:linear-gradient(180deg,#9ef7ff,#3fcde8);color:#021220;border-color:#9ef7ff;letter-spacing:.18em;text-transform:uppercase}
+:is(#mldeck,#netdeck,#datadeck) select,:is(#mldeck,#netdeck,#datadeck) input:not([type=checkbox]):not([type=range]){min-height:34px;padding:4px 10px;border-radius:4px;border:1px solid rgba(120,210,255,.3);background:rgba(2,10,22,.7);color:#e6f4ff;font:inherit;font-size:13.5px}
+:is(#mldeck,#netdeck,#datadeck) select:focus-visible,:is(#mldeck,#netdeck,#datadeck) input:focus-visible,:is(#mldeck,#netdeck,#datadeck) button:focus-visible,:is(#mldeck,#netdeck,#datadeck) textarea:focus-visible{outline:2px solid var(--hud);outline-offset:1px}
+:is(#mldeck,#netdeck,#datadeck) button{min-height:32px;padding:4px 12px;border-radius:4px;border:1px solid rgba(120,210,255,.3);background:rgba(108,240,255,.06);color:#dff3ff;font:600 12.5px/1.1 var(--hf);letter-spacing:.06em;cursor:pointer;transition:border-color .2s,box-shadow .2s,background .2s}
+:is(#mldeck,#netdeck,#datadeck) button:hover{border-color:var(--hud);box-shadow:0 0 14px rgba(108,240,255,.28)}
+:is(#mldeck,#netdeck,#datadeck) button[aria-pressed=true]{background:rgba(108,240,255,.22);border-color:var(--hud);color:#fff;box-shadow:0 0 12px rgba(108,240,255,.35)}
+:is(#mldeck,#netdeck,#datadeck) button.sm{min-height:28px;padding:3px 9px;font-size:11.5px}
+:is(#mldeck,#netdeck,#datadeck) button.hot{border-color:#ffc46b;color:#ffe2b3}
+:is(#mldeck,#netdeck,#datadeck) button.danger{border-color:rgba(255,107,127,.6);color:#ffc2cb}
+:is(#mldeck,#netdeck,#datadeck) button.danger:hover{box-shadow:0 0 14px rgba(255,107,127,.35)}
+:is(#mldeck,#netdeck,#datadeck) .mgo{background:linear-gradient(180deg,#9ef7ff,#3fcde8);color:#021220;border-color:#9ef7ff;letter-spacing:.18em;text-transform:uppercase}
 :is(#mlclock,#netclock){font:600 17px/1 var(--hf);color:var(--hud);letter-spacing:.08em;min-width:56px;text-shadow:0 0 10px rgba(108,240,255,.5)}
 .mseg{display:inline-flex;align-items:center;gap:0}
 .mseg>span{font-size:11.5px;color:var(--mute);margin-right:8px;letter-spacing:.08em;text-transform:uppercase}
@@ -111,7 +111,7 @@ body:is([data-deck=ml],[data-deck=net]) #clock{display:none}
 .mtog i{width:28px;height:14px;border-radius:999px;background:rgba(255,255,255,.12);position:relative;transition:background .2s;flex:none}
 .mtog i::after{content:"";position:absolute;left:2px;top:2px;width:10px;height:10px;border-radius:50%;background:#9fbad0;transition:transform .2s,background .2s}
 .mtog[aria-pressed=true] i{background:rgba(108,240,255,.45)}.mtog[aria-pressed=true] i::after{transform:translateX(14px);background:#fff;box-shadow:0 0 8px var(--hud)}
-:is(#mldeck,#netdeck) .mtog[aria-pressed=true]{background:rgba(108,240,255,.1)}
+:is(#mldeck,#netdeck,#datadeck) .mtog[aria-pressed=true]{background:rgba(108,240,255,.1)}
 .mrh{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
 .mrh h2{margin:0;font:700 22px/1.1 var(--hf);letter-spacing:.06em;color:#fff}
 .mrh p{margin:4px 0 0;color:var(--mute);font-size:13px}
@@ -168,7 +168,7 @@ body:is([data-deck=ml],[data-deck=net]) #clock{display:none}
 .nbg{display:flex;flex-direction:column;align-items:flex-end;gap:4px;padding-top:6px}
 .nbn{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:#7fa7c4}
 .nbms{font-size:10.5px;color:var(--mute)}
-:is(#mldeck,#netdeck) .nbrun{min-height:26px!important;width:30px;padding:0!important;display:grid;place-items:center;border-radius:50%!important}
+:is(#mldeck,#netdeck,#datadeck) .nbrun{min-height:26px!important;width:30px;padding:0!important;display:grid;place-items:center;border-radius:50%!important}
 .nbrun svg{width:13px;height:13px;fill:var(--hud)}
 .nbb{min-width:0;display:flex;flex-direction:column;gap:6px}
 .nbb textarea{width:100%;box-sizing:border-box;resize:none;overflow:hidden;min-height:44px;padding:10px 12px;border-radius:6px;border:1px solid rgba(120,210,255,.2);background:rgba(1,6,16,.72);color:#dff6ff;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;tab-size:2;caret-color:var(--hud)}
@@ -183,10 +183,10 @@ body:is([data-deck=ml],[data-deck=net]) #clock{display:none}
 .nbtb{font-size:12.5px}.nbtb td{padding:4px 8px}
 .nbtools{display:flex;flex-direction:column;gap:2px;opacity:0;transition:opacity .2s}
 .nbc:hover .nbtools,.nbc:focus-within .nbtools{opacity:1}
-:is(#mldeck,#netdeck) .nbtools button{min-height:22px!important;padding:1px 6px!important;font-size:11px!important;background:none}
+:is(#mldeck,#netdeck,#datadeck) .nbtools button{min-height:22px!important;padding:1px 6px!important;font-size:11px!important;background:none}
 
 @media (max-width:760px){
-  :is(#mldeck,#netdeck){left:6px;right:6px;bottom:6px;grid-template-columns:1fr;grid-template-rows:auto auto auto 1fr}
+  :is(#mldeck,#netdeck,#datadeck){left:6px;right:6px;bottom:6px;grid-template-columns:1fr;grid-template-rows:auto auto auto 1fr}
   .mlnav{flex-direction:row;overflow-x:auto;padding:4px}
   .mlnav button{flex:none;min-height:36px!important}
   .mlnav button span{font-size:12px}
@@ -197,7 +197,7 @@ body:is([data-deck=ml],[data-deck=net]) #clock{display:none}
   .nbc{grid-template-columns:40px 1fr}.nbtools{grid-column:2;flex-direction:row;opacity:1}
   .deckseg button{padding:2px 9px}
 }
-@media (prefers-reduced-motion:reduce){:is(#mldeck,#netdeck),.mpi{animation:none}.mfa::after,.mlnav button.alert::after{animation:none}}
+@media (prefers-reduced-motion:reduce){:is(#mldeck,#netdeck,#datadeck),.mpi{animation:none}.mfa::after,.mlnav button.alert::after{animation:none}}
 
 /* header with the deck switch: title · deck · controls · clock · ?, one row on desktop */
 @media (min-width:761px){
@@ -308,5 +308,5 @@ body:is([data-deck=ml],[data-deck=net]) #clock{display:none}
 .tmath{margin:8px 0;font:12px/1.6 var(--mono,ui-monospace,monospace);color:#e8f4ff}
 
 @media (max-width:900px){.fwrap{grid-template-columns:1fr}.mcmp{grid-template-columns:1fr}}
-:is(#mldeck,#netdeck) .lstrip button{border:0;background:none;padding:0;min-width:0;flex:1 1 0;height:100%;box-shadow:none}
-:is(#mldeck,#netdeck) .fn,:is(#mldeck,#netdeck) .tsum{min-height:0;text-transform:none;letter-spacing:0;font-weight:400}
+:is(#mldeck,#netdeck,#datadeck) .lstrip button{border:0;background:none;padding:0;min-width:0;flex:1 1 0;height:100%;box-shadow:none}
+:is(#mldeck,#netdeck,#datadeck) .fn,:is(#mldeck,#netdeck,#datadeck) .tsum{min-height:0;text-transform:none;letter-spacing:0;font-weight:400}
