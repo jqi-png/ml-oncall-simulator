@@ -15,6 +15,9 @@
     ['cons', 'Consistency', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
     ['lake', 'Lake', 'M3 7c3-2 6 2 9 0s6-2 9 0M3 12c3-2 6 2 9 0s6-2 9 0M3 17c3-2 6 2 9 0s6-2 9 0'],
     ['qual', 'Quality', 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4'],
+    ['explore', 'Explore', 'M4 20V10M10 20V4M16 20v-7M22 20H2'],
+    ['feat', 'Features', 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4'],
+    ['lab', 'Lab', 'M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3M7.5 15h9'],
     ['agents', 'Agents', 'M12 4a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM5 15a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM19 15a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM12 10v3M12 13l-6 3M12 13l6 3'],
     ['sim', 'Simulate', 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6']];
   const esc = s => K.esc(s), pc = (v, d = 0) => K.pct(v, d), n = v => K.num(v);
@@ -162,15 +165,17 @@
   }
   const fixLabel = (a, v) => a.startsWith('auto:') ? 'Re-run auto-config' : a.startsWith('lake:') ? a.split(':')[1][0].toUpperCase() + a.split(':')[1].slice(1) : a.startsWith('cfg:') ? `${a.split(':')[2]} → ${v}` : a;
 
-  const agentsTab = () => window.DataAgents ? `<div class="mlh"><h2>Agent loops</h2><p>Seven agents keep formats consistent across platforms and the lake clean. Each one reads what the checks measure on real sampled records, proposes a change with the reason, and in <b>auto</b> applies it, waits for the next batches and undoes it if conformance did not recover. Purging data from gold always waits for a human; dropping tables, relaxing contracts and adding API keys are never automated.</p></div>${DataAgents.loops.render(K)}` : '<p class="msub">Loading…</p>';
+  const agentsTab = () => window.DataAgents ? `<div class="mlh"><h2>Agent loops</h2><p>Eight agents keep formats consistent across platforms, the lake clean and the production feature set honest. Each one reads what the checks measure on real sampled records, proposes a change with the reason, and in <b>auto</b> applies it, waits for the next batches and undoes it if conformance did not recover. Purging data from gold always waits for a human; dropping tables, relaxing contracts and adding API keys are never automated.</p></div>${DataAgents.loops.render(K)}` : '<p class="msub">Loading…</p>';
   const simTab = () => window.DataAgents ? `<div class="mlh"><h2>Simulate</h2><p>Break the sources the way real platforms break: renamed fields, new timestamp units, compact numbers, encoding changes, scanned PDFs, new video codecs, retry storms, surges, backfills, redaction switched off. Inject now or later, stack them, or run a game day. Nothing here is graded.</p></div>${DataAgents.sim.render(K)}` : '<p class="msub">Loading…</p>';
-  const R = { overview, src: sources, mount: mountTab, fmt: fmtTab, cons: consTab, lake: lakeTab, qual: qualTab, agents: agentsTab, sim: simTab };
+  const FU = () => window.DataFeatUI, wait = '<p class="msub">Loading…</p>';
+  const R = { overview, src: sources, mount: mountTab, fmt: fmtTab, cons: consTab, lake: lakeTab, qual: qualTab, explore: M => FU() ? FU().explore(K, M) : wait, feat: M => FU() ? FU().features(K, M) : wait, lab: M => FU() ? FU().lab(K, M) : wait, agents: agentsTab, sim: simTab };
   function badge(M, t) {
     if (t === 'src') return M.sources.some(s => stOf(s) !== 'ok');
     if (t === 'qual') return M.findings.some(f => f.sev === 'high');
     if (t === 'lake') return M.tables.some(t => t.small > .4 || t.dupes > 5 || t.pii > 0 || t.moj > 1);
     if (t === 'cons') return M.findings.some(f => f.check === 'cross_platform' || f.check === 'timestamps');
     if (t === 'agents') return !!(window.DataAgents && DataAgents.loops.waiting());
+    if (t === 'feat') return !!(FU() && FU().badge('feat'));
     return false;
   }
   function topbar(M) {
@@ -186,7 +191,7 @@
   function render(force) {
     const M = S().M; if (!root || root.hidden) return; topbar(M);
     const a = document.activeElement; if (!force && (down || (a && pane.contains(a) && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName)))) return;
-    const t = performance.now(); if (!force && t - lastT < (tab === 'fmt' || tab === 'mount' ? 1500 : 300)) return; lastT = t;
+    const t = performance.now(); if (!force && t - lastT < (tab === 'fmt' || tab === 'mount' ? 1500 : /^(explore|feat|lab)$/.test(tab) ? 2000 : 300)) return; lastT = t;
     const html = R[tab](M); if (html === lastHtml) return; lastHtml = html;
     const sc = pane.scrollTop, keep = window.Loops ? Loops.keep(pane) : () => {}; pane.innerHTML = `<div class="mpi${fadeNext ? ' fade' : ''}">${html}</div>`; fadeNext = false; keep(); pane.scrollTop = sc;
   }
@@ -228,6 +233,7 @@
     el.querySelector('.mlnav').addEventListener('keydown', e => { if (!/Arrow(Up|Down|Left|Right)/.test(e.key)) return; const bs = [...el.querySelectorAll('.mlnav [data-tab]')], i = bs.findIndex(b => b.dataset.tab === tab), nx = bs[(i + (/Down|Right/.test(e.key) ? 1 : -1) + bs.length) % bs.length]; e.preventDefault(); go(nx.dataset.tab); nx.focus(); });
     el.addEventListener('pointerdown', () => down = true); addEventListener('pointerup', () => setTimeout(() => down = false, 60));
     el.addEventListener('click', e => {
+      const fu = e.target.closest('[data-fui]'); if (fu && FU()) { pane.querySelectorAll('[data-touched]').forEach(x => delete x.dataset.touched); FU().ui(fu.dataset.fui, fu.dataset.arg); lastHtml = ''; render(true); return; }
       const b0 = e.target.closest('button[data-loop],button[data-sim]'); if (b0) { if (b0.dataset.loop) DataAgents.loops.ui(b0.dataset.loop, b0.dataset.arg); else DataAgents.sim.ui(b0.dataset.sim, b0.dataset.arg); lastHtml = ''; render(true); return; }
       const z = e.target.closest('button[data-act="dz"]'); if (z) { view.zone = z.dataset.arg; lastHtml = ''; render(true); return; }
       const u = e.target.closest('[data-ui]'); if (u && !e.target.closest('select')) { uiAct(u.dataset.ui, u.dataset.arg); return; }
@@ -236,6 +242,9 @@
       const r = e.target.closest('[data-src]'); if (r) { uiAct('src', r.dataset.src); }
     });
     el.addEventListener('change', e => { const t = e.target;
+      if (t.matches('select[data-fsel]') && FU()) { FU().sel(t.dataset.fsel, t.value); t.blur(); lastHtml = ''; render(true); return; }
+      if (t.matches('input[type=file][data-fload]')) return;
+      const ff = t.closest('form[data-fform]'); if (ff && FU()) { if (FU().formChange(ff.dataset.fform, Object.fromEntries(new FormData(ff)))) { ff.querySelectorAll('[data-touched]').forEach(x => delete x.dataset.touched); t.blur(); lastHtml = ''; render(true); } return; }
       if (t.matches('#dmfiles')) { DM().addFiles([...t.files]); t.value = ''; return; }
       if (t.matches('select[data-map]')) { const s = S().S(t.dataset.map), f = t.dataset.f, cur = s.map.map[f] || {}, v = t.value; let m;
         if (t.dataset.k === 'tf') m = { from: cur.from, tf: v, value: cur.value }; else if (v === '') m = null; else if (v.startsWith('=')) m = { from: null, tf: 'const', value: v.slice(1) }; else { const stt = s.last.stats.find(x => x.path === v); m = { from: v, tf: cur.from === v ? cur.tf : (stt ? DF.propose([stt], { model: s.model }).map[f]?.tf : null) || cur.tf || 'str' }; }
@@ -245,6 +254,7 @@
       else if (t.matches('select[data-act]')) { if (t.value !== '') S().act(t.dataset.act, t.value); }
       else if (t.matches('form[data-simform] *')) return;
       else return; t.blur(); lastHtml = ''; render(true); });
+    el.addEventListener('submit', e => { const ff = e.target.closest('form[data-fform]'); if (ff && FU()) { e.preventDefault(); const data = Object.fromEntries(new FormData(ff)); ff.querySelectorAll('[data-touched]').forEach(x => delete x.dataset.touched); FU().form(ff.dataset.fform, data); if (document.activeElement && pane.contains(document.activeElement)) document.activeElement.blur(); lastHtml = ''; render(true); return; } });
     el.addEventListener('submit', e => { const f = e.target.closest('form[data-simform]'); if (!f) return; e.preventDefault(); DataAgents.sim.ui('inject', f.dataset.simform, Object.fromEntries(new FormData(f))); lastHtml = ''; render(true); });
     el.addEventListener('dragover', e => { const z = e.target.closest('.dzone'); if (!z) return; e.preventDefault(); z.classList.add('over'); });
     el.addEventListener('dragleave', e => { const z = e.target.closest('.dzone'); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
@@ -256,5 +266,5 @@
     if (on) { if (!started) { started = true; S().start(null); S().setSpeed(1); } else if (!was) S().setSpeed(prevSpeed); lastHtml = ''; render(true); }
     else if (was) { prevSpeed = S().M.running ? S().M.speed : 0; S().setSpeed(0); }
   }
-  window.DataDeck = { mount, show, go: t => go(t) };
+  window.DataDeck = { mount, show, go: t => go(t), refresh: () => { lastHtml = ''; render(true); } };
 })();

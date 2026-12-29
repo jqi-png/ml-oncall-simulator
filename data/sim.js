@@ -251,6 +251,7 @@
 
   // ---------------------------------------------------------------- actions
   function act(id, arg) {
+    if (id.startsWith('feat:') && window.DataFeat) { const r = DataFeat.act(id, arg); record(id, id.replace(/^feat:/, 'features: ')); emit(); return r; }
     const p = id.split(':'), a = p[0] + ':' + (p[1] || ''), k = p.slice(2).join(':'); let label = id, gid = id; const s = S(p[1]) || S(k);
     switch (p[0]) {
       case 'auto': { const r = autoConfig(S(p[1])); label = `${p[1]}: auto-config ${r ? `(${r.changes.length} change${r.changes.length === 1 ? '' : 's'})` : 'skipped: no payloads (quota)'}`; break; }
