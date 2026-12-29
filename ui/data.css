@@ -83,3 +83,91 @@
 #datadeck .dsh label{margin-left:auto}
 #datadeck table.dsrc td{padding-top:5px;padding-bottom:5px}
 #datadeck td.r{white-space:nowrap}
+
+/* ---------------- Explore · Features · Lab */
+#datadeck .dsubnav{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 12px;border-bottom:1px solid rgba(126,224,161,.16);padding-bottom:8px}
+#datadeck .dsubnav button{background:transparent;border:1px solid transparent;color:rgba(190,225,235,.75);text-transform:none;letter-spacing:.02em;font-weight:500;padding:5px 12px;border-radius:6px;min-height:30px}
+#datadeck .dsubnav button[aria-selected=true]{background:rgba(126,224,161,.13);border-color:rgba(166,245,195,.45);color:#d8ffe6}
+#datadeck .dfhead{display:grid;gap:10px;margin-bottom:10px}
+#datadeck .dfhead .mrow{align-items:flex-end;gap:10px;flex-wrap:wrap}
+#datadeck .dfhead .mrow .msub{flex:1 1 320px;margin:0}
+#datadeck .dfhead select{min-width:220px}
+#datadeck .mkg.nk6{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+#datadeck .mgrid2:has(>.wide2){grid-template-columns:minmax(0,2fr) minmax(290px,1fr)}
+@media (max-width:1100px){#datadeck .mgrid2:has(>.wide2){grid-template-columns:minmax(0,1fr)}}
+#datadeck .dspark{width:96px;height:22px;display:block}
+#datadeck .dlink{background:none!important;border:0!important;padding:0!important;min-height:0!important;color:#bff6ff!important;font:600 12px var(--mono,ui-monospace,monospace)!important;text-transform:none!important;letter-spacing:0!important;cursor:pointer;box-shadow:none!important}
+#datadeck .dlink:hover{text-decoration:underline}
+#datadeck .dflash{margin:0 0 12px;padding:8px 12px;border-left:3px solid #7ee0a1;background:rgba(126,224,161,.07);border-radius:4px;font-size:13px}
+#datadeck .dflash.bad{border-color:#ff6b7f;background:rgba(255,107,127,.08)}
+#datadeck .dh4{margin:10px 0 6px;font:600 11px/1.2 var(--hf);letter-spacing:.14em;text-transform:uppercase;color:rgba(170,205,230,.75)}
+#datadeck .dpulse{animation:dfp 1.4s ease-in-out infinite}
+/* heatmap */
+#datadeck .dheat{max-width:100%;height:auto;display:block}
+#datadeck .dheat .dhx{fill:rgba(205,230,245,.78);font:10px var(--mono,ui-monospace,monospace)}
+#datadeck .dheat .dhx.r{text-anchor:end}
+#datadeck .dheat .dhc{cursor:pointer;stroke:transparent;stroke-width:1.5}
+#datadeck .dheat .dhc:hover,#datadeck .dheat .dhc.on{stroke:#fff}
+#datadeck .dheat .dhv{fill:#03121f;font:600 8.5px var(--mono,ui-monospace,monospace);text-anchor:middle;pointer-events:none}
+#datadeck .ch .dband{stroke:rgba(255,196,107,.7);stroke-dasharray:4 3;stroke-width:1}
+/* horizontal bars */
+#datadeck .dhb{display:grid;gap:4px}
+#datadeck .dhbr{display:grid;grid-template-columns:minmax(90px,190px) 1fr 86px;gap:8px;align-items:center;font-size:12px}
+#datadeck .dhbr span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#datadeck .dhbr i{display:block;height:8px;border-radius:2px;width:var(--w);background:linear-gradient(90deg,rgba(108,240,255,.35),#6cf0ff);box-shadow:0 0 8px rgba(108,240,255,.35)}
+#datadeck .dhbr i.neg{background:linear-gradient(90deg,rgba(255,107,127,.35),#ff6b7f);box-shadow:0 0 8px rgba(255,107,127,.35)}
+#datadeck .dhbr b{font:600 12px var(--mono,ui-monospace,monospace);text-align:right}
+#datadeck .dhbr small{color:rgba(170,205,230,.6);font-weight:400}
+/* feature table */
+#datadeck table.dfeat td{vertical-align:top}
+#datadeck table.dfeat tr.dim td,#datadeck tr.dim td{opacity:.55}
+#datadeck table.dfeat tr.dim:hover td{opacity:.9}
+#datadeck table.dfeat .mb{display:block;margin-top:3px;width:70px}
+#datadeck table.dfeat td.r small{display:inline;margin-left:2px;color:rgba(170,205,230,.7)}
+#datadeck .dwhy{font-size:12px;color:rgba(215,235,245,.82);min-width:180px;max-width:320px}
+#datadeck .mseg.dsm button{min-height:26px!important;padding:2px 8px!important;font-size:11px!important;white-space:nowrap}
+#datadeck table.dfeat .mc,#datadeck table.dprof .mc{margin:1px 2px 1px 0}
+#datadeck table.dprof td{vertical-align:top}
+#datadeck .dops{columns:2 280px;margin:10px 0 0;padding-left:16px;font-size:12px;color:rgba(205,228,240,.8)}
+#datadeck .dops li{margin:0 0 3px;break-inside:avoid}
+#datadeck .dfrm .mrow{align-items:flex-end;gap:8px;flex-wrap:wrap}
+#datadeck .dfrm input{min-height:32px;max-width:100%}
+#datadeck .dfrm .ms{max-width:100%}
+#datadeck .dspec{max-height:340px;overflow:auto;font:11.5px/1.5 var(--mono,ui-monospace,monospace);color:#cdeeff;background:rgba(0,8,18,.5);padding:10px;border-radius:4px;margin:0}
+/* group means */
+#datadeck .dgm{display:grid;gap:6px}
+#datadeck .dgr{display:grid;grid-template-columns:minmax(80px,150px) 1fr 110px;gap:8px;align-items:center;font-size:12px}
+#datadeck .dgb{position:relative;height:14px;background:rgba(255,255,255,.04);border-radius:2px}
+#datadeck .dgb i{position:absolute;top:5px;height:4px;background:rgba(155,140,255,.55);border-radius:2px}
+#datadeck .dgb b{position:absolute;top:1px;width:3px;height:12px;margin-left:-1.5px;background:#c7bcff;box-shadow:0 0 6px #9b8cff}
+#datadeck .dgr small{color:rgba(170,205,230,.6)}
+#datadeck table.dct td{font:11.5px var(--mono,ui-monospace,monospace);color:#e9fbff}
+/* lab: instrument readouts */
+#datadeck .dlabbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0 0 12px;padding:9px 12px;border:1px solid rgba(155,140,255,.28);border-radius:6px;background:repeating-linear-gradient(0deg,rgba(155,140,255,.035) 0 1px,transparent 1px 4px),rgba(6,10,30,.55);font:12px var(--mono,ui-monospace,monospace)}
+#datadeck .dlabbar .dlabk{color:rgba(190,180,255,.62);letter-spacing:.06em;font-size:10.5px}
+#datadeck .dlabbar b{color:#ece8ff;font-weight:600;margin-right:6px}
+#datadeck .dlabbar .dlabds{margin-left:auto}
+#datadeck .dlabbar select{min-height:28px;font-size:12px}
+#datadeck .dread{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0;font:12px/1.45 var(--mono,ui-monospace,monospace)}
+#datadeck .dread dt{color:rgba(170,205,230,.65)}
+#datadeck .dread dd{margin:0;color:#effaff}
+#datadeck .dread small{color:rgba(170,205,230,.6)}
+#datadeck .dfx{margin:10px 0;padding:8px 12px;border-left:2px solid #9b8cff;background:rgba(155,140,255,.07);font:italic 15px/1.5 "Cambria Math","STIX Two Math","Latin Modern Math",Georgia,serif;color:#ece8ff}
+#datadeck .dfx span{display:block;font:11.5px/1.4 var(--mono,ui-monospace,monospace);font-style:normal;color:rgba(200,195,255,.7);margin-top:2px}
+#datadeck .dresult{display:grid;gap:6px}
+#datadeck .dpmeter{position:relative;height:26px;margin:6px 0 4px;border-radius:3px;background:linear-gradient(90deg,rgba(126,224,161,.55),rgba(126,224,161,.12) 55%,rgba(170,205,230,.08));border:1px solid rgba(170,205,230,.18)}
+#datadeck .dpmeter i{position:absolute;top:-3px;bottom:-3px;width:3px;margin-left:-1.5px;background:#fff;box-shadow:0 0 10px #fff}
+#datadeck .dpmeter b{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed #ffc46b}
+#datadeck .dpmeter span{position:absolute;right:6px;top:4px;padding:0 5px;border-radius:3px;background:rgba(4,8,22,.75);font:600 12px var(--mono,ui-monospace,monospace);color:#fff}
+#datadeck .dresult.rej .dverd b{color:#a6f5c3}
+#datadeck .dresult.acc .dverd b{color:#ffd99a}
+#datadeck .dnb{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:10px}
+#datadeck .dnb li{padding:10px 12px;border:1px solid rgba(155,140,255,.22);border-radius:6px;background:rgba(10,12,34,.45)}
+#datadeck .dnb .dnbh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px}
+#datadeck .dnb .dnbh time{color:rgba(170,205,230,.6);font:11px var(--mono,ui-monospace,monospace)}
+#datadeck .dnb .dnbh button{margin-left:auto}
+#datadeck .dnb h4{margin:6px 0 2px;font-size:13.5px;color:#f2efff}
+@media (max-width:700px){#datadeck .dhbr{grid-template-columns:minmax(70px,120px) 1fr 70px}#datadeck .dread{grid-template-columns:1fr}#datadeck .dread dt{margin-top:4px}#datadeck .dfhead select{min-width:0;max-width:100%}#datadeck .dlabbar .dlabds{margin-left:0}}
+#datadeck table.dfeat{font-size:12.5px}
+#datadeck table.dfeat td,#datadeck table.dfeat th{padding:5px 6px}
+#datadeck table.dfeat .dwhy{min-width:150px;max-width:260px}
