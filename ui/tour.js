@@ -24,7 +24,7 @@
     { el: '#dock', m: '.mnav [data-sheet=dock]', title: 'The console', body: 'A real-feeling bastion <b>terminal</b> (kubectl, ssh, nvidia-smi), the <b>logs</b>, a rack <b>heatmap</b>, the agent <b>orchestration</b> view, and <b>your responses</b>, which get graded in the postmortem.', place: 'top', setup: () => { if (!mob()) UI().tab && UI().tab('term'); } },
     { el: '[data-t=ask]', m: '.mnav [data-sheet=dock]', title: 'Ask the fleet', body: 'Or just talk to it: <i>"what is wrong?"</i>, <i>"drain the unhealthy nodes"</i>, <i>"how is the training fleet?"</i>. It shows the exact command first and only runs it when you say yes.', place: 'top', setup: () => { if (!mob()) UI().tab && UI().tab('ask'); } },
     { el: '[data-rail=agents]', alt: '.sp[data-k=agents] summary', m: '.mnav [data-sheet=side]', title: 'Seven agent loops', body: 'Agents watch the system alongside you: HAProxy, hardening, observability, capacity, release, postmortem, and an orchestrator that coordinates them. Set each to <b>off</b>, <b>advise</b> (they propose, you approve) or <b>auto</b>.', place: 'right' },
-    { el: '.deckseg', title: 'Three decks', body: 'This is the <b>SRE deck</b>: keeping the serving fleet up. The <b>ML deck</b> is the ML engineer\'s side: data, training, models, the LLM, a private cluster and a live notebook. The <b>NET deck</b> is the network engineer\'s: edge POPs and BGP, DNS, every customer\'s own CDN, TLS and WAF, and customer data coming in. Each has its own incidents.', place: 'bottom' },
+    { el: '.deckseg', title: 'Four decks', body: 'This is the <b>SRE deck</b>: keeping the serving fleet up. The <b>ML deck</b> is the ML engineer\'s side: data, training, models, the LLM, a private cluster and a live notebook. The <b>NET deck</b> is the network engineer\'s: edge POPs and BGP, DNS, every customer\'s own CDN, TLS and WAF, and customer data coming in. The <b>DATA deck</b> is the data engineer\'s: ingestion feeds in every format (social APIs, PDFs, video, CSV, CDC), auto-config, cross-platform consistency and the lake, plus a mount for your own files. Each has its own incidents.', place: 'bottom' },
     { el: '#tourbtn', title: 'You\'re cleared for launch', body: 'That\'s the deck. You can replay this tour anytime with the <b>?</b> button.', final: true }
   ];
 
@@ -120,7 +120,7 @@
   }
   // decide once the boot sequence has finished and the deck has slid in
   function auto() {
-    if (get() || (document.body.dataset.deck || 'sre') !== 'sre') return; // seen, skipped, or already offered; never over the ML or NET deck
+    if (get() || (document.body.dataset.deck || 'sre') !== 'sre') return; // seen, skipped, or already offered; never over the ML, NET or DATA deck
     const returning = !!window.__area16Returning;
     const go = () => (returning ? offer() : start());
     const wait = () => document.documentElement.classList.contains('booted') ? setTimeout(go, document.documentElement.classList.contains('instant') ? 400 : 1100) : setTimeout(wait, 200);

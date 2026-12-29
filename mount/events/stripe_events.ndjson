@@ -1,0 +1,9 @@
+{"id": "evt_3Qx0000", "object": "event", "type": "charge.refunded", "created": 1798360000, "data": {"object": {"id": "ch_00000", "amount": 9745, "currency": "usd", "customer": "cus_0000"}}}
+{"id": "evt_3Qx0001", "object": "event", "type": "charge.refunded", "created": 1798360060, "data": {"object": {"id": "ch_00001", "amount": 23460, "currency": "usd", "customer": "cus_0001"}}}
+{"id": "evt_3Qx0002", "object": "event", "type": "charge.succeeded", "created": 1798360120, "data": {"object": {"id": "ch_00002", "amount": 55561, "currency": "usd", "customer": "cus_0002"}}}
+{"id": "evt_3Qx0003", "object": "event", "type": "charge.succeeded", "created": 1798360180, "data": {"object": {"id": "ch_00003", "amount": 69887, "currency": "usd", "customer": "cus_0000"}}}
+{"id": "evt_3Qx0004", "object": "event", "type": "charge.refunded", "created": 1798360240, "data": {"object": {"id": "ch_00004", "amount": 39857, "currency": "usd", "customer": "cus_0001"}}}
+{"id": "evt_3Qx0005", "object": "event", "type": "invoice.paid", "created": 1798360300, "data": {"object": {"id": "ch_00005", "amount": 86144, "currency": "usd", "customer": "cus_0002"}}}
+{"id": "evt_3Qx0006", "object": "event", "type": "invoice.paid", "created": 1798360360, "data": {"object": {"id": "ch_00006", "amount": 67714, "currency": "usd", "customer": "cus_0000"}}}
+{"id": "evt_3Qx0007", "object": "event", "type": "invoice.paid", "created": 1798360420, "data": {"object": {"id": "ch_00007", "amount": 15782, "currency": "usd", "customer": "cus_0001"}}}
+{"id": "evt_3Qx0003", "object": "event", "type": "charge.succeeded", "created": 1798360180, "data": {"object": {"id": "ch_00003", "amount": 69887, "currency": "usd", "customer": "cus_0000"}}}

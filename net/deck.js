@@ -1,5 +1,5 @@
 /* Area XVI · NET deck: the network engineer's view.
- * Overview · Customers & CDNs · Edge & BGP · DNS · Security · Customer data · Network · Console
+ * Overview · Customers & CDNs · Edge & BGP · DNS · Security · Customer data · Network (routers, switches, servers: net/netui.js) · Console
  * Built on the ML deck's kit (charts, cards, controls); state lives in window.NetSim.
  */
 (() => {
@@ -137,18 +137,7 @@
     return `${K.card('Customer data feeds', tbl, { sub: 'Customer data coming in. Each lands in the raw zone of the lake (see the ML deck\'s Data lake) with its own encryption key.' })}${K.card(`${f.id} · ${K.esc(M.cust.find(c => c.id === f.cust).name)} · ${f.kind}`, det)}`;
   }
 
-  function network(M) {
-    const N = M.net, f = M.feeds.find(x => x.id === 'kr-link');
-    const box = (x, y, w, h, t, s, c = '#6cf0ff') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="rgba(8,24,44,.8)" stroke="${c}"/><text x="${x + w / 2}" y="${y + h / 2 - 3}" class="ntb">${t}</text><text x="${x + w / 2}" y="${y + h / 2 + 12}" class="nts">${s}</text>`;
-    const vpn = M.feeds.find(x => x.id === 'mh-vpn'), ok = c => c === 'ok' ? '#7ee0a1' : '#ff6b7f';
-    const svg = `<svg class="ntopo" viewBox="0 0 760 270" role="img" aria-label="Network topology">
-      ${box(10, 20, 150, 46, 'Anycast edge', '8 POPs · 198.51.100.0/24')}${box(10, 110, 150, 46, 'Customers (internet)', 'SFTP · webhooks · API')}${box(10, 200, 150, 46, 'Kestrel VPC', 'PrivateLink endpoint', ok(f.st))}
-      ${box(300, 20, 160, 46, 'api-gw (3 regions)', 'origins, health-checked')}${box(300, 110, 160, 46, 'ingest.area16.net', 'NLB · TLS · SFTP')}${box(300, 200, 160, 46, 'sg-ingest-link', N.icmpFrag ? 'TCP 443 + ICMP 3/4' : 'TCP 443 only', N.icmpFrag ? '#6cf0ff' : '#ffc46b')}
-      ${box(590, 65, 160, 46, 'Ingest VPC', '10.40.0.0/16')}${box(590, 170, 160, 46, 'Marlow (IPsec)', `2 tunnels ${vpn.tunnels.join('/')}`, ok(vpn.st))}
-      <path d="M160 43H300M160 133H300M160 223H300M460 133H590M460 223C520 223 530 100 590 95M460 43C520 43 540 75 590 80M670 170V111" class="nlink"/></svg>`;
-    const sg = K.tbl(['Direction', 'Protocol', 'Port / type', 'Source', ''], [['in', 'TCP', '443', 'vpce-0kestrel', ''], ['in', 'ICMP', 'type 3 code 4 (fragmentation needed)', '0.0.0.0/0', K.tog('sg:icmp', N.icmpFrag, N.icmpFrag ? 'allowed' : 'dropped')], ['out', 'all', 'all', '0.0.0.0/0', '']].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td><code>${r[3]}</code></td><td>${r[4]}</td></tr>`), { cls: 'tight' });
-    return `${K.card('Topology', svg, { cls: 'wide' })}<div class="mgrid2">${K.card('Security group · ' + N.sg, sg, { sub: 'Path MTU discovery needs ICMP "fragmentation needed" to reach the sender.' })}${K.card('Kestrel link settings', `<div class="mctl">${K.sel('net:mss', N.mss, [[0, 'off'], [1360, '1360'], [1400, '1400']], 'TCP MSS clamp')}${K.sel('net:mtu', N.mtu, [[1400, '1400'], [1500, '1500'], [9001, '9001 (jumbo)']], 'Interface MTU')}</div><p class="msub">Link status: ${st(f.st)} ${f.why ? `<span class="tr">${K.esc(f.why)}</span>` : ''}</p><p class="msub">Try <code>ping -M do -s 1372 uploads.ingest.area16.net</code> and <code>-s 1472</code> in the Console.</p>`)}</div>`;
-  }
+  const network = M => window.NetUI ? NetUI.render(K, M) : '<p class="msub">Loading…</p>';
 
   function consoleTab(M) {
     const quick = ['dig api.helios-pay.example @eu', 'dig area16.net DNSKEY', 'dig area16.net DS', 'dig kestrel-retail.example CAA', 'curl -sv https://book.orbital-air.example/app.js', 'curl -sv https://portal.marlow-health.example/api/me -H "Cookie: session=bob"', 'openssl s_client -connect api.northwind-bank.example:443 -tls1', 'traceroute www.kestrel-retail.example --from eu', 'bgp show 198.51.100.0/24', 'show router fra', 'waf top quanta', 'acme-log kestrel', 'sftp-log northwind', 'webhook-log helios', 'ike-log marlow', 's3 status area16-ingest-kestrel', 'ping -M do -s 1472 uploads.ingest.area16.net', 'tcpdump -i link-kestrel icmp'];
@@ -156,7 +145,7 @@
   }
 
   const deployTab = () => window.NetDeploy ? NetDeploy.render(K) : '<p class="msub">Loading…</p>';
-  const agentsTab = () => window.NetAgents ? `<div class="mlh"><h2>Agent loops</h2><p>Six agents watch the edge, DNS, certificates and customer feeds. <b>advise</b> proposes a change and waits for you; <b>auto</b> applies it, verifies it a few minutes later and undoes it if it did not help. Edge-wide moves (global under-attack mode, the global TLS default, purge-all, null routes) are never automated.</p></div>${NetAgents.loops.render(K)}` : '<p class="msub">Loading…</p>';
+  const agentsTab = () => window.NetAgents ? `<div class="mlh"><h2>Agent loops</h2><p>Eight agents watch the edge, DNS, certificates, customer feeds and, on the routers and switches, the configs (config steward) and reachability (network doctor). <b>advise</b> proposes a change and waits for you; <b>auto</b> applies it, verifies it a few minutes later and undoes it if it did not help. Edge-wide moves (global under-attack mode, the global TLS default, purge-all, null routes) are never automated.</p></div>${NetAgents.loops.render(K)}` : '<p class="msub">Loading…</p>';
   const simTab = () => window.NetAgents ? `<div class="mlh"><h2>Simulate</h2><p>Your own scenarios: floods, surges, POP and origin failures, certificate and TLS drift, plus every known fault. Inject them now or later, stack them, or run a game day. Nothing here is graded.</p></div>${NetAgents.sim.render(K)}` : '<p class="msub">Loading…</p>';
   const R = { overview, cust: customers, edge, dns, sec: security, ingest, net: network, deploy: deployTab, agents: agentsTab, sim: simTab, con: consoleTab };
   function badge(M, t) {
@@ -165,7 +154,7 @@
     if (t === 'dns') return M.dnssec.broken || M.cust.some(c => c.dnsWrong > .05);
     if (t === 'sec') return M.cust.some(c => c.cert.st !== 'valid' || (c.reg && S().effTls(c) === 'compat') || c.priv > 0 && c.id === 'marlow' && c.leaked > 0) || !M.feeds.find(f => f.id === 'kr-s3').bpa;
     if (t === 'ingest') return M.feeds.some(f => f.st === 'failing');
-    if (t === 'net') return M.feeds.find(f => f.id === 'kr-link').st === 'failing';
+    if (t === 'net') return M.feeds.find(f => f.id === 'kr-link').st === 'failing' || !!(window.NetUI && NetUI.badge());
     if (t === 'agents') return !!(window.NetAgents && NetAgents.loops.waiting());
     if (t === 'deploy') return !!(window.NetDeploy && NetDeploy.D.rollouts.some(r => r.st === 'halted' || r.st === 'paused'));
     return false;
@@ -186,7 +175,7 @@
     const t = performance.now(); if (!force && t - lastT < 250) return; lastT = t;
     const html = R[tab](M); if (html === lastHtml) return; lastHtml = html;
     const sc = pane.scrollTop, keep = window.Loops ? Loops.keep(pane) : () => {}; pane.innerHTML = `<div class="mpi${fadeNext ? ' fade' : ''}">${html}</div>`; fadeNext = false; keep(); pane.scrollTop = sc;
-    const con = pane.querySelector('#ncon'); if (con) con.scrollTop = con.scrollHeight;
+    const con = pane.querySelector('#ncon'); if (con) con.scrollTop = con.scrollHeight; const cl = pane.querySelector('#ncli'); if (cl) cl.scrollTop = cl.scrollHeight;
   }
   function go(t) { tab = t; fadeNext = true; lastHtml = ''; pane.scrollTop = 0; root.querySelectorAll('.mlnav [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t))); render(true); }
   function uiAct(a, arg) {
@@ -238,6 +227,14 @@
       else return; t.blur(); lastHtml = ''; render(true); });
     el.addEventListener('submit', e => { const f = e.target.closest('form[data-simform],form[data-depform]'); if (!f) return; e.preventDefault(); const d = Object.fromEntries(new FormData(f));
       if (f.dataset.simform && window.NetAgents) NetAgents.sim.ui('inject', f.dataset.simform, d); else if (f.dataset.depform && window.NetDeploy) NetDeploy.ui(f.dataset.depform, null, d); lastHtml = ''; render(true); });
+    // Network tab (routers, switches, servers): NetUI buttons, forms, selects, history keys, file import
+    const untouch = f => f.querySelectorAll('[name]').forEach(x => delete x.dataset.touched);
+    const nui = t => { if (!window.NetUI) return; const n = t.dataset.nui; if (!/^(cliq|flash:x)$/.test(n)) pane.querySelectorAll('form').forEach(untouch); NetUI.ui(n, t.dataset.arg); lastHtml = ''; render(true); if (n === 'cli' || n === 'cliq' || n === 'clidev') pane.querySelector('#nclin')?.focus(); };
+    el.addEventListener('click', e => { const t = e.target.closest('[data-nui]'); if (t && !t.disabled) nui(t); });
+    el.addEventListener('keydown', e => { const t = e.target.closest('g[data-nui]'); if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); nui(t); return; } if (window.NetUI && e.target.id === 'nclin') NetUI.key(e); });
+    el.addEventListener('submit', e => { const f = e.target.closest('form[data-nform]'); if (!f || !window.NetUI) return; e.preventDefault(); const d = {}; for (const [k, x] of new FormData(f)) d[k] = x; untouch(f); const n = f.dataset.nform; if (n === 'cli') f.line.value = '';
+      NetUI.form(n, d); lastHtml = ''; render(true); if (n === 'cli') { const i = pane.querySelector('#nclin'); i && i.focus(); const t = pane.querySelector('#ncli'); if (t) t.scrollTop = t.scrollHeight; } });
+    el.addEventListener('change', e => { const t = e.target; if (!window.NetUI) return; if (t.matches('select[data-nsel]')) { NetUI.sel(t.dataset.nsel, t.value); t.blur(); lastHtml = ''; render(true); } else if (t.matches('input[data-nfile]')) NetUI.file(t); });
     S().on(() => render());
   }
   function show(on) {
@@ -245,5 +242,5 @@
     if (on) { if (!started) { started = true; S().start(null); S().setSpeed(1); } else if (!was) S().setSpeed(prevSpeed); lastHtml = ''; render(true); }
     else if (was) { prevSpeed = S().M.running ? S().M.speed : 0; S().setSpeed(0); }
   }
-  window.NetDeck = { mount, show, go: t => go(t) };
+  window.NetDeck = { mount, show, go: t => go(t), refresh: () => { lastHtml = ''; render(true); } };
 })();

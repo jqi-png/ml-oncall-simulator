@@ -1,0 +1,113 @@
+{
+ "kind": "youtube#videoListResponse",
+ "items": [
+  {
+   "id": "dQw0x9",
+   "snippet": {
+    "publishedAt": "2026-12-20T15:00:00Z",
+    "channelId": "UCarea16",
+    "title": "Area XVI explained part 1",
+    "description": "How fraud scoring works",
+    "defaultLanguage": "en"
+   },
+   "statistics": {
+    "viewCount": "18729",
+    "likeCount": "605",
+    "commentCount": "41"
+   },
+   "contentDetails": {
+    "duration": "PT2M10S"
+   }
+  },
+  {
+   "id": "dQw1x9",
+   "snippet": {
+    "publishedAt": "2026-12-21T15:00:00Z",
+    "channelId": "UCarea16",
+    "title": "Area XVI explained part 2",
+    "description": "How fraud scoring works",
+    "defaultLanguage": "en"
+   },
+   "statistics": {
+    "viewCount": "31711",
+    "likeCount": "442",
+    "commentCount": "21"
+   },
+   "contentDetails": {
+    "duration": "PT3M37S"
+   }
+  },
+  {
+   "id": "dQw2x9",
+   "snippet": {
+    "publishedAt": "2026-12-22T15:00:00Z",
+    "channelId": "UCarea16",
+    "title": "Area XVI explained part 3",
+    "description": "How fraud scoring works",
+    "defaultLanguage": "en"
+   },
+   "statistics": {
+    "viewCount": "60299",
+    "likeCount": "818",
+    "commentCount": "52"
+   },
+   "contentDetails": {
+    "duration": "PT6M56S"
+   }
+  },
+  {
+   "id": "dQw3x9",
+   "snippet": {
+    "publishedAt": "2026-12-23T15:00:00Z",
+    "channelId": "UCarea16",
+    "title": "Area XVI explained part 4",
+    "description": "How fraud scoring works",
+    "defaultLanguage": "en"
+   },
+   "statistics": {
+    "viewCount": "75733",
+    "likeCount": "687",
+    "commentCount": "28"
+   },
+   "contentDetails": {
+    "duration": "PT4M47S"
+   }
+  },
+  {
+   "id": "dQw4x9",
+   "snippet": {
+    "publishedAt": "2026-12-24T15:00:00Z",
+    "channelId": "UCarea16",
+    "title": "Area XVI explained part 5",
+    "description": "How fraud scoring works",
+    "defaultLanguage": "en"
+   },
+   "statistics": {
+    "viewCount": "36249",
+    "likeCount": "739",
+    "commentCount": "52"
+   },
+   "contentDetails": {
+    "duration": "PT3M3S"
+   }
+  },
+  {
+   "id": "dQw5x9",
+   "snippet": {
+    "publishedAt": "2026-12-25T15:00:00Z",
+    "channelId": "UCarea16",
+    "title": "Area XVI explained part 6",
+    "description": "How fraud scoring works",
+    "defaultLanguage": "en"
+   },
+   "statistics": {
+    "viewCount": "58092",
+    "likeCount": "849",
+    "commentCount": "13"
+   },
+   "contentDetails": {
+    "duration": "PT2M57S"
+   }
+  }
+ ]
+}

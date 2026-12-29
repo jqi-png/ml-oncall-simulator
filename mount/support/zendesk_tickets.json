@@ -1,0 +1,105 @@
+{
+ "tickets": [
+  {
+   "id": 45000,
+   "subject": "Cannot export statement",
+   "status": "open",
+   "requester_id": 900,
+   "created_at": "2026-12-20T10:00:00Z",
+   "updated_at": "2026-12-27T00:30:00Z",
+   "via": {
+    "channel": "email"
+   }
+  },
+  {
+   "id": 45001,
+   "subject": "Cannot export statement",
+   "status": "open",
+   "requester_id": 901,
+   "created_at": "2026-12-21T11:00:00Z",
+   "updated_at": "2026-12-27T01:30:00Z",
+   "via": {
+    "channel": "email"
+   }
+  },
+  {
+   "id": 45002,
+   "subject": "Card declined at POS",
+   "status": "solved",
+   "requester_id": 902,
+   "created_at": "2026-12-22T12:00:00Z",
+   "updated_at": "2026-12-27T02:30:00Z",
+   "via": {
+    "channel": "email"
+   }
+  },
+  {
+   "id": 45003,
+   "subject": "Webhook signature errors",
+   "status": "solved",
+   "requester_id": 903,
+   "created_at": "2026-12-23T13:00:00Z",
+   "updated_at": "2026-12-27T03:30:00Z",
+   "via": {
+    "channel": "email"
+   }
+  },
+  {
+   "id": 45004,
+   "subject": "Card declined at POS",
+   "status": "open",
+   "requester_id": 904,
+   "created_at": "2026-12-24T14:00:00Z",
+   "updated_at": "2026-12-27T04:30:00Z",
+   "via": {
+    "channel": "email"
+   }
+  },
+  {
+   "id": 45005,
+   "subject": "Webhook signature errors",
+   "status": "solved",
+   "requester_id": 905,
+   "created_at": "2026-12-25T15:00:00Z",
+   "updated_at": "2026-12-27T05:30:00Z",
+   "via": {
+    "channel": "email"
+   }
+  },
+  {
+   "id": 45006,
+   "subject": "Webhook signature errors",
+   "status": "solved",
+   "requester_id": 906,
+   "created_at": "2026-12-26T16:00:00Z",
+   "updated_at": "2026-12-27T06:30:00Z",
+   "via": {
+    "channel": "email"
+   }
+  },
+  {
+   "id": 45007,
+   "subject": "Card declined at POS",
+   "status": "solved",
+   "requester_id": 907,
+   "created_at": "2026-12-20T17:00:00Z",
+   "updated_at": "2026-12-27T07:30:00Z",
+   "via": {
+    "channel": "email"
+   }
+  },
+  {
+   "id": 45008,
+   "subject": "Cannot export statement",
+   "status": "new",
+   "requester_id": 908,
+   "created_at": "2026-12-21T18:00:00Z",
+   "updated_at": "2026-12-27T08:30:00Z",
+   "via": {
+    "channel": "email"
+   }
+  }
+ ],
+ "end_of_stream": true,
+ "after_cursor": "MTc5ODM2"
+}

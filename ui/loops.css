@@ -39,6 +39,6 @@
 .mxp{display:flex;flex-wrap:wrap;gap:2px;list-style:none;margin:0;padding:0}.mxp li{font-size:10px;padding:2px 5px;border-radius:3px;background:rgba(255,255,255,.04);color:#6f8aa0;white-space:nowrap}
 .mxp li.d{background:rgba(126,224,161,.14);color:#a9f0c5}.mxp li.c{background:rgba(108,240,255,.22);color:#fff;box-shadow:0 0 8px rgba(108,240,255,.3)}.mxp li.w{background:rgba(255,196,107,.25);color:#ffe2b3}.mxp li.x{background:rgba(255,107,127,.2);color:#ffc2cb}
 .mxt tr.sel td{background:rgba(108,240,255,.06)}.mxt td small{color:var(--mute)}
-:is(#mldeck,#netdeck) button.lnk{min-height:0;padding:0;border:0;background:none;color:var(--hud);text-decoration:underline;font:inherit}
+:is(#mldeck,#netdeck,#datadeck) button.lnk{min-height:0;padding:0;border:0;background:none;color:var(--hud);text-decoration:underline;font:inherit}
 @media (max-width:760px){.lpgw{grid-template-columns:1fr}.lptl li{grid-template-columns:40px 1fr}.lptl li span{grid-column:1/-1}}
 .mxt td:first-child,.mxt td.num,.mxt td:last-child{white-space:nowrap}.mxt td:last-child button{margin:0 4px 0 0}

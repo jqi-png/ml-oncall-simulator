@@ -295,6 +295,7 @@
   function record(id, label) { if (!M.scen || M.resolved) return; M.acts.push({ t: now(), id, label: (M.actor ? `[${M.actor}] ` : '') + label, v: grade(id) || 'noop', by: M.actor || 'you' }); }
   const dnsHealth = () => M.cust.filter(c => c.hosted && dnsTarget(c).good).length * 10 + (caaAllows('kestrel-retail.example', 'letsencrypt.org') ? 1 : 0);
   function act(id, arg) {
+    if (/^(dev|cfg|host|lab):/.test(id) && window.NetDev) { const r = NetDev.act(id, arg); emit(); return r; }
     if (/^dns:(add|edit|del|revert)/.test(id)) { const h0 = dnsHealth(); act2(id, arg, gid => { const h1 = dnsHealth(); return h1 > h0 ? (id.startsWith('dns:revert') ? id : 'dns:good') : h1 < h0 ? 'dns:bad' : id.startsWith('dns:revert') ? id : 'dns:other'; }); return; }
     act2(id, arg);
   }
