@@ -153,6 +153,7 @@
   }
 
   function hpo(M) {
+    if (window.MLHPOUI && window.MLHPO) return MLHPOUI.render(window.MLDeck.kit, M);
     const h = M.hpo, T = h.trials, div = T.filter(t => t.st === 'diverged').length, pr = T.filter(t => t.st === 'pruned').length, done = T.filter(t => t.st === 'done').length;
     const sc = chart([{ name: 'trials', kind: 'dots', color: C.cy, data: T.filter(t => t.st !== 'running' || t.prog > .2).map(t => [t.lr, t.div ? .86 : t.obj, t.st === 'running' ? 2.5 : 3.5, t.div ? C.rd : t.st === 'pruned' ? C.am : t.st === 'running' ? C.mu : C.gr]) }], { xlog: true, x0: 1e-6, x1: 1, y0: .85, y1: .94, kind: 'scatter', xt: ['lr 1e-6', '1'], label: 'Validation AUC by learning rate' });
     const cfg = `<div class="mctl">${seg('hpo:method', h.method, [['random', 'Random'], ['bayes', 'Bayesian'], ['grid', 'Grid']], 'Search')}${tog('hpo:early', h.early, 'Early stopping (ASHA)')}${sel('hpo:par', h.par, [4, 8, 16, 32, 48].map(v => [v, v + ' parallel']), 'Parallelism')}</div>
@@ -393,7 +394,7 @@ replicas  = ${e.replicas} → utilisation ${M.fleet.demand.toFixed(1)} / (${e.rp
     if (tab === 'nb') return;
     const a = document.activeElement;
     if (!force && (down || (a && pane.contains(a) && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName)))) return;
-    const t = performance.now(); if (!force && t - lastT < (tab === 'snap' ? 1000 : 250)) return; lastT = t;
+    const t = performance.now(); if (!force && t - lastT < (tab === 'snap' || tab === 'hpo' ? 700 : 250)) return; lastT = t;
     const html = R[tab](M); if (html === lastHtml) return; lastHtml = html;
     const st = pane.scrollTop, keep = window.Loops.keep(pane); pane.innerHTML = `<div class="mpi${fadeNext ? ' fade' : ''}">${html}</div>`; fadeNext = false; keep(); pane.scrollTop = st; const con = pane.querySelector('#mcon'); if (con) con.scrollTop = con.scrollHeight;
   }
@@ -455,6 +456,7 @@ replicas  = ${e.replicas} → utilisation ${M.fleet.demand.toFixed(1)} / (${e.rp
     el.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest('form[data-form=whatif]')) { e.preventDefault(); view.wi = Object.fromEntries(new FormData(e.target.form)); lastHtml = ''; render(true); } });
     el.addEventListener('submit', e => { const f = e.target.closest('form[data-form=add-source]'); if (!f) return; e.preventDefault(); const d = Object.fromEntries(new FormData(f)); d.contract = !!d.contract; MLSim.act('data:add', d); lastHtml = ''; render(true); });
     el.addEventListener('click', e => { const b = e.target.closest('button[data-ui]'); if (b) { uiAct(b.dataset.ui, b.dataset.arg); } });
+    el.addEventListener('click', e => { const b = e.target.closest('[data-hui]'); if (b && window.MLHPOUI) { MLHPOUI.ui(b.dataset.hui, b.dataset.arg); lastHtml = ''; render(true); } });
     el.addEventListener('click', e => { const b = e.target.closest('[data-sui]'); if (b && window.MLSnapUI) { MLSnapUI.ui(b.dataset.sui, b.dataset.arg); lastHtml = ''; render(true); } });
     el.addEventListener('change', e => { const s = e.target.closest('select[data-ssel]'); if (s && window.MLSnapUI) { MLSnapUI.sel(s.dataset.ssel, s.value); s.blur(); lastHtml = ''; render(true); } });
     el.addEventListener('change', e => { const s = e.target.closest('select[data-ui]'); if (s) { uiAct(s.dataset.ui, s.value); s.blur(); } });
