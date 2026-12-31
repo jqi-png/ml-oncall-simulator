@@ -129,6 +129,53 @@
   const log = (src, lvl, msg) => { M.log.push({ t: now(), src, lvl, msg }); if (M.log.length > 400) M.log.shift(); };
   const GPUS = { 'A100 80GB': { mem: 80, speed: .58, price: 2.4 }, 'H100 80GB': { mem: 80, speed: 1, price: 4.0 }, 'L40S 48GB': { mem: 48, speed: .42, price: 1.2 }, 'L4 24GB': { mem: 24, speed: .2, price: .8 } };
   const GPU_HR = 2.4, num = v => Math.round(v).toLocaleString('en-US'), fx3 = v => v == null || !isFinite(v) ? 'nan' : (+v).toFixed(3); // A100 list-ish price per GPU-hour
+  const OPTIMIZERS = {
+    adamw: { id: 'adamw', name: 'AdamW', group: 'Adaptive', spec: 'AdamW(β1=0.9, β2=0.95, wd=0.1)', stateB: 8, lrMul: 1, lrTol: 1, wdBest: .1, gain: 0, speed: 1, note: 'Default LLM baseline: decoupled weight decay, 2 fp32 moments/param.' },
+    adam: { id: 'adam', name: 'Adam', group: 'Adaptive', spec: 'Adam(β1=0.9, β2=0.999, l2=0.01)', stateB: 8, lrMul: 1, lrTol: .9, wdBest: .01, gain: -.0018, speed: 1, note: 'Classic adaptive optimizer with coupled L2 decay.' },
+    nadam: { id: 'nadam', name: 'NAdam', group: 'Adaptive', spec: 'NAdam(β1=0.9, β2=0.999)', stateB: 8, lrMul: 1.1, lrTol: .95, wdBest: .05, gain: .0006, speed: .99, note: 'Adam with Nesterov lookahead momentum.' },
+    radam: { id: 'radam', name: 'RAdam', group: 'Adaptive', spec: 'RAdam(β1=0.9, β2=0.999)', stateB: 8, lrMul: 1.2, lrTol: 1.15, wdBest: .05, gain: .0004, speed: .99, note: 'Rectified variance reduces sensitivity to missing warmup.' },
+    amsgrad: { id: 'amsgrad', name: 'AMSGrad', group: 'Adaptive', spec: 'AMSGrad(max v̂, β1=0.9, β2=0.999)', stateB: 12, lrMul: 1, lrTol: 1.05, wdBest: .05, gain: -.0006, speed: .98, note: 'Maintains running max second moment for tighter convergence guarantees.' },
+    rmsprop: { id: 'rmsprop', name: 'RMSprop', group: 'Adaptive', spec: 'RMSprop(α=0.99, mom=0.9)', stateB: 4, lrMul: .8, lrTol: .8, wdBest: .01, gain: -.0032, speed: 1.02, note: 'Single squared-gradient EMA; lighter state than Adam.' },
+    sgd: { id: 'sgd', name: 'SGD + Momentum', group: 'Classic', spec: 'SGD(mom=0.9, nesterov=true)', stateB: 4, lrMul: 12, lrTol: .7, wdBest: .005, gain: -.004, speed: 1.06, note: 'Low overhead and sharp generalization, but needs higher LR & tuning.' },
+    lion: { id: 'lion', name: 'Lion', group: 'Modern / LLM', spec: 'Lion(β1=0.9, β2=0.99, wd=0.3)', stateB: 4, lrMul: .35, lrTol: .8, wdBest: .3, gain: .0016, speed: 1.05, note: 'Sign-momentum (half Adam memory); prefers ~3× lower LR and higher wd.' },
+    muon: { id: 'muon', name: 'Muon', group: 'Modern / LLM', spec: 'Muon(Newton–Schulz, ns=5)', stateB: 4, lrMul: 6, lrTol: .9, wdBest: .05, gain: .0028, speed: .93, note: 'Orthogonalized momentum updates for 2D weight matrices; fast LLM convergence.' },
+    adafactor: { id: 'adafactor', name: 'Adafactor', group: 'Modern / LLM', spec: 'Adafactor(factored v, β1=0)', stateB: .25, lrMul: 2.2, lrTol: .85, wdBest: .01, gain: -.0014, speed: 1.03, note: 'Factored second moment cuts optimizer memory to a tiny fraction.' },
+    adopt: { id: 'adopt', name: 'ADOPT', group: 'Modern / LLM', spec: 'ADOPT(β1=0.9, β2=0.9999)', stateB: 8, lrMul: 1.05, lrTol: 1.2, wdBest: .1, gain: .0015, speed: .99, note: 'Normalizes before updating second moment; more stable without long warmup.' },
+    schedulefree: { id: 'schedulefree', name: 'Schedule-Free AdamW', group: 'Modern / LLM', spec: 'ScheduleFreeAdamW(β1=0.9, r=0)', stateB: 8, lrMul: 1.5, lrTol: 1.15, wdBest: .1, gain: .0012, speed: .98, note: 'Eliminates LR decay schedule via iterate averaging; stop anytime.' },
+    shampoo: { id: 'shampoo', name: 'Shampoo', group: '2nd-order & Niche', spec: 'Shampoo(Kronecker, update=10)', stateB: 18, lrMul: 1.8, lrTol: 1.1, wdBest: .05, gain: .0022, speed: .81, note: 'Kronecker-factored preconditioner; fewer steps, heavier memory & step cost.' },
+    soap: { id: 'soap', name: 'SOAP', group: '2nd-order & Niche', spec: 'SOAP(Shampoo + Adam eigenbasis)', stateB: 16, lrMul: 1.1, lrTol: 1.2, wdBest: .1, gain: .0032, speed: .84, note: 'Runs Adam inside Shampoo’s eigenbasis; strong sample efficiency.' },
+    prodigy: { id: 'prodigy', name: 'Prodigy', group: '2nd-order & Niche', spec: 'Prodigy(D-adapt, d0=1e-6)', stateB: 12, lrMul: 300, lrTol: 2.8, wdBest: .05, gain: .0011, speed: .95, note: 'Estimates effective step size automatically (nearly LR-free).' },
+    lamb: { id: 'lamb', name: 'LAMB', group: '2nd-order & Niche', spec: 'LAMB(trust ratio, wd=0.05)', stateB: 8, lrMul: 2.5, lrTol: 1.15, wdBest: .05, gain: .0005, speed: .96, note: 'Layer-wise trust ratio designed for very large distributed batches.' },
+    sophia: { id: 'sophia', name: 'Sophia', group: '2nd-order & Niche', spec: 'SophiaG(diag Hessian est, γ=0.05)', stateB: 8, lrMul: .55, lrTol: .9, wdBest: .1, gain: .0019, speed: .90, note: 'Diagonal Hessian-clipped optimizer tailored for non-convex LLM landscapes.' }
+  };
+  const OPT_LIST = Object.values(OPTIMIZERS);
+  const OPT_POOLS = {
+    all: { label: 'Sweep all (17 optimizers)', ids: OPT_LIST.map(o => o.id) },
+    modern: { label: 'Modern / LLM (Lion, Muon, ADOPT, Schedule-Free, Sophia)', ids: ['lion', 'muon', 'adopt', 'schedulefree', 'sophia'] },
+    lowmem: { label: 'Memory-efficient (Adafactor, Lion, Muon, SGD, RMSprop)', ids: ['adafactor', 'lion', 'muon', 'sgd', 'rmsprop'] },
+    second: { label: '2nd-order & Niche (SOAP, Shampoo, Prodigy, LAMB, Sophia)', ids: ['soap', 'shampoo', 'prodigy', 'lamb', 'sophia'] },
+    adaptive: { label: 'Adaptive (AdamW, Adam, NAdam, RAdam, AMSGrad, RMSprop)', ids: ['adamw', 'adam', 'nadam', 'radam', 'amsgrad', 'rmsprop'] }
+  };
+  const HPO_METHODS = {
+    random: { id: 'random', name: 'Random', group: 'Basic', desc: 'Independent log-uniform draws across LR, optimizer, weight decay and batch size.' },
+    grid: { id: 'grid', name: 'Grid', group: 'Basic', desc: 'Deterministic lattice across log-LR and the selected optimizer pool.' },
+    sobol: { id: 'sobol', name: 'Sobol (quasi-random)', group: 'Basic', desc: 'Low-discrepancy Van der Corput / Halton sequence for even coverage without clustering.' },
+    bayes: { id: 'bayes', name: 'Bayesian (GP)', group: 'Bayesian & Surrogate', desc: 'Gaussian Process surrogate (RBF kernel) over log-LR & optimizer maximizing the chosen acquisition.' },
+    tpe: { id: 'tpe', name: 'TPE (Optuna)', group: 'Bayesian & Surrogate', desc: 'Tree-structured Parzen Estimator comparing good vs. bad KDE densities l(x)/g(x).' },
+    smac: { id: 'smac', name: 'SMAC (Forest BO)', group: 'Bayesian & Surrogate', desc: 'Ensemble tree-stump surrogate suited for mixed continuous & categorical optimizer choices.' },
+    bohb: { id: 'bohb', name: 'BOHB', group: 'Multi-fidelity & Evolutionary', desc: 'Combines TPE proposals with HyperBand successive-halving rungs (early stopping always active).' },
+    hyperband: { id: 'hyperband', name: 'HyperBand', group: 'Multi-fidelity & Evolutionary', desc: 'Multi-bracket successive halving that aggressively terminates weak trials early.' },
+    pbt: { id: 'pbt', name: 'PBT', group: 'Multi-fidelity & Evolutionary', desc: 'Population Based Training: clones top-20% configs and perturbs LR/wd (occasional optimizer mutation).' },
+    cmaes: { id: 'cmaes', name: 'CMA-ES', group: 'Multi-fidelity & Evolutionary', desc: 'Evolutionary adaptation of elite mean and step-size σ in log-LR space.' }
+  };
+  const HPO_ACQ = {
+    ei: 'EI (Expected Improvement)',
+    ucb: 'UCB (Upper Confidence Bound)',
+    pi: 'PI (Probability of Improvement)',
+    ts: 'Thompson Sampling'
+  };
+  const SCHEDULES = ['cosine', 'wsd', 'onecycle', 'linear', 'constant'];
+  const getOpt = id => OPTIMIZERS[id] || OPTIMIZERS.adamw;
 
   function fresh() {
     const tr = draw(5000, BASE, rng(101));
@@ -147,7 +194,7 @@
       live: { auc: [], recall: [], ece: [], canary: [], last: null, ema: null, cema: null },
       run: {
         id: 'risk-encoder-v4', desc: 'transformer over 90-day transaction sequences', status: 'running', step: 31200, total: 60000, ranks: [], ideal: 2.1, tput: 2.1,
-        lr: 3e-4, warmup: 2000, clip: 1.0, prec: 'bf16', loss: [], val: [], gn: [], inst: 0, nan: false, hang: -1, hangT: 0, ncclTimeout: 30, ckptEvery: 2000,
+        opt: 'adamw', sched: 'cosine', lr: 3e-4, warmup: 2000, clip: 1.0, prec: 'bf16', loss: [], val: [], gn: [], inst: 0, nan: false, hang: -1, hangT: 0, ncclTimeout: 30, ckptEvery: 2000,
         ckpts: [], loader: { workers: 16, prefetch: 4 }, hist: []
       },
       data: {
@@ -186,7 +233,7 @@
         { id: 'merchant_cb_rate_30d', v: 1, vs: [1], stage: 'staging', fresh: 60, sla: 1440, online: false, owner: 'merchant-ml', users: [] },
         { id: 'cb_30d', v: 1, vs: [1], stage: 'draft', fresh: 1440, sla: 1440, online: false, owner: 'intern-project', users: [], leak: true },
         { id: 'session_clicks_2023', v: 1, vs: [1], stage: 'deprecated', fresh: 99999, sla: 1440, online: false, owner: 'growth (left)', users: [] }],
-      hpo: { status: 'idle', method: 'bayes', early: true, lo: 1e-5, hi: 1e-2, par: 8, trials: [], best: null, gpuh: 0, gpus: 0 },
+      hpo: { status: 'idle', method: 'bayes', acq: 'ei', optSpace: 'all', early: true, lo: 1e-5, hi: 1e-2, par: 8, trials: [], best: null, bestTrial: null, gpuh: 0, gpus: 0, seq: 0, cma: null },
       llm: { arch: 'moe', quant: 'bf16', kv: 'bf16', ctx: 8192, hist: 'last20', cache: true, spec: false, sparse: false, maxOut: 400, batch: 16, aux: .01, cap: 1.25, collapse: 0, promptTok: 2600, hot: [] },
       budget: { gpu: 128, llmPer1k: 6.0 },
       // compute: node pools, priority classes + quotas, the training job's resource requests
@@ -410,8 +457,9 @@
   SC.stall.v['dev:diag'] = 'help'; SC.stall.v['dev:nccl'] = 'help'; SC.diverge.v['dev:repro'] = 'help'; SC.loader.v['dev:profile'] = 'help'; SC.loader.v['dev:pyspy'] = 'help'; SC.loader.v['dev:repro'] = 'help';
   SC.hpo.v['fleet:quota:hpo'] = 'fix'; { const f = SC.hpo.fixed; SC.hpo.fixed = () => f() || (M.fleet.quota.hpo <= 32 && M.hpo.early); }
   { const s0 = SC.hpo.setup; SC.hpo.setup = () => { s0(); const F = M.fleet; F.quota.hpo = 128; F.prio['prod-retrain'].preempt = false; F.retrain = { st: 'pending', prog: 0, gpus: 16, waited: 360 }; }; }
-  function trial(i) { const h = M.hpo, r = Math.random(), lr = Math.exp(Math.log(h.lo) + r * (Math.log(h.hi) - Math.log(h.lo))), div = lr > 3e-2, best = Math.abs(Math.log10(lr) + 3.5);
-    return { id: i + 1, lr, st: 'running', prog: Math.random() * .4, obj: div ? NaN : +(0.935 - best * .02 + (Math.random() - .5) * .006).toFixed(4), div }; }
+  // HPO trials and their scheduling live in ml/hpo.js (window.MLHPO); without it a study just holds placeholders
+  function trial(i) { return G_HPO() ? G_HPO().make(M.hpo) : { id: i + 1, lr: 3e-4, opt: 'adamw', st: 'running', prog: 0, obj: NaN, div: false, hist: [] }; }
+  const G_HPO = () => (typeof window !== 'undefined' && window.MLHPO) || null;
 
   // ---------------------------------------------------------------- actions
   function grade(id) { const s = M.scen && SC[M.scen]; if (!s) return null; const v = s.v || {}; return v[id] ?? v[id.split(':').slice(0, 2).join(':')] ?? v[id.split(':')[0]] ?? null; }
@@ -464,10 +512,17 @@
       case 'retrain:': case 'retrain:undefined': case 'retrain:recent': { id = 'retrain'; const f = draw(6000, M.world, rng(M.t + 31)); const g = boost(f, { rounds: 36 }); register(g, { kind: 'boost', data: 'recent-14d', notes: 'retrained on the last 14 days (pipeline)', quiet: true }); label = 'Retrained on the last 14 days'; break; }
       case 'hpo:early': M.hpo.early = !M.hpo.early; label = `Early stopping (ASHA) ${M.hpo.early ? 'on' : 'off'}`; break;
       case 'hpo:range': M.hpo.lo = 1e-5; M.hpo.hi = 1e-2; label = 'lr range → [1e-5, 1e-2]'; break;
+      case 'hpo:bounds': { const [lo, hi] = String(arg || '').split(':').map(Number); if (lo > 0 && hi > lo) { M.hpo.lo = lo; M.hpo.hi = hi; label = `lr range → [${lo.toExponential(0)}, ${hi.toExponential(0)}]`; } break; }
       case 'hpo:par': M.hpo.par = +arg; M.hpo.gpus = M.hpo.status === 'running' ? M.hpo.par * 2 : 0; label = `HPO parallelism → ${arg}`; break;
-      case 'hpo:method': M.hpo.method = arg || (M.hpo.method === 'random' ? 'bayes' : 'random'); label = `Search → ${M.hpo.method}`; break;
-      case 'hpo:stop': M.hpo.status = 'stopped'; M.hpo.gpus = 0; M.hpo.trials.forEach(t => t.st === 'running' && (t.st = 'stopped')); label = 'Stopped the HPO study'; break;
-      case 'hpo:start': if (M.hpo.status === 'running') break; M.hpo.status = 'running'; M.hpo.gpus = M.hpo.par * 2; if (!M.hpo.trials.length) for (let i = 0; i < M.hpo.par; i++) M.hpo.trials.push(trial(i)); label = 'Started the HPO study'; break;
+      case 'hpo:method': { const next = HPO_METHODS[arg] ? arg : (M.hpo.method === 'random' ? 'bayes' : 'random'); M.hpo.method = next; if (next === 'bohb' || next === 'hyperband') M.hpo.early = true; if (G_HPO()) G_HPO().onMethod(M.hpo); label = `Search → ${HPO_METHODS[next].name}`; break; }
+      case 'hpo:acq': if (HPO_ACQ[arg]) { M.hpo.acq = arg; label = `Acquisition → ${arg.toUpperCase()}`; } break;
+      case 'hpo:opt': if (OPT_POOLS[arg] || OPTIMIZERS[arg]) { M.hpo.optSpace = arg; label = `Optimizer space → ${OPT_POOLS[arg] ? OPT_POOLS[arg].label : OPTIMIZERS[arg].name}`; } break;
+      case 'hpo:applybest': { const bt = M.hpo.bestTrial || [...M.hpo.trials].filter(t => t.st === 'done' && !t.div).sort((a, b) => b.obj - a.obj)[0]; if (!bt) break; r.opt = bt.opt || r.opt; r.lr = bt.lr; r.sched = bt.sched && bt.sched !== 'none' ? bt.sched : r.opt === 'schedulefree' ? 'none' : r.sched; if (bt.warmup != null) r.warmup = bt.warmup; r.ideal = +(2.1 * getOpt(r.opt).speed).toFixed(2); label = `Applied HPO winner #${bt.id} (${getOpt(r.opt).name}, lr ${bt.lr.toExponential(1)}) to ${r.id}`; log('trainer', 'info', label); break; }
+      case 'hpo:optx': case 'hpo:tune': case 'hpo:pruner': case 'hpo:eta': case 'hpo:reset': { const l = G_HPO() && G_HPO().act(b, c, arg, M); if (!l) return; label = l; break; }
+      case 'hpo:stop': M.hpo.status = 'stopped'; M.hpo.gpus = 0; M.hpo.trials.forEach(t => ['running', 'queued', 'paused'].includes(t.st) && (t.st = 'stopped')); label = 'Stopped the HPO study'; break;
+      case 'hpo:start': if (M.hpo.status === 'running') break; M.hpo.status = 'running'; M.hpo.gpus = M.hpo.par * 2; label = 'Started the HPO study'; break;
+      case 'run:opt': if (OPTIMIZERS[arg]) { r.opt = arg; const o = OPTIMIZERS[arg]; r.ideal = +(2.1 * o.speed).toFixed(2); if (arg === 'schedulefree') r.sched = 'none'; else if (r.sched === 'none') r.sched = 'cosine'; label = `Optimizer → ${o.name} (${o.stateB} B/param state)`; log('trainer', 'info', `optimizer=${o.spec}`); } break;
+      case 'run:sched': if (arg === 'none' || SCHEDULES.includes(arg)) { r.sched = arg; label = `LR schedule → ${arg}`; log('trainer', 'info', `lr_schedule=${arg}`); } break;
       case 'fleet:nodes': { const p = M.fleet.pools[c]; p.nodes = Math.max(0, +arg); if (p.auto) { p.min = Math.min(p.min, p.nodes); p.max = Math.max(p.max, p.nodes); } label = `${c} → ${p.nodes} nodes`; log('cluster-autoscaler', 'info', `${c}: node group resized to ${p.nodes}`); break; }
       case 'fleet:gpu': { const p = M.fleet.pools[c]; p.gpu = arg; label = `${c} → ${arg}`; log('cluster', 'info', `${c}: rolling node replacement to ${arg}`); break; }
       case 'fleet:spot': { const p = M.fleet.pools[c]; p.spot = +arg; label = `${c} spot share → ${Math.round(+arg * 100)}%`; break; }
@@ -626,10 +681,7 @@
     const h = M.hpo;
     if (h.status === 'running') {
       h.gpuh += h.gpus / 60;
-      h.trials.filter(x => x.st === 'running').forEach(x => { x.prog += .04; if (h.early && x.prog > .25 && (x.div || x.obj < (h.best || 0) - .01)) { x.st = 'pruned'; } else if (x.prog >= 1) x.st = x.div ? 'diverged' : 'done'; });
-      const running = h.trials.filter(x => x.st === 'running').length; for (let i = running; i < Math.floor(h.gpus / 2); i++) h.trials.push(trial(h.trials.length));
-      if (h.trials.length > 200) h.trials.splice(0, h.trials.length - 200);
-      const done = h.trials.filter(x => x.st === 'done'); h.best = done.length ? Math.max(...done.map(x => x.obj)) : h.best;
+      if (G_HPO()) G_HPO().tick(h);
     } else h.gpus = 0;
     // feature freshness drifts with the clock unless the pipeline is healthy
     if (s && s.tick) s.tick();
@@ -663,6 +715,6 @@
   }
   function setSpeed(x) { M.speed = x; M.running = x > 0; clearInterval(timer); if (x > 0) timer = setInterval(tick, 1000 / x); emit(); }
   function emit() { listeners.forEach(f => { try { f(M); } catch (e) { console.error(e); } }); }
-  window.MLSim = { onTick: f => tickHooks.push(f), log: (a, b, c) => log(a, b, c), record: (id, l) => record(id, l), emit: () => emit(), get M() { return M; }, start, setSpeed, act, register, fleetCost, devRate, GPUS, on: f => listeners.push(f), SC, lib, llmEst, experts, now, hint() { const s = SC[M.scen]; if (!s) return null; const h = s.hints[Math.min(M.hintN, s.hints.length - 1)]; M.hintN++; return h; } };
+  window.MLSim = { onTick: f => tickHooks.push(f), log: (a, b, c) => log(a, b, c), record: (id, l) => record(id, l), emit: () => emit(), get M() { return M; }, start, setSpeed, act, register, fleetCost, devRate, GPUS, OPTIMIZERS, OPT_LIST, OPT_POOLS, HPO_METHODS, HPO_ACQ, SCHEDULES, getOpt, on: f => listeners.push(f), SC, lib, llmEst, experts, now, hint() { const s = SC[M.scen]; if (!s) return null; const h = s.hints[Math.min(M.hintN, s.hints.length - 1)]; M.hintN++; return h; } };
   fresh();
 })();

@@ -339,3 +339,26 @@ body:is([data-deck=ml],[data-deck=net],[data-deck=data]) #clock{display:none}
 #mldeck .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
 #mldeck .sxtw{overflow-x:auto}
 @media (max-width:700px){#mldeck .sxt{min-width:760px}#mldeck .sxnav{margin-left:0}#mldeck .sxdlist{grid-template-columns:1fr}}
+
+/* ---------------- HPO tab */
+#mldeck .hpsvg{width:100%;height:auto;display:block}
+#mldeck .hpsvg .hpc{fill:none;stroke-width:1.2;opacity:.85}
+#mldeck .hpsvg .hpc.best{stroke-width:2.2;opacity:1}
+#mldeck .hpsvg .hpg{stroke:rgba(140,200,240,.1)}
+#mldeck .hpsvg .hpg2{stroke:rgba(140,200,240,.3)}
+#mldeck .hpsvg .hpr{stroke:rgba(181,156,255,.55);stroke-dasharray:3 4}
+#mldeck .hpsvg .hpl{fill:rgba(170,205,230,.7);font:10px ui-monospace,SFMono-Regular,Menlo,monospace}
+#mldeck .hpsvg .hpl.r{text-anchor:end}#mldeck .hpsvg .hpl.c{text-anchor:middle}
+#mldeck .hpopts{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:6px 14px;margin:6px 0}
+#mldeck .hph4{margin:8px 0 4px;font:600 10.5px/1.2 var(--hf);letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+#mldeck .hpchip{margin:0 4px 4px 0;padding:3px 9px;font-size:11.5px;border-radius:999px;opacity:.55}
+#mldeck .hpchip[aria-pressed="true"]{opacity:1;border-color:rgba(108,240,255,.6);box-shadow:0 0 8px rgba(108,240,255,.2)}
+#mldeck .hpdl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 12px;margin:0;font-size:12.5px}
+#mldeck .hpdl dt{color:var(--mute)}#mldeck .hpdl dd{margin:0;overflow-wrap:anywhere}
+#mldeck .hpbar{display:grid;grid-template-columns:110px 1fr 44px;align-items:center;gap:8px;font-size:12px;margin:4px 0}
+#mldeck .hpbar i{display:block;height:8px;border-radius:4px;background:linear-gradient(90deg,#6cf0ff,#b59cff);box-shadow:0 0 8px rgba(108,240,255,.3)}
+#mldeck .hpbar b{text-align:right;font-weight:500}
+#mldeck tr.hot2 td{background:rgba(126,224,161,.08)}
+@media (max-width:700px){#mldeck .hpsvg.wide{min-width:640px}#mldeck .hpbar{grid-template-columns:90px 1fr 40px}}
+#mldeck .hpsx{overflow-x:auto}
+#mldeck .hpleg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;margin-top:6px}#mldeck .hpleg i{display:inline-block;width:10px;height:3px;margin-right:5px;vertical-align:middle;border-radius:2px}

@@ -53,11 +53,11 @@
       layers[name] = { wnorm: wn, gnorm: gn, update: upd, nonfinite: bad ? Math.round(n * (name === firstBad ? .41 : name.startsWith(`blocks.${BLOCKS - 1}.`) ? .08 : .003)) : 0, fp: flag === 'frozen' ? hash(name + ':init') : bad ? hash(name + ':nan') : hash(name + ':' + Math.floor(step)) }; });
     return {
       run: { id: r.id, status: r.status, step, total: r.total, ranks: r.ranks.filter(x => !x.out).length, excluded: r.ranks.map((x, i) => x.out ? i : -1).filter(i => i >= 0), tput: r.tput, image: 'risk-ml:cuda12.4-torch2.5', commit: 'a7c19e2', seed: 1337, rng: hash('rng:' + step) },
-      config: { lr: r.lr, warmup: r.warmup, clip: r.clip, precision: r.prec, loader_workers: r.loader.workers, prefetch: r.loader.prefetch, nccl_timeout_min: r.ncclTimeout, ckpt_every: r.ckptEvery, batch: BATCH, optimizer: 'AdamW(β1=0.9, β2=0.95, wd=0.1)' },
+      config: { lr: r.lr, warmup: r.warmup, clip: r.clip, precision: r.prec, loader_workers: r.loader.workers, prefetch: r.loader.prefetch, nccl_timeout_min: r.ncclTimeout, ckpt_every: r.ckptEvery, batch: BATCH, optimizer: (G.MLSim && G.MLSim.getOpt ? G.MLSim.getOpt(r.opt).spec : 'AdamW(β1=0.9, β2=0.95, wd=0.1)'), schedule: r.sched || 'cosine' },
       metrics: { loss: lastL ? lastL[1] : NaN, val_loss: lastV ? lastV[1] : NaN, grad_norm: g, nonfinite: nan, nan_origin: nan ? `${firstBad} (${r.prec === 'fp16' ? 'fp16 overflow in the attention logits' : 'exploding update'})` : null },
       optim: { step, lr_eff: lr, loss_scale: r.prec === 'fp16' ? (nan ? 1 : 65536 / (1 + Math.round(r.inst * 8))) : 1, skipped: r.prec === 'fp16' ? Math.round(r.inst * 40) : 0, m_norm: nan ? NaN : g * .31, v_norm: nan ? NaN : g * g * .0021 },
       data: { dataset: 'gold.training_snapshots@' + (t && t.small > .5 ? 'v41-streaming' : 'v41'), epoch, shard: Math.floor(inEpoch / shardRows), offset: inEpoch % shardRows, samples, tokens: samples * CTX },
-      weights: ck ? { stored: false, ckpt_step: ck.step, uri: `s3://train-ckpt/${r.id}/step-${ck.step}/`, shards: ck.shards, complete: ck.shards === 8 && !ck.nan, manifest: hash('manifest:' + ck.step + ':' + ck.shards + ':' + ck.nan), bytes_not_stored: CKPT_BYTES } : { stored: false, ckpt_step: null },
+      weights: ck ? { stored: false, ckpt_step: ck.step, uri: `s3://train-ckpt/${r.id}/step-${ck.step}/`, shards: ck.shards, complete: ck.shards === 8 && !ck.nan, manifest: hash('manifest:' + ck.step + ':' + ck.shards + ':' + ck.nan), bytes_not_stored: PARAMS * (2 + 4 + (G.MLSim && G.MLSim.getOpt ? G.MLSim.getOpt(r.opt).stateB : 8)) } : { stored: false, ckpt_step: null },
       layers };
   }
 
@@ -120,9 +120,9 @@
   function ndjson(sid) { const s = sess(sid); return [JSON.stringify({ session: s.id, run: s.run, scen: s.scen, started: s.started, params: PARAMS, tensors: TENSORS.length, ckpt_bytes: CKPT_BYTES, cfg: S.cfg }), ...s.snaps.map(x => JSON.stringify(x))].join('\n') + '\n'; }
 
   // ------------------------------------------------------------------ the hook on the training loop
-  const watch = M => { const r = M.run; return { step: r.step, status: r.status, nan: !!r.nan, out: r.ranks.map(x => x.out ? 1 : 0).join(''), ck: r.ckpts.length ? r.ckpts[r.ckpts.length - 1].step + ':' + r.ckpts.length : '', cfg: { lr: r.lr, warmup: r.warmup, clip: r.clip, prec: r.prec, workers: r.loader.workers, timeout: r.ncclTimeout, ckptEvery: r.ckptEvery } }; };
-  const DEF = { lr: 3e-4, warmup: 2000, clip: 1, prec: 'bf16', loader: { workers: 16, prefetch: 4 }, ncclTimeout: 30, ckptEvery: 2000 };
-  const CFGN = { lr: 'lr', warmup: 'warmup', clip: 'clip', prec: 'precision', workers: 'loader workers', timeout: 'NCCL timeout', ckptEvery: 'checkpoint every' };
+  const watch = M => { const r = M.run; return { step: r.step, status: r.status, nan: !!r.nan, out: r.ranks.map(x => x.out ? 1 : 0).join(''), ck: r.ckpts.length ? r.ckpts[r.ckpts.length - 1].step + ':' + r.ckpts.length : '', cfg: { opt: r.opt || 'adamw', sched: r.sched || 'cosine', lr: r.lr, warmup: r.warmup, clip: r.clip, prec: r.prec, workers: r.loader.workers, timeout: r.ncclTimeout, ckptEvery: r.ckptEvery } }; };
+  const DEF = { opt: 'adamw', sched: 'cosine', lr: 3e-4, warmup: 2000, clip: 1, prec: 'bf16', loader: { workers: 16, prefetch: 4 }, ncclTimeout: 30, ckptEvery: 2000 };
+  const CFGN = { opt: 'optimizer', sched: 'schedule', lr: 'lr', warmup: 'warmup', clip: 'clip', prec: 'precision', workers: 'loader workers', timeout: 'NCCL timeout', ckptEvery: 'checkpoint every' };
   function tick(M) { getS(); const r = M.run;
     if (M !== lastM) { lastM = M; newSession(M); prev = watch(M);
       // the deployed config the session started from; an incident's hot reload then shows up as its own delta
