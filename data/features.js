@@ -109,7 +109,7 @@
       else if (avgLen > 40) type = 'text';
       else if (u.size <= 60) { type = 'cat'; v = v.map(x => x == null ? null : String(x)); }
       return { name: k, type, src: [g.id || 'mount'], desc: `${g.folder || 'mounted'} · inferred ${type}`, v }; }).filter(c => c.type !== 'text');
-    const bins = cols.filter(c => c.type === 'bin'); return { id: 'm:' + g.key, name: `mounted · ${g.folder || g.key}`, table: 'bronze.' + (g.id || g.key), kind: 'table', n: recs.length, target: bins.length ? bins[bins.length - 1].name : null, unit: 'record', about: `Your files: ${(g.fmts || []).join(', ')}. Columns flattened one level; types inferred.`, cols, mount: true };
+    const bins = cols.filter(c => c.type === 'bin'), hint = g.files && g.files.length === 1 ? g.files[0].path.split('/').pop().replace(/\.[^.]+$/, '') : (g.id || '').replace(/^mount-/, ''); return { id: 'm:' + g.key, name: `mounted · ${g.folder || g.key}${hint && hint !== g.folder ? ' · ' + hint : ''}`, table: 'bronze.' + (g.id || g.key), kind: 'table', n: recs.length, target: bins.length ? bins[bins.length - 1].name : null, unit: 'record', about: `Your files: ${(g.fmts || []).join(', ')}. Columns flattened one level; types inferred.`, cols, mount: true };
   }
 
   // ------------------------------------------------------------------ state

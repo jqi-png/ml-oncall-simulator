@@ -28,24 +28,27 @@
     else ents = [...txt.matchAll(/href="([^"?#]+)"/g)].map(m => ({ name: decodeURIComponent(m[1]) })).filter(e => !/^(\.\.?\/|\/|https?:)/.test(e.name));
     for (const e of ents) { if (e.name.startsWith('.')) continue; if (e.name.endsWith('/')) { if (depth < 4) await list(url + encodeURIComponent(e.name.slice(0, -1)) + '/', base + e.name, depth + 1, out); } else out.push({ path: base + e.name, url: url + encodeURIComponent(e.name), size: e.size, mtime: e.mtime }); }
     return out; }
-  async function scanServer() {
-    S.scanning = true; S.err = null; emit();
+  async function scanServer(silent) {
+    const prevErr = S.err, prevOk = S.server && S.server.ok, prevN = S.server && S.server.n;
+    S.scanning = true; S.err = null; if (!silent) emit();
+    let changed = 0;
     try { let ents, manifest = false; try { ents = await list('mount/', '', 0, []); } catch (e) { const r = await fetch('mount/index.json', { cache: 'no-store' }); if (!r.ok) throw e; ents = (await r.json()).files.map(f => ({ path: f.path, url: 'mount/' + f.path.split('/').map(encodeURIComponent).join('/'), size: f.size, mtime: f.mtime })); manifest = true; }
       for (const f of S.files.values()) if (f.origin === 'server') f.seen = false;
       await Promise.all(ents.filter(e => !/^(README\.md|index\.json|\.gitignore)$/.test(e.path)).map(async e => { let size = e.size, mtime = e.mtime;
         if (size == null) { try { const h = await fetch(e.url, { method: 'HEAD', cache: 'no-store' }); size = +h.headers.get('content-length') || 0; mtime = h.headers.get('last-modified') || ''; } catch (x) {} }
-        await put(e.path, size, mtime, 'server', async () => { const r = await fetch(e.url, { cache: 'no-store' }); return r.blob(); }); }));
-      prune('server'); S.server = { ok: true, n: [...S.files.values()].filter(f => f.origin === 'server').length, manifest }; }
+        if (await put(e.path, size, mtime, 'server', async () => { const r = await fetch(e.url, { cache: 'no-store' }); return r.blob(); })) changed++; }));
+      changed += prune('server'); S.server = { ok: true, n: [...S.files.values()].filter(f => f.origin === 'server').length, manifest }; }
     catch (e) { S.server = { ok: false }; S.err = /404/.test(e.message) ? 'No mount/ folder on this server. Start the page from the repository root (python3 -m http.server) or the Docker stack.' : e.message; }
-    S.scanning = false; S.lastScan = new Date(); await refresh(); }
+    S.scanning = false; S.lastScan = new Date();
+    if (!silent || changed || S.err !== prevErr || (S.server && S.server.ok) !== prevOk || (S.server && S.server.n) !== prevN) await refresh(); }
   // ---------------------------------------------------------------- 2. a picked folder (File System Access API)
   async function walk(dir, base, out) { for await (const [name, h] of dir.entries()) { if (name.startsWith('.')) continue; if (h.kind === 'directory') { if (base.split('/').length < 5) await walk(h, base + name + '/', out); } else out.push({ path: base + name, h }); } return out; }
   async function pickFolder() { if (!window.showDirectoryPicker) { S.err = 'This browser cannot mount a folder directly (Chrome or Edge can). Drop the folder here instead, or use the repo mount/ folder.'; emit(); return; }
     try { S.dir = await showDirectoryPicker({ mode: 'read' }); } catch (e) { return; } await scanDir(); }
-  async function scanDir() { if (!S.dir) return; S.scanning = true; emit(); const root = S.dir.name + '/';
+  async function scanDir(silent) { if (!S.dir) return; const prevErr = S.err; S.scanning = true; if (!silent) emit(); const root = S.dir.name + '/'; let changed = 0;
     try { const ents = await walk(S.dir, root, []); for (const f of S.files.values()) if (f.origin === 'folder') f.seen = false;
-      for (const e of ents) { const file = await e.h.getFile(); await put(e.path, file.size, file.lastModified, 'folder', async () => file); } prune('folder'); }
-    catch (e) { S.err = 'Folder: ' + e.message; } S.scanning = false; S.lastScan = new Date(); await refresh(); }
+      for (const e of ents) { const file = await e.h.getFile(); if (await put(e.path, file.size, file.lastModified, 'folder', async () => file)) changed++; } changed += prune('folder'); }
+    catch (e) { S.err = 'Folder: ' + e.message; } S.scanning = false; S.lastScan = new Date(); if (!silent || changed || S.err !== prevErr) await refresh(); }
   // ---------------------------------------------------------------- 3. dropped or chosen files
   async function addFiles(list) { for (const f of list) { const p = 'dropped/' + (f.webkitRelativePath || f.name); await put(p, f.size, f.lastModified, 'drop', async () => f); } S.lastScan = new Date(); await refresh(); }
   async function addEntries(items) { const files = []; const rd = (ent, base) => new Promise(res => { if (ent.isFile) ent.file(f => { Object.defineProperty(f, 'webkitRelativePath', { value: base + f.name }); files.push(f); res(); }, res); else if (ent.isDirectory) { const r = ent.createReader(), all = []; const next = () => r.readEntries(es => { if (!es.length) Promise.all(all).then(res); else { es.forEach(x => all.push(rd(x, base + ent.name + '/'))); next(); } }, res); next(); } else res(); });
@@ -81,6 +84,6 @@
   async function refresh() { // re-ingest feeds whose files changed
     for (const [key, id] of Object.entries(S.ingested)) { const g = groups().find(x => x.key === key); if (g && g.files.some(f => f.changed || !DataSim.S(id) || DataSim.S(id).loaded !== g.recs.length)) ingest(key); }
     for (const f of S.files.values()) f.changed = false; emit(); }
-  function setWatch(on) { S.watch = on; clearInterval(S.timer); if (on) S.timer = setInterval(() => { if (document.hidden || S.scanning) return; if (S.server && S.server.ok) scanServer(); if (S.dir) scanDir(); }, 5000); emit(); }
+  function setWatch(on) { S.watch = on; clearInterval(S.timer); if (on) S.timer = setInterval(() => { const dd = document.getElementById('datadeck'); if (document.hidden || S.scanning || (dd && dd.hidden)) return; if (S.server && S.server.ok) scanServer(true); if (S.dir) scanDir(true); }, 5000); emit(); }
   window.DataMount = { S, scanServer, pickFolder, addFiles, addEntries, setWatch, groups, ingest, setMap, refresh, file: p => S.files.get(p), on: f => S.listeners.push(f), unmount: key => { const id = S.ingested[key]; delete S.ingested[key]; if (id) DataSim.removeMount(id); emit(); } };
 })();

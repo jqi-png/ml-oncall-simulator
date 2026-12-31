@@ -421,9 +421,9 @@
     switch (a + ':' + b) {
       case 'run:exclude': { const k = +c; r.ranks[k].out = true; r.ranks[k].st = 'excluded'; label = `Excluded ${r.ranks[k].node} from the job`; log('trainer', 'info', `rank ${k} (${r.ranks[k].node}) cordoned and excluded; job continues elastic on ${r.ranks.filter(x => !x.out).length} ranks after resume`); if (r.hang === k) { r.hang = -1; } if (r.status === 'running' && r.hang < 0) r.status = 'paused'; break; }
       case 'run:timeout': r.ncclTimeout = +arg || 60; label = `NCCL timeout → ${r.ncclTimeout} min`; log('trainer', 'info', `NCCL_TIMEOUT=${r.ncclTimeout}m`); break;
-      case 'run:resume': { const ck = r.ckpts.find(k => k.step === +arg) || [...r.ckpts].reverse().find(k => k.shards > 0); if (!ck) break; const good = ck.shards === 8 && !ck.nan;
+      case 'run:resume': { const ck = r.ckpts.find(k => k.step === +arg) || [...r.ckpts].reverse().find(k => !k.gone && k.shards > 0); if (!ck) break; const good = !ck.gone && ck.shards === 8 && !ck.nan;
         id = 'run:resume:' + (good ? 'good' : 'bad'); label = `Resume from step ${ck.step}`;
-        if (!good) { log('trainer', 'err', ck.nan ? `resumed from ${ck.step}: weights contain NaN; loss NaN at first step` : `resume from ${ck.step} failed: ${ck.shards}/8 shards present`); if (ck.nan) { r.status = 'running'; r.nan = true; } break; }
+        if (!good) { log('trainer', 'err', ck.gone ? `resume from ${ck.step} failed: checkpoint was deleted` : ck.nan ? `resumed from ${ck.step}: weights contain NaN; loss NaN at first step` : `resume from ${ck.step} failed: ${ck.shards}/8 shards present`); if (ck.nan) { r.status = 'running'; r.nan = true; } break; }
         if (r.hang >= 0) { r.status = 'running'; r.step = ck.step; log('trainer', 'warn', `resumed from ${ck.step}; rank ${r.hang} hung again in allreduce`); r.resumedOk = false; break; }
         r.step = ck.step; ['loss', 'val', 'gn'].forEach(k => r[k] = r[k].filter(q => q[0] <= ck.step)); r.nan = false; r.inst = (r.lr > 1e-3 && !r.clip) ? .2 : 0; r.status = 'running'; r.resumedOk = true; r.ckpts = r.ckpts.filter(k => k.step <= ck.step); log('trainer', 'info', `resumed from checkpoint ${ck.step} on ${r.ranks.filter(x => !x.out).length} ranks`); break; }
       case 'run:restart': label = 'Restarted the job (same ranks)'; if (r.status === 'crashed') { log('trainer', 'err', 'restart: resume from latest checkpoint failed'); break; } r.status = 'running'; if (r.hang >= 0) log('trainer', 'warn', `restart: rank ${r.hang} hung again`); break;
@@ -657,8 +657,8 @@
   }
   function start(id) {
     fresh(); M.scen = id || null; M.started = M.t;
-    if (id) { const s = SC[id]; if (s.chg) log('deploy', 'info', s.chg); s.setup(); log('pager', 'err', `PAGE: ${s.page}`); evalLive(true); }
-    else log('deck', 'info', 'quiet day: everything nominal. Play with anything.');
+    if (id && SC[id]) { const s = SC[id]; if (s.chg) log('deploy', 'info', s.chg); s.setup(); log('pager', 'err', `PAGE: ${s.page}`); evalLive(true); }
+    else { if (id) M.scen = null; log('deck', 'info', 'quiet day: everything nominal. Play with anything.'); }
     emit();
   }
   function setSpeed(x) { M.speed = x; M.running = x > 0; clearInterval(timer); if (x > 0) timer = setInterval(tick, 1000 / x); emit(); }
