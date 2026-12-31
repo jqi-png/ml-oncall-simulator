@@ -663,7 +663,7 @@ a:hover{text-decoration-thickness:2px}
 .gh:focus-visible{outline:2px solid #ff8a5c;outline-offset:2px}
 .gh::before{content:"";width:6px;height:6px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg) translate(-2px,-2px);transition:transform .25s var(--ease);flex:none}
 .grp.shut .gh::before{transform:rotate(-45deg)}
-.gh .gn{margin-left:auto;font-weight:600;letter-spacing:.02em;text-transform:none;color:#8f7f77}
+.gh .gn{margin-left:auto;font-weight:600;letter-spacing:.02em;text-transform:none;color:#8f7f77;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:62%}
 .gb{display:grid;gap:8px;margin:4px 0 6px 3px;padding:2px 0 2px 12px;border-left:1px solid rgba(255,236,226,.12)}
 .gb>.row{margin:0!important;gap:6px}
 .grp.shut .gb{display:none}
@@ -1006,9 +1006,12 @@ setTimeout(done,2600);addEventListener('pointerdown',done,{once:true});addEventL
     <div class="grp"><h3>HAProxy</h3>
       <div class="row"><span class="sub">Health check</span><div class="seg" id="hachk"><button data-c="tcp">TCP</button><button data-c="http">/healthz</button><button data-c="deep">GPU probe</button></div></div>
       <div class="row" style="margin-top:8px"><span class="sub">Balance</span><div class="seg" id="haalg"><button data-a="roundrobin">roundrobin</button><button data-a="leastconn">leastconn</button></div></div>
+      <div class="row" style="margin-top:8px"><span class="sub">Servers on the selected nodes</span><button id="lbmaint">MAINT (eject)</button><button id="lbweight">Weight 25</button><button id="lbready">Restore</button></div>
+      <div class="note">Uses the node selection under Cluster. Runtime API changes: no reload, no restart.</div>
     </div>
     <div class="grp"><h3>Release</h3>
       <div class="row"><button id="rollback">Roll back</button><button id="promote">Promote canary</button></div>
+      <div class="row" id="canrow" hidden style="margin-top:8px"><span class="sub">Canary routing</span><div class="seg" id="canroute"><button data-r="random">random split</button><button data-r="sticky">sticky by merchant</button></div></div>
       <div class="note" id="relnote"></div>
     </div>
     <div class="grp"><h3>Cluster</h3>
@@ -1020,6 +1023,8 @@ setTimeout(done,2600);addEventListener('pointerdown',done,{once:true});addEventL
     </div>
     <div class="grp"><h3>Security</h3>
       <div class="row"><button id="rlim">Per-key rate limit</button><button id="rotkey">Rotate partner API key</button><button id="noh2">Disable HTTP/2 on frontend</button></div>
+      <div class="row" style="margin-top:8px"><select id="layer" aria-label="Hardening layer"></select><button id="addlayer">Add layer</button></div>
+      <div class="note" id="layernote"></div>
     </div>
     <div class="grp"><h3>Training</h3>
       <div class="row"><button id="creds">Rotate data-lake credentials</button><button id="retrain">Retrain now</button></div>
@@ -1634,12 +1639,18 @@ for(const b of document.querySelectorAll('#batch button'))b.onclick=()=>{const n
 $('restart').onclick=()=>act('restart','Rolling restart',()=>{rolling(S,{});log(S,'you','info','kubectl rollout restart deploy/fraud-score');});
 $('shed').onclick=()=>act(S.shed?'shedOff':'shedOn',S.shed?'Shedding off':'Shedding on',()=>{S.shed=!S.shed;log(S,'you','info',`gateway load shedding ${S.shed?'on (reject low-priority above 85% capacity)':'off'}`);});
 $('rollback').onclick=()=>act('rollback',S.canary?`Abort canary ${S.canary.ver}`:`Roll back to ${S.prev}`,()=>doRollback(S));
+for(const b of document.querySelectorAll('#canroute button'))b.onclick=()=>{const c=S.canary,r=b.dataset.r;if(!c||(r==='sticky')===!!c.sticky)return;
+  const ch=S.changes.find(x=>!x.rev&&/canary router/i.test(x.what));
+  if(r==='random'&&ch){revertChange(ch.id);return;}
+  act('canary:'+r,`Canary routing → ${r==='random'?'random split':'sticky by merchant'}`,()=>{c.sticky=r==='sticky';log(S,'you','info',`canary router: ${c.sticky?'assign by merchant_id hash (sticky)':'random split'}; the gate re-runs on the next window`);});};
 $('promote').onclick=()=>{if(S.canary)act('promote',`Promote ${S.canary.ver}`,()=>promote(S));};
 const pickNodes=()=>{if(S.K===1){const i=+$('node').value;return S.nodes[i]?{sel:S.nodes[i].id,ix:[i]}:{sel:'',ix:[]};}const sel=$('nsel').value.trim();return {sel,ix:selNodes(S,sel)};};
 $('drain').onclick=()=>{const {sel,ix}=pickNodes(),go=ix.filter(i=>!S.nodes[i].cord);if(!go.length)return;act('drain:'+sel,`Drain ${descSel(S,sel,ix)}`,()=>{for(const i of go)drainNode(S,i);});};
 $('uncordon').onclick=()=>{const {sel,ix}=pickNodes(),go=ix.filter(i=>S.nodes[i].cord&&!S.nodes[i].quar);if(!go.length)return;act('uncordon',`Uncordon ${descSel(S,sel,ix)}`,()=>{for(const i of go)S.nodes[i].cord=false;log(S,'k8s','info',go.length>1?`${go.length} nodes uncordoned (${sel})`:`node/${S.nodes[go[0]].id} uncordoned`);});};
 $('nsel').addEventListener('input',()=>render());
 $('size').onchange=()=>{SIZE=$('size').value;start('');};
+/* a handle for tests and tooling, like MLSim / NetSim / DataSim on the other decks */
+window.SRE={get S(){return S;},SC,start:id=>start(id),render:()=>render(),size:z=>{SIZE=z;$('size').value=z;}};
 $('rbud').onclick=()=>act(S.retryCap?'rbudOff':'rbudOn',S.retryCap?'Retry budget off':'Retry budget on',()=>{S.retryCap=!S.retryCap;log(S,'you','info',`gateway retry budget ${S.retryCap?'on: requests with x-retry-attempt beyond 10% of traffic get 429 without reaching the model':'off'}`);});
 $('cache').onclick=()=>act(S.cache?'cacheOff':'cacheOn',S.cache?'Feature cache off':'Feature cache on',()=>{S.cache=!S.cache;log(S,'you','info',`feature fetch: ${S.cache?'serve from local cache (TTL 30 min)':'online store'}`);});
 $('impute').onclick=()=>act(S.impute?'imputeOff':'imputeOn',S.impute?'Imputation off':'Imputation on',()=>{S.impute=!S.impute;log(S,'you','info',`feature-validator action=${S.impute?'impute (training median)':'warn'}`);});
@@ -1650,6 +1661,15 @@ $('rlim').onclick=()=>{if(S.sec.layers.ratelimit)return;act('sec:ratelimit','Per
 $('rotkey').onclick=()=>{if(S.keyRot)return;act('rotkey','Rotate partner API key',()=>{S.keyRot=true;S.sec.layers.rotkey=true;log(S,'you','info','partner-ledgerly API key revoked and reissued; old key returns 401');});};
 $('noh2').onclick=()=>{if(S.noh2)return;act('noh2','Disable HTTP/2 on frontend',()=>{S.noh2=true;log(S,'you','info','haproxy frontend fe_https: alpn http/1.1 only; reloaded');});};
 $('quar').onclick=()=>{const {sel,ix}=pickNodes(),go=ix.filter(i=>!S.nodes[i].quar&&!S.nodes[i].prov);if(!go.length)return;act('isolate:'+sel,`Quarantine ${descSel(S,sel,ix)}`,()=>{for(const i of go){const n=S.nodes[i];drainNode(S,i);n.cord=true;n.quar=true;}if(S.miner&&!S.nodes.some(n=>n.mine&&!n.quar)){S.miner=false;S.sec.layers.quarantine=true;}log(S,'you','info',`${go.length>1?`${go.length} nodes (${sel})`:S.nodes[go[0]].id}: quarantined (cordoned, egress denied, disk snapshot, model cache wiped)`);});};
+/* HAProxy runtime API and hardening layers: the same changes the HAProxy and hardening agents make */
+const srvOf=ix=>S.pods.filter(p=>ix.includes(p.node)&&S.lb.srv[p.id]).map(p=>p.id),srvTxt=ids=>ids.length>2?`<${ids.length} servers>`:ids.join(', ');
+const lbAct=(id,verb,f)=>{const {sel,ix}=pickNodes(),ids=srvOf(ix);if(!ids.length){log(S,'haproxy','warn','no HAProxy servers on that selection');render();return;}act(id,`HAProxy ${verb}: ${ids.length} server${ids.length>1?'s':''} on ${descSel(S,sel,ix)}`,()=>{for(const i of ids)f(S.lb.srv[i]);log(S,'you','info',`set server fraud_score/${srvTxt(ids)} ${verb==='restore'?'state ready; weight 100':verb==='MAINT'?'state maint':'weight 25'} via the runtime API`);},undefined,id==='lb:restore'?'noop':undefined);};
+$('lbmaint').onclick=()=>lbAct('lb:eject','MAINT',v=>v.maint=true);
+$('lbweight').onclick=()=>lbAct('lb:weight','weight 25',v=>v.w=25);
+$('lbready').onclick=()=>lbAct('lb:restore','restore',v=>{v.maint=false;v.w=100;});
+const HARD=()=>Agents.mods.find(m=>m.id==='harden'),OWN=new Set(['ratelimit','rotkey','quarantine']);
+$('addlayer').onclick=()=>{const k=$('layer').value,H=HARD(),L=H&&H.layers[k];if(!L||S.sec.layers[k])return;act(L.v||(L.restart?'restart':'sec:'+k),'Hardening: '+L.name,()=>H.apply(S,{arg:k},api));};
+$('layer').onchange=()=>render();
 $('creds').onclick=()=>act('creds','Rotate credentials',()=>{S.creds=false;log(S,'you','info','Rotated risk-feature-lake credentials for airflow');});
 $('retrain').onclick=()=>{if(S.train){log(S,'airflow','info','train_daily already running');render();return;}act('retrain','Retrain',()=>{S.train={tm:S.creds?4:25,fail:S.creds};log(S,'airflow','info','train_daily triggered manually');});};
 
@@ -1658,8 +1678,9 @@ function start(id){
   if(id){const sc=SC[id];S.scen=id;S.sAt=S.t;(sc.chg||[]).forEach(c=>S.changes.push({...c,rev:false}));sc.setup(S);S.sAt=S.t;S.u0=S.used;S.peak=0;S.paged=false;if(!sc.delay)pageNow(S,'');}
   S.speed=1;$('out').textContent='';$('outh').textContent='Run a command to see its output here. Output is a snapshot of that minute.';render();
 }
-$('chg').addEventListener('click',e=>{const id=e.target.dataset&&e.target.dataset.rev;if(!id)return;const c=S.changes.find(x=>x.id===id);if(!c||c.rev)return;
-  act('rev:'+id,'Revert: '+c.what,()=>{c.rev=true;const sc=S.scen?SC[S.scen]:null,f=sc&&sc.rv&&sc.rv[id];if(f)f(S);else log(S,'you','info','Reverted: '+c.what);});});
+function revertChange(id){const c=S.changes.find(x=>x.id===id);if(!c||c.rev)return;
+  act('rev:'+id,'Revert: '+c.what,()=>{c.rev=true;const sc=S.scen?SC[S.scen]:null,f=sc&&sc.rv&&sc.rv[id];if(f)f(S);else log(S,'you','info','Reverted: '+c.what);});}
+$('chg').addEventListener('click',e=>{const id=e.target.dataset&&e.target.dataset.rev;if(id)revertChange(id);});
 
 /* ---------- investigation tools ---------- */
 const pad=(x,n)=>String(x).padEnd(n);
@@ -1798,7 +1819,15 @@ function render(){
   $('shed').setAttribute('aria-pressed',S.shed);$('rbud').setAttribute('aria-pressed',S.retryCap);$('cache').setAttribute('aria-pressed',S.cache);$('impute').setAttribute('aria-pressed',S.impute);
   $('rollback').textContent=S.canary?`Abort canary ${S.canary.ver}`:`Roll back to ${S.prev}`;
   $('promote').disabled=!S.canary;
-  $('relnote').textContent=S.canary?`${S.canary.ver} gets ${Math.round(S.canary.w*100)}% of traffic; ${S.canary.hold?'promotion paused by the canary gate.':'auto-promotes in '+(55-S.canary.tm)+' min.'}`:`Serving ${S.ver}. Rollback swaps to ${S.prev} with a rolling update.`;
+  {const H=HARD();if(H){const ks=Object.keys(H.layers).filter(k=>!OWN.has(k)),key=ks.map(k=>k+(S.sec.layers[k]?1:0)).join();if($('layer').dataset.k!==key){const cur=$('layer').value;$('layer').dataset.k=key;$('layer').innerHTML=ks.map(k=>`<option value="${k}"${S.sec.layers[k]?' disabled':''}>${esc(H.layers[k].name)}${S.sec.layers[k]?' (on)':''}</option>`).join('');const first=ks.find(k=>!S.sec.layers[k]);$('layer').value=cur&&!S.sec.layers[cur]?cur:first||ks[0];}
+    const L=H.layers[$('layer').value];$('addlayer').disabled=!L||!!S.sec.layers[$('layer').value];$('layernote').textContent=L?(L.log+(L.restart?' · needs a rolling restart':'')+(L.lat?` · adds ${L.lat} ms`:'')):'';}}
+  $('relnote').textContent=S.canary?`${S.canary.ver} gets ${Math.round(S.canary.w*100)}% of traffic, ${S.canary.sticky?'routed sticky by merchant hash':'on a random split'}; ${S.canary.hold?'promotion paused by the canary gate.':'auto-promotes in '+(55-S.canary.tm)+' min.'} Compare like with like before acting: Investigate → model scores by segment and version.`:`Serving ${S.ver}. Rollback swaps to ${S.prev} with a rolling update.`;
+  {const L=S.lb||{srv:{}},sv=Object.values(L.srv||{}),mt=sv.filter(x=>x.maint).length,wt=sv.filter(x=>!x.maint&&x.w<100).length,cord=S.nodes.filter(n=>n.cord).length,qu=S.nodes.filter(n=>n.quar).length,ly=Object.values(S.sec.layers||{}).filter(Boolean).length,c=S.canary;
+   const G={serving:`${S.target.toLocaleString('en-US')} replicas · batch ${S.batch}${S.shed?' · shedding':''}${S.retryCap?' · retry budget':''}`,haproxy:`${L.chk} check · ${L.algo}${mt?` · ${mt} in MAINT`:''}${wt?` · ${wt} weighted down`:''}`,
+     release:c?`${c.ver} canary ${Math.round(c.w*100)}%${c.sticky?' · sticky routing':''}${c.hold?' · gate held':''}`:`serving ${S.ver}`,cluster:`${cord?cord.toLocaleString('en-US')+' cordoned':'none cordoned'}${qu?` · ${qu} quarantined`:''}`,
+     data:[S.cache&&'feature cache',S.impute&&'imputing'].filter(Boolean).join(' · ')||'defaults',security:`${ly} layer${ly===1?'':'s'} on`,training:S.train?'train_daily running':'idle'};
+   for(const e of document.querySelectorAll('[data-gs]')){const t=G[e.dataset.gs];if(t!=null&&e.textContent!==t)e.textContent=t;}}
+  $('canrow').hidden=!S.canary;for(const b of document.querySelectorAll('#canroute button'))b.setAttribute('aria-pressed',String(!!S.canary&&(b.dataset.r==='sticky')===!!S.canary.sticky));
   $('trainnote').textContent=S.train?`Training run in progress, ${S.train.tm} min left.`:`A run takes about 25 min, then rolls out automatically.`;
   const fl=S.K>1;$('node').hidden=fl;$('nsel').hidden=!fl;$('nsnote').hidden=!fl;
   if(fl){const {sel,ix}=pickNodes(),c=ix.filter(i=>S.nodes[i].cord).length;$('nsnote').textContent=sel?`${ix.length} node${ix.length===1?'':'s'} match${ix.length===1?'es':''}${c?`, ${c} cordoned`:''}. Click a node, rack or zone in the heatmap to fill this in.`:'Type a node name or a label selector, or click the heatmap.';
@@ -1922,7 +1951,7 @@ const ui=(()=>{let st={};try{st=JSON.parse(localStorage.getItem('sim-ui3')||'{}'
   st.grp=st.grp||{};
   for(const g of document.querySelectorAll('.side .grp')){const h=g.querySelector(':scope>h3');if(!h)continue;
     const p=g.closest('.sp'),key=(p?p.dataset.k:'')+':'+h.textContent.trim(),first=p&&p.querySelector('.grp')===g;
-    const b=document.createElement('button');b.type='button';b.className='gh';b.innerHTML=`<span>${h.innerHTML}</span>`;h.replaceChildren(b);
+    const b=document.createElement('button');b.type='button';b.className='gh';b.innerHTML=`<span>${h.innerHTML}</span><span class="gn" data-gs="${h.textContent.trim().toLowerCase().split(' ')[0]}"></span>`;h.replaceChildren(b);
     const body=document.createElement('div');body.className='gb';while(h.nextSibling)body.append(h.nextSibling);g.append(body);
     const set=v=>{g.classList.toggle('shut',!v);b.setAttribute('aria-expanded',v);};set(key in st.grp?st.grp[key]:first);
     b.onclick=()=>{const v=g.classList.contains('shut');set(v);st.grp[key]=v;save();};}

@@ -512,7 +512,7 @@
       case 'retrain:': case 'retrain:undefined': case 'retrain:recent': { id = 'retrain'; const f = draw(6000, M.world, rng(M.t + 31)); const g = boost(f, { rounds: 36 }); register(g, { kind: 'boost', data: 'recent-14d', notes: 'retrained on the last 14 days (pipeline)', quiet: true }); label = 'Retrained on the last 14 days'; break; }
       case 'hpo:early': M.hpo.early = !M.hpo.early; label = `Early stopping (ASHA) ${M.hpo.early ? 'on' : 'off'}`; break;
       case 'hpo:range': M.hpo.lo = 1e-5; M.hpo.hi = 1e-2; label = 'lr range → [1e-5, 1e-2]'; break;
-      case 'hpo:bounds': { const [lo, hi] = String(arg || '').split(':').map(Number); if (lo > 0 && hi > lo) { M.hpo.lo = lo; M.hpo.hi = hi; label = `lr range → [${lo.toExponential(0)}, ${hi.toExponential(0)}]`; } break; }
+      case 'hpo:bounds': { const [lo, hi] = String(arg || '').split(':').map(Number); if (lo > 0 && hi > lo) { const was = M.hpo.hi; M.hpo.lo = lo; M.hpo.hi = hi; label = `lr range → [${lo.toExponential(0)}, ${hi.toExponential(0)}]`; if (hi <= .05 && was > .05) id = 'hpo:range'; } break; }
       case 'hpo:par': M.hpo.par = +arg; M.hpo.gpus = M.hpo.status === 'running' ? M.hpo.par * 2 : 0; label = `HPO parallelism → ${arg}`; break;
       case 'hpo:method': { const next = HPO_METHODS[arg] ? arg : (M.hpo.method === 'random' ? 'bayes' : 'random'); M.hpo.method = next; if (next === 'bohb' || next === 'hyperband') M.hpo.early = true; if (G_HPO()) G_HPO().onMethod(M.hpo); label = `Search → ${HPO_METHODS[next].name}`; break; }
       case 'hpo:acq': if (HPO_ACQ[arg]) { M.hpo.acq = arg; label = `Acquisition → ${arg.toUpperCase()}`; } break;
