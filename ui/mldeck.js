@@ -50,6 +50,7 @@
     ['compute', 'Compute & fleets', 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7'],
     ['dev', 'My cluster', 'M4 5h16v10H4zM8 19h8M12 15v4M7 9l2 2-2 2M11 13h4'],
     ['train', 'Training', 'M4 18h16M6 18V9m4 9V5m4 13v-7m4 7V7'],
+    ['snap', 'Snapshots', 'M4 7h3l2-3h6l2 3h3v12H4zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z'],
     ['ingest', 'Ingestion & ETL', 'M4 6h10M4 12h16M4 18h7m9-12-3 3 3 3'],
     ['lake', 'Data lake', 'M3 8c3-3 6 3 9 0s6 3 9 0M3 13c3-3 6 3 9 0s6 3 9 0M3 18c3-3 6 3 9 0s6 3 9 0'],
     ['feat', 'Feature store', 'M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z'],
@@ -98,7 +99,7 @@
     const ck = tbl(['Checkpoint', 'Shards', 'Weights', ''], [...r.ckpts].reverse().map(c => `<tr><td>step ${num(c.step)}</td><td class="${c.shards < 8 ? 'tr' : ''}">${c.gone ? 'deleted' : c.shards + ' / 8'}</td><td>${c.nan ? '<span class="tr">NaN</span>' : c.shards === 8 ? 'ok' : 'incomplete'}</td><td>${c.gone ? '' : btn('run:resume', 'Resume here', { arg: c.step, cls: 'sm' })}</td></tr>`));
     return `${head}<div class="mgrid2">${card('Loss', loss)}${card('Gradient norm', gn, { sub: 'log scale. fp16 overflows past 65,504.' })}</div>
       <div class="mgrid2">${card('Config (hot-reloads)', cfg)}${card('Throughput', chart([{ name: 'steps/s', data: r.hist, color: C.gr, fill: true }], { y0: 0, y1: 2.4, ref: r.ideal, refl: 'ideal' }))}</div>
-      <div class="mgrid2">${card('Ranks', ranks, { sub: 'NCCL busy-waits: 100% utilisation with zero throughput means ranks are waiting for a peer.' })}${card('Checkpoints', ck, { sub: `every ${num(r.ckptEvery)} steps to s3://train-ckpt` })}</div>`;
+      <div class="mgrid2">${card('Ranks', ranks, { sub: 'NCCL busy-waits: 100% utilisation with zero throughput means ranks are waiting for a peer.' })}${card('Checkpoints', ck, { sub: `every ${num(r.ckptEvery)} steps to s3://train-ckpt. Metadata for every stage is kept separately, as deltas.`, right: `<button type="button" class="sm" data-ui="go:snap">Snapshots →</button>` })}</div>`;
   }
 
   function ingest(M) {
@@ -384,14 +385,15 @@ replicas  = ${e.replicas} → utilisation ${M.fleet.demand.toFixed(1)} / (${e.rp
       <div class="mgrid2">${card('New experiment', form)}${card('Experiments', X.list.length ? tbl(['Id', 'Name', 'Pipeline', 'Holdout AUC', 'vs prod', ''], rows, { cls: 'mxt' }) : '<p class="msub">None yet. Run one, or let the drift watcher open one when the model falls behind.</p>')}</div>${det}`;
   }
   function simTab() { const A = window.MLAgents; if (!A) return '<p class="msub">Loading…</p>'; return `<div class="mlh"><h2>Simulate</h2><p>Your own scenarios: inject faults and traffic changes now or later, stack them, run scripted game days, and watch how you and the agents cope. Nothing here is graded.</p></div>${A.sim.render(kitK())}`; }
-  const R = { overview, compute, dev: devTab, train: training, ingest, lake, feat: feats, models, hpo, llm, weights: weightsTab, agents: agentsTab, exp: expTab, sim: simTab, debug };
+  const snapTab = M => window.MLSnapUI ? MLSnapUI.render(window.MLDeck.kit, M) : '<p class="msub">Loading…</p>';
+  const R = { overview, compute, dev: devTab, train: training, snap: snapTab, ingest, lake, feat: feats, models, hpo, llm, weights: weightsTab, agents: agentsTab, exp: expTab, sim: simTab, debug };
   function render(force) {
     const M = MLSim.M; if (!root || root.hidden) return;
     topbar(M);
     if (tab === 'nb') return;
     const a = document.activeElement;
     if (!force && (down || (a && pane.contains(a) && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName)))) return;
-    const t = performance.now(); if (!force && t - lastT < 250) return; lastT = t;
+    const t = performance.now(); if (!force && t - lastT < (tab === 'snap' ? 1000 : 250)) return; lastT = t;
     const html = R[tab](M); if (html === lastHtml) return; lastHtml = html;
     const st = pane.scrollTop, keep = window.Loops.keep(pane); pane.innerHTML = `<div class="mpi${fadeNext ? ' fade' : ''}">${html}</div>`; fadeNext = false; keep(); pane.scrollTop = st; const con = pane.querySelector('#mcon'); if (con) con.scrollTop = con.scrollHeight;
   }
@@ -453,6 +455,8 @@ replicas  = ${e.replicas} → utilisation ${M.fleet.demand.toFixed(1)} / (${e.rp
     el.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest('form[data-form=whatif]')) { e.preventDefault(); view.wi = Object.fromEntries(new FormData(e.target.form)); lastHtml = ''; render(true); } });
     el.addEventListener('submit', e => { const f = e.target.closest('form[data-form=add-source]'); if (!f) return; e.preventDefault(); const d = Object.fromEntries(new FormData(f)); d.contract = !!d.contract; MLSim.act('data:add', d); lastHtml = ''; render(true); });
     el.addEventListener('click', e => { const b = e.target.closest('button[data-ui]'); if (b) { uiAct(b.dataset.ui, b.dataset.arg); } });
+    el.addEventListener('click', e => { const b = e.target.closest('[data-sui]'); if (b && window.MLSnapUI) { MLSnapUI.ui(b.dataset.sui, b.dataset.arg); lastHtml = ''; render(true); } });
+    el.addEventListener('change', e => { const s = e.target.closest('select[data-ssel]'); if (s && window.MLSnapUI) { MLSnapUI.sel(s.dataset.ssel, s.value); s.blur(); lastHtml = ''; render(true); } });
     el.addEventListener('change', e => { const s = e.target.closest('select[data-ui]'); if (s) { uiAct(s.dataset.ui, s.value); s.blur(); } });
     el.addEventListener('input', e => { const i = e.target.closest('[data-wedit]'); if (!i) return; const M = MLSim.M, ent = M.reg.find(r => r.v === (view.wv || M.prod)), m = ent.model; view.wedit = view.wedit && view.wedit.v === ent.v ? view.wedit : { v: ent.v, w: m.w.slice(0, 7), b: m.b }; if (i.dataset.wedit === 'b') view.wedit.b = +i.value; else view.wedit.w[+i.dataset.wedit] = +i.value; });
     el.addEventListener('submit', e => { const f = e.target.closest('form[data-form=devcmd]'); if (!f) return; e.preventDefault(); const c = f.cmd.value; f.cmd.value = ''; MLSim.act('dev:cmd', c); lastHtml = ''; render(true); const n = pane.querySelector('form[data-form=devcmd] input'); n && n.focus(); });

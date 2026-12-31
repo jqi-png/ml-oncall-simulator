@@ -98,7 +98,7 @@
     { id: 'features', name: 'Feature review', desc: 'A leak and two duplicates ship to the churn model while Stripe retries and Zendesk goes quiet.', steps: [{ at: 0, ev: 'leakship' }, { at: 3, ev: 'retries', p: { s: 'stripe', x: .25 } }, { at: 5, ev: 'dupship' }, { at: 8, ev: 'surge', p: { s: 'zendesk', x: 0 } }] },
     { id: 'privacy', name: 'Privacy review', desc: 'Redaction goes off on two social sources while Instagram drops its offsets.', steps: [{ at: 0, ev: 'piioff', p: { s: 'reddit' } }, { at: 2, ev: 'piioff', p: { s: 'x-stream' } }, { at: 5, ev: 'naive' }] }];
   const metrics = [
-    { name: 'Conformance across all sources (row-weighted)', get: M => M.hist.conf[M.hist.conf.length - 1], fmt: v => (v * 100).toFixed(1) + '%', ref: .98, refl: 'target 98%', y1: 1 },
+    { name: 'Conformance across all sources (row-weighted)', get: M => M.hist.conf[M.hist.conf.length - 1], fmt: v => (v * 100).toFixed(1) + '%', ref: .98, refl: 'target 98%', y0: 0, y1: 1 },
     { name: 'Worst source conformance', get: M => Math.min(...M.sources.map(s => s.conf)), fmt: v => (v * 100).toFixed(0) + '%', col: '#ff9bd2', y0: 0, y1: 1 },
     { name: 'Open findings', get: M => M.findings.filter(f => f.sev !== 'low').length, fmt: v => Math.round(v), col: '#ffc46b', y0: 0 },
     { name: 'Rows in quarantine', get: M => M.sources.reduce((a, s) => a + s.quarantine, 0), fmt: v => Math.round(v).toLocaleString('en-US'), col: '#9b8cff', y0: 0 }];
