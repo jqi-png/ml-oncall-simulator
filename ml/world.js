@@ -46,53 +46,67 @@ const NOISE = `vec3 h3(vec3 p){ p = vec3(dot(p,vec3(127.1,311.7,74.7)), dot(p,ve
 // against the 5772 K photosphere at three wavelengths; limb darkening is a per-channel quadratic law in mu against the
 // locally tilted surface; spots are Wilson depressions (parallax + normals) with Evershed-flowing penumbral filaments.
 const behind = d => { const c = W.camera.position, l = c.length(); return d.dot(c) / l < R / l + .05 - 0; };
-const SUN_F = `uniform float t; uniform float heat; uniform vec4 spots[8]; varying vec3 vP; varying vec3 vN; varying vec3 vV; ${NOISE}
+const SUN_F = `uniform float t; uniform float heat; uniform float mode; uniform vec4 spots[8]; varying vec3 vP; varying vec3 vN; varying vec3 vV; ${NOISE}
   const float T0 = 5772.;
   vec3 planck(float T){ vec3 lam = vec3(640e-9, 545e-9, 455e-9), x = .014388/(lam*T), x0 = .014388/(lam*T0); return (exp(x0)-1.)/(exp(x)-1.); }
+  // sunspot groups: a leader and a follower spot east-west of the region centre plus smaller spots and pores; the group grows
+  // with the region's activity (spots[k].w). Penumbrae merge (metaball field) into one ragged shared penumbra, as in AR 12192.
   float spotField(vec3 p, out float um, out float pen, out float fil, out float fac, out float bad){ float D = 0.; um = 0.; pen = 0.; fil = .5; fac = 0.; bad = 0.;
-    for (int k = 0; k < 8; k++) { vec3 d = spots[k].xyz; float c = dot(p, d); if (c < .85) continue; float a = acos(clamp(c, -1., 1.)), fk = float(k);
-      vec3 tg = p - d*c, ax = normalize(cross(d, vec3(0.,1.,.001))), ay = cross(d, ax); float th = atan(dot(tg, ay), dot(tg, ax)), sz = .8 + .4*fract(sin(fk*12.9898)*43758.5453);
-      float ur = (.072 + .016*n3(vec3(cos(th)*1.4, sin(th)*1.4, fk*7.1 + t*.02)))*sz, pr = (.165 + .026*n3(vec3(cos(th)*2.3, sin(th)*2.3, fk*3.3)))*sz;
-      float u = 1. - smoothstep(ur*.82, ur*1.12, a), pn = (1. - smoothstep(pr*.88, pr*1.06, a))*(1. - u);
-      float f = n3(vec3(cos(th)*34., sin(th)*34., a*16. - t*.22 + fk))*.65 + n3(vec3(cos(th)*80., sin(th)*80., a*34. - t*.35))*.35;
-      float dep = max(u, pn*clamp(1. - (a - ur)/(pr - ur), 0., 1.)*.6); D = max(D, dep); um = max(um, u); if (pn > pen) { pen = pn; fil = f*.5 + .5; }
-      fac = max(fac, smoothstep(pr*2.6, pr*1.15, a)*(1. - smoothstep(pr*1.15, pr*.98, a))*(.6 + .4*n3(p*260. + fk)));
-      bad = max(bad, spots[k].w*smoothstep(pr*2.8, pr, a)); }
+    for (int k = 0; k < 8; k++) { vec3 d = spots[k].xyz; float c = dot(p, d); if (c < .93) continue; float fk = float(k), act = spots[k].w;
+      vec3 ax = normalize(cross(vec3(0.,1.,0.001), d)), ay = cross(d, ax); vec2 q = vec2(dot(p - d, ax), dot(p - d, ay));
+      float P = 0., U = 0., nearA = 9., nth = 0.;
+      for (int j = 0; j < 10; j++) { float fj = float(j); if (fj > 3. + act*6.) break;
+        vec2 h2 = vec2(fract(sin(fk*17.3 + fj*7.1)*43758.5), fract(sin(fk*5.7 + fj*13.9)*24634.6));
+        vec2 o = j == 0 ? vec2(-.05, .01) : j == 1 ? vec2(.055, -.012) : vec2((h2.x - .5)*.19, (h2.y - .5)*.075);
+        float r = (j == 0 ? .034 : j == 1 ? .026 : .006 + .013*h2.x*h2.y)*(.85 + .35*act);
+        vec2 dq = q - o; float a = length(dq), wob = n3(vec3(dq/max(a, 1e-4)*1.6, fk*3. + fj*5. + t*.02));
+        U = max(U, 1. - smoothstep(r*(.72 + .14*wob), r*(.92 + .14*wob), a));
+        if (r > .012) { P += r*1.55/max(a, 1e-4); if (a/r < nearA) { nearA = a/r; nth = atan(dq.y, dq.x); } } }
+      float pn = smoothstep(.92, 1.12, P + .22*n3(vec3(q*70., fk)))*(1. - U);
+      float f = n3(vec3(cos(nth)*30., sin(nth)*30., nearA*2.4 - t*.2 + fk))*.65 + n3(vec3(cos(nth)*75., sin(nth)*75., nearA*5. - t*.3))*.35;
+      D = max(D, max(U, pn*.55)); um = max(um, U); if (pn > pen) { pen = pn; fil = f*.5 + .5; }
+      float rq = length(q*vec2(.55, 1.15)); fac = max(fac, (1. - smoothstep(.08, .24, rq))*(1. - pn)*(1. - U)*(.5 + .5*n3(p*260. + fk)));
+      bad = max(bad, act*(1. - smoothstep(.1, .3, rq))); }
     return D; }
   void main(){ vec3 p = normalize(vP), V = normalize(cameraPosition - vP), q = p*2.1; float mu0 = max(dot(p, V), .03);
     vec3 w = vec3(fbm(q+vec3(1.7,9.2,t*.035)), fbm(q+vec3(8.3,2.8,-t*.03)), fbm(q+vec3(4.1,6.5,t*.025)));
     float sg = fbm(p*4.2 + w*1.8 + vec3(0., 0., t*.02));
     float um, pen, fil, fac, bad, D = spotField(p, um, pen, fil, fac, bad);
     // Wilson depression: march the view ray into the pit (depth exaggerated for visibility)
-    vec3 vt = V - p*dot(V, p), ps = p; if (D > 0.) for (int i = 0; i < 3; i++) { ps = normalize(p - vt*min(.006*D/mu0, .02)); D = spotField(ps, um, pen, fil, fac, bad); }
+    vec3 vt = V - p*dot(V, p), ps = p; if (D > 0.) for (int i = 0; i < 2; i++) { ps = normalize(p - vt*min(.006*D/mu0, .02)); D = spotField(ps, um, pen, fil, fac, bad); }
     vec3 n = p; if (D > 0. || fac > 0.) { vec3 ax = normalize(cross(p, vec3(0.,1.,.001))), ay = cross(p, ax); float e = .002, a1, a2, a3, a4, a5;
       float Dx = spotField(normalize(ps + ax*e), a1, a2, a3, a4, a5), Dy = spotField(normalize(ps + ay*e), a1, a2, a3, a4, a5); n = normalize(p + (ax*(Dx - D) + ay*(Dy - D))/e*.02); }
     // temperature field
     float g1 = n3(ps*70. + w*2.5 + vec3(0., t*.12, 0.))*.5+.5, g2 = n3(ps*170. + w*5. - vec3(t*.2))*.5+.5, gran = smoothstep(.25,.85,g1)*.7 + g2*.3;
-    float T = T0 + (gran - .5)*420. + (sg - .1)*220. + heat*70.*sin(t*2.7 + sg*9.);
-    T = mix(T, mix(4900., 5750., smoothstep(.25, .8, fil)), pen);
-    float dots = smoothstep(.62, .82, n3(ps*1100. + t*.05)); T = mix(T, 3850. + dots*750., um);
+    float T = T0 + (gran - .5)*170. + (sg - .1)*70. + heat*70.*sin(t*2.7 + sg*9.);
+    T = mix(T, mix(3950., 4900., smoothstep(.25, .8, fil)), pen);
+    float dots = smoothstep(.62, .82, n3(ps*1100. + t*.05)); T = mix(T, 3200. + dots*500., um);
     T += fac*(1. - mu0)*650. + bad*fac*420.;
     // limb darkening against the tilted surface, per channel (stronger in blue)
     float mu = clamp(dot(n, V), 0., 1.), m1 = 1. - mu; vec3 limb = max(vec3(0.), 1. - vec3(.40,.50,.64)*m1 - vec3(.20,.18,.14)*m1*m1);
-    vec3 col = vec3(1., .5, .16)*.82*planck(T)*limb;
-    col += vec3(1.,.36,.06)*pow(1. - mu0, 3.)*.55;
+    vec3 col = vec3(1., .4, .035)*.66*planck(T)*limb;
+    col += vec3(1.,.36,.06)*pow(1. - mu0, 3.)*.25;
+    if (mode > .5) { // extreme ultraviolet: dark disc, glowing active regions and loops, limb brightening (SDO/AIA look)
+      vec3 ch = mode < 1.5 ? vec3(1., .66, .2) : vec3(.2, .92, .88); float net = fbm(p*9. + w)*.5 + .5, ar = 0.;
+      for (int k = 0; k < 8; k++) { float a = acos(clamp(dot(p, spots[k].xyz), -1., 1.)); ar += exp(-a*a/(.008 + .012*spots[k].w))*(1.1 + 2.*spots[k].w); }
+      float lp = pow(.5 + .5*n3(p*38. + vec3(0., t*.08, 0.) + w*2.), 4.)*2.2, I = .02 + .12*pow(net, 2.2) + ar*(.35 + lp) + heat*.1;
+      I *= .55 + 1.1*pow(1. - mu0, 1.6); col = ch*I*1.5 + ch*pow(1. - mu0, 5.)*.9; }
     col += (hash12(gl_FragCoord.xy + fract(t)*97.) - .5)*(3./255.); gl_FragColor = vec4(col, 1.); }`;
 const SH_V = 'varying vec3 vN; varying vec3 vV; void main(){ vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }';
 const SH_F = 'uniform float a; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.-abs(dot(vN,vV)), 3.); gl_FragColor = vec4(vec3(.45,.9,1.)*f*a, f*a); }';
 const Hof = p => 1.2 + 26 * Math.sqrt(p);
 const COR_V = `varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`;
-const COR_F = `uniform float t; uniform float rs; uniform float heat; varying vec2 vU; ${NOISE}
+const COR_F = `uniform float t; uniform float rs; uniform float heat; uniform vec3 tint; uniform float amp; varying vec2 vU; ${NOISE}
   void main(){ vec2 p = vU*2.-1.; float r = length(p), a = atan(p.y,p.x), d = max(0., r - rs);
     float n = n3(vec3(cos(a)*2.6, sin(a)*2.6, d*3.5 - t*.22)), n2 = n3(vec3(cos(a)*9., sin(a)*9., d*9. - t*.5));
     float streak = pow(.5+.5*n, 3.2)*1.4 + pow(.5+.5*n2, 6.)*.9, fall = exp(-d*5.5), edge = smoothstep(rs*.92, rs*1.01, r);
-    float I = fall*(.22 + streak)*edge*(1.+heat*.4); vec3 col = mix(vec3(1.,.38,.08), vec3(1.,.86,.6), exp(-d*9.)) * I;
+    float I = fall*(.22 + streak)*edge*(1.+heat*.4); vec3 col = mix(vec3(1.,.38,.08), vec3(1.,.86,.6), exp(-d*9.)) * I * amp; col = mix(col, tint*I*amp*1.3, step(.5, length(tint)));
     col += (hash12(gl_FragCoord.xy + fract(t)*53.) - .5) * (2./255.); gl_FragColor = vec4(col, 1.); }`;
 
 function build() {
   W = createWorld({ id: 'mlw', title: 'Fraud model · live sun', bg: '#030208', exposure: 1.15, bloom: { strength: .85, radius: .6, threshold: .86 }, home: { p: new THREE.Vector3(0, 22, 92), q: new THREE.Vector3(0, 2, 0) }, minD: 30, maxD: 420, spin: .25, freeFly: true, moveSpeed: 35,
     find: 'Find a region', panel: true, card, tip, fn: panelFn,
-    buttons: '<button type="button" class="sm" data-wfn="layout" data-arg="spread" title="Spread the regions over the whole sphere">Whole sphere</button><button type="button" class="sm" data-wfn="layout" data-arg="face" title="Put every region on the side facing you, for screenshots">Facing view</button>',
+    buttons: '<button type="button" class="sm" data-wfn="lambda" data-arg="0" title="Visible light (continuum), like SDO/HMI">Visible</button><button type="button" class="sm" data-wfn="lambda" data-arg="1" title="171 Å extreme ultraviolet: the corona">171 Å</button><button type="button" class="sm" data-wfn="lambda" data-arg="2" title="131 Å extreme ultraviolet: flaring plasma">131 Å</button><button type="button" class="sm" data-wfn="layout" data-arg="spread" title="Spread the regions over the whole sphere">Whole sphere</button><button type="button" class="sm" data-wfn="layout" data-arg="face" title="Put every region on the side facing you, for screenshots">Facing view</button>',
     legend: Object.entries(OUT).map(([k, o]) => `<span><i class="p" style="background:${o.c}"></i>${o.n}</span>`).join('') + '<span>height = fraud probability</span>',
     help: 'Drag to orbit · scroll to zoom · W A S D to fly your ship · E inspect · F scan · click a flare to investigate the outcome, a sunspot for its subsystem',
     rpg: { deck: 'ml', noun: 'Heliophysicist', hue: '#ffd28a', size: 1.2, reach: 11, scaleRef: 70, sim: () => ({ M: M(), SC: S().SC, hint: () => S().hint() }),
@@ -111,9 +125,9 @@ function build() {
       ['Solar wind', 'Feature drift blows a wind off the sun: the stronger the drift (PSI), the denser and more amber it gets.', () => ({ p: new THREE.Vector3(-60, 20, 110), q: new THREE.Vector3(0, 0, 0) })]] });
   const { scene, tex } = W;
   stars(scene, tex, 2400, 1400, '#ffd9b8');
-  const sunMat = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, heat: { value: 0 }, spots: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -1, 0, 0)) } }, vertexShader: SUN_V, fragmentShader: SUN_F });
+  const sunMat = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, heat: { value: 0 }, mode: { value: 0 }, spots: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -1, 0, 0)) } }, vertexShader: SUN_V, fragmentShader: SUN_F });
   const sun = new THREE.Mesh(new THREE.SphereGeometry(R, 192, 128), sunMat); scene.add(sun);
-  const corMat = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, rs: { value: 1 / 3.2 }, heat: { value: 0 } }, vertexShader: COR_V, fragmentShader: COR_F, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const corMat = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, rs: { value: 1 / 3.2 }, heat: { value: 0 }, tint: { value: new THREE.Color(0, 0, 0) }, amp: { value: 1 } }, vertexShader: COR_V, fragmentShader: COR_F, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const cor = new THREE.Mesh(new THREE.PlaneGeometry(R * 6.4, R * 6.4), corMat); scene.add(cor);
   const corona = [glow(tex, '#ff8a2a', R * 4.2, .32), glow(tex, '#ffd28a', R * 2.6, .28), glow(tex, '#ff5a1a', R * 9, .16)]; corona.forEach(c => scene.add(c));
   scene.add(new THREE.AmbientLight('#ffffff', .4)); const pl = new THREE.PointLight('#ffb070', 900, 0, 1.4); scene.add(pl);
@@ -189,7 +203,7 @@ function frame(dt, t, now) {
   const m = M(); if (!m) return; const run = m.running ? Math.min(3, m.speed || 1) : .35;
   if (now - W.sync > 500) { W.sync = now; try { syncSlow(); } catch (e) { console.error(e); } }
   W.sunMat.uniforms.t.value = t; W.corMat.uniforms.t.value = t; W.corMat.uniforms.heat.value = W.sunMat.uniforms.heat.value; W.cor.quaternion.copy(W.camera.quaternion); 
-  const cd = W.camera.position.length(); if (W.bloom) W.bloom.strength = .25 + .6 * Math.min(1, Math.max(0, (cd - 45) / 70)); W.corona[2].material.opacity = .16 * Math.min(1, Math.max(0, (cd - 70) / 80)); W.corona[0].scale.setScalar(R * Math.min(4.2, Math.max(2.2, cd / 24))); W.corona[0].material.opacity = (.3 + .05 * Math.sin(t * .8)) * Math.min(1, Math.max(.2, (cd - 40) / 60));
+  const cd = W.camera.position.length(); if (W.bloom) W.bloom.strength = .25 + .6 * Math.min(1, Math.max(0, (cd - 45) / 70)); W.corona[2].material.opacity = (W.corAmp ?? 1) * .16 * Math.min(1, Math.max(0, (cd - 70) / 80)); W.corona[0].scale.setScalar(R * Math.min(4.2, Math.max(2.2, cd / 24))); W.corona[0].material.opacity = (W.corAmp ?? 1) * (.3 + .05 * Math.sin(t * .8)) * Math.min(1, Math.max(.2, (cd - 40) / 60));
   const st = stats(), L = live(); if (st && L) { W.spawnAcc += dt * 7 * run; while (W.spawnAcc > 1) { W.spawnAcc--; spawnFlare(st, L); } }
   const P = W.cloud.geometry.attributes.position, C = W.cloud.geometry.attributes.color, FP = W.feet.geometry.attributes.position, FC = W.feet.geometry.attributes.color, v = new THREE.Vector3(), up = new THREE.Vector3();
   for (const a of W.arcs) { const base = a.i * PTS; if (!a.on) { for (let j = 0; j < PTS; j++) P.setXYZ(base + j, 0, 0, -9999); FP.setXYZ(a.i * 2, 0, 0, -9999); FP.setXYZ(a.i * 2 + 1, 0, 0, -9999); continue; }
@@ -234,7 +248,10 @@ function panel() { const E = W.panelEl, st = stats(); if (!E || !st) return; con
       <dl><dt>Precision</dt><dd>${pc(prec)}</dd><dt>Recall</dt><dd>${pc(rec)}</dd><dt>AUC</dt><dd>${isFinite(last(m.live.auc)) ? last(m.live.auc).toFixed(3) : '—'}</dd><dt>ECE</dt><dd>${pc(last(m.live.ece), 2)}</dd><dd class="dwsub" style="grid-column:1/-1">Dots on the diagonal mean a flare's height is an honest probability.</dd></dl></div>`;
   const feed = W.feed.length ? `<div class="dwph" style="margin-top:8px"><b>Latest eruptions</b><span>the zone it rose from</span></div><div class="dwfeed">${W.feed.map(f => `<button type="button" class="dwfi" data-wsel="flare:${f.i}"><i style="background:${OUT[f.k].c}"></i><b>${cls(f.p)} ${f.p.toFixed(3)}</b> ${OUT[f.k].n}${f.drv ? ` · ${esc(f.drv)} ${f.dz >= 0 ? '+' : ''}${f.dz.toFixed(1)}σ` : ''}</button>`).join('')}</div>` : '';
   const h3 = h2 + feed; if (E.dataset.h !== h3) { E.innerHTML = h3; E.dataset.h = h3; } }
-function panelFn(fn, arg) { if (fn === 'layout') { relayout(arg); if (arg === 'face') W.flyTo(new THREE.Vector3(0, 22, 92), new THREE.Vector3(0, 2, 0), 1200); return; } const st = stats(); if (fn === 'filt1') { for (const k in W.filt) W.filt[k] = k === arg; } if (fn === 'filt') { W.filt[arg] = !W.filt[arg]; if (!Object.values(W.filt).some(Boolean)) W.filt[arg] = true; }
+function setLambda(m) { m = +m || 0; W.lambda = m; try { localStorage.setItem('area16-sun-lambda', m); } catch (e) { } W.sunMat.uniforms.mode.value = m; W.corMat.uniforms.tint.value.set(m === 1 ? '#ffb347' : m === 2 ? '#3fe8dc' : '#000000'); W.corMat.uniforms.amp.value = m ? 1.1 : .45;
+  const gc = m === 1 ? ['#ffb347', '#ffd28a', '#ff8a2a'] : m === 2 ? ['#3fe8dc', '#9ffff4', '#1bb5c0'] : ['#ff8a2a', '#ffd28a', '#ff5a1a']; W.corona.forEach((c, i) => c.material.color.set(gc[i])); W.corAmp = m ? 1 : .45;
+  if (W.ui) W.ui.querySelectorAll('[data-wfn=lambda]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.arg === m))); }
+function panelFn(fn, arg) { if (fn === 'lambda') return setLambda(arg); if (fn === 'layout') { relayout(arg); if (arg === 'face') W.flyTo(new THREE.Vector3(0, 22, 92), new THREE.Vector3(0, 2, 0), 1200); return; } const st = stats(); if (fn === 'filt1') { for (const k in W.filt) W.filt[k] = k === arg; } if (fn === 'filt') { W.filt[arg] = !W.filt[arg]; if (!Object.values(W.filt).some(Boolean)) W.filt[arg] = true; }
   if (fn === 'band') { const i = +arg; W.band = i < 0 || !st || (W.band && W.band.i === i) ? null : Object.assign([10 ** (st.lo + i * -st.lo / st.bins), 10 ** (st.lo + (i + 1) * -st.lo / st.bins)], { i }); }
   W.arcs.forEach(a => { if (a.on && a.tx && (!W.filt[a.tx.k] || (W.band && (a.tx.p < W.band[0] || a.tx.p >= W.band[1])))) a.age = Math.max(a.age, a.life * .7); }); panel(); }
 function tip(o) { if (o.arc && o.arc.tx) { const x = o.arc.tx; return `<b>${cls(x.p)}-class flare · p = ${x.p < .001 ? x.p.toExponential(1) : x.p.toFixed(3)}</b><span>${OUT[x.k].n} · transaction ${x.i}${x.drv ? ` · driven by ${esc(x.drv)} (${x.dz >= 0 ? '+' : ''}${x.dz.toFixed(1)}σ)` : ''}</span>`; }
@@ -271,5 +288,5 @@ function regionLines(id, m) { const r = m.run, H = m.hpo;
   if (id === 'compute') { const f = m.fleet; return [['Pending pods', String(f.alloc ? f.alloc.pending : 0), f.alloc && f.alloc.pending ? 'st-warn' : ''], ['Train spot share', pc(f.pools['train-a100'].spot, 0)], ['Pools', Object.keys(f.pools).join(', ')]]; }
   return []; }
 
-export function mount(container, deck) { const first = !W; if (!W) build(); W.mount(container, deck); W.sync = 0; if (first) { W.ui = container; relayout(layoutOf()); } }
+export function mount(container, deck) { const first = !W; if (!W) build(); W.mount(container, deck); W.sync = 0; if (first) { W.ui = container; relayout(layoutOf()); let l = 0; try { l = +localStorage.getItem('area16-sun-lambda') || 0; } catch (e) { } setLambda(l); } }
 window.MLWorld = { mount, get state() { return W && { arcs: W.arcs.filter(a => a.on).length, flares: W.arcs.filter(a => a.on && a.tx).length, trials: W.trialArc.size, ranks: W.rankArc.size, sel: W.sel && W.sel.ref, bad: W.regs.filter(r => r.bad).map(r => r.ref.id) }; }, select: (k, id) => W && W.select({ kind: k, id }, true), W: () => W };

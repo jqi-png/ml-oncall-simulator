@@ -45,12 +45,11 @@ function build() {
   // stars
   const sp = []; for (let i = 0; i < 1800; i++) { const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = 700 + Math.random() * 300, s = Math.sqrt(1 - u * u); sp.push(Math.cos(a) * s * r, Math.abs(u) * r * .9 + 20, Math.sin(a) * s * r); }
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ size: 2.2, map: tex, color: '#9fc9ff', transparent: true, opacity: .75, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })));
-  // water ring around the lake island
-  const water = new THREE.Mesh(new THREE.RingGeometry(35.5, 52.5, 320, 18), new THREE.MeshPhysicalMaterial({ color: '#041a2a', emissive: '#021622', metalness: .1, roughness: .12, clearcoat: .4, clearcoatRoughness: .2, envMapIntensity: .12, transparent: true, opacity: .94, side: THREE.DoubleSide }));
-  water.rotation.x = -Math.PI / 2; water.position.y = .1; scene.add(water); water.userData.base = Float32Array.from(water.geometry.attributes.position.array);
+  // water ring around the lake island: a ripple shader (see mkWater)
+  const lake = mkWater(scene), water = lake.m;
   const env = environment(scene, renderer, tex), composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera)); const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .75, .5, .82); composer.addPass(bloom); composer.addPass(new OutputPass());
   const pickable = [], labels = document.createElement('div'); labels.className = 'dwl';
-  W = { renderer, composer, env, strips: stripTex(), scene, camera, controls, tex, water, core, pickable, labels, src: new Map(), tab: new Map(), drones: new Map(), streams: [], links: [], key: '', t0: performance.now(), last: 0, sync: 0, fly: null, tour: null, hover: null, sel: null, showLabels: true, keys: {}, gl: {} };
+  W = { lake, renderer, composer, env, strips: stripTex(), scene, camera, controls, tex, water, core, pickable, labels, src: new Map(), tab: new Map(), drones: new Map(), streams: [], links: [], key: '', t0: performance.now(), last: 0, sync: 0, fly: null, tour: null, hover: null, sel: null, showLabels: true, keys: {}, gl: {} };
   W.game = rpg({ deck: 'data', noun: 'Lakewalker', hue: '#8fd8ff', size: 1.1, reach: 10, scaleRef: 60, scene, camera, controls, get container() { return W.container; },
     sim: () => ({ M: G().M, SC: G().SC, hint: () => window.DataSim.hint && window.DataSim.hint() }), clamp: p => { p.y = Math.max(p.y, 3); return p; },
     inspect: o => select({ kind: o.kind, id: o.id }, true), selected: () => W.sel, focusPos: () => W.sel ? (W.sel.kind === 'src' ? W.sel.pos.clone().setY(W.sel.top) : W.sel.kind === 'tab' ? W.sel.pos.clone().setY(W.sel.pos.y + W.sel.h) : W.sel.g.position.clone()) : null,
@@ -63,12 +62,52 @@ function build() {
   el.addEventListener('pointermove', e => { const r = el.getBoundingClientRect(); mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); W.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, dirty: true }; });
   el.addEventListener('pointerleave', () => { W.mouse = null; setHover(null); });
   el.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; stopTour(); W.fly = null; });
-  el.addEventListener('pointerup', e => { if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return; ray.setFromCamera(mouse, camera); const h = ray.intersectObjects(pickable, false)[0]; select(h ? h.object.userData.ref : null, true); });
+  el.addEventListener('pointerup', e => { if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return; ray.setFromCamera(mouse, camera); const h = ray.intersectObjects(pickable, false)[0]; if (!h) { const wh = ray.intersectObject(W.water, false)[0]; if (wh && inLake(wh.point.x, wh.point.z)) ripple(W.lake, wh.point.x, wh.point.z, 1.3); } select(h ? h.object.userData.ref : null, true); });
   controls.addEventListener('start', () => { controls.autoRotate = false; });
   addEventListener('keydown', e => { if (!W.container || !W.container.isConnected || !W.container.offsetParent || /INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return; const k = e.key.toLowerCase(); if ('wasd'.includes(k) || k.startsWith('arrow')) { W.keys[k] = true; controls.autoRotate = false; stopTour(); e.preventDefault(); } if (k === 'escape') select(null); });
   addEventListener('keyup', e => { W.keys[e.key.toLowerCase()] = false; });
   W.pick = () => { if (!W.mouse || !W.mouse.dirty) return; W.mouse.dirty = false; ray.setFromCamera(mouse, camera); const h = ray.intersectObjects(pickable, false)[0]; setHover(h ? h.object.userData.ref : null); };
 }
+
+// ------------------------------------------------------------------ water: ripple trains from drops, Fresnel reflection, crest highlights
+const RIPN = 32;
+const WAVE = `uniform float t; uniform vec4 rip[${RIPN}];
+  // height and gradient of the lake at world (x,z): gentle wind chop plus ripple trains (a leading front with trailing rings) from every drop
+  vec3 wave(vec2 x){ float h = 0.; vec2 g = vec2(0.);
+    const int NW = 4; vec3 W[NW]; W[0] = vec3(.8, .6, .9); W[1] = vec3(-.5, .85, 1.3); W[2] = vec3(.2, -1., 2.1); W[3] = vec3(-.9, -.3, 3.2);
+    for (int i = 0; i < NW; i++) { vec2 d = normalize(W[i].xy); float k = W[i].z, a = .018/k, ph = dot(d, x)*k + t*sqrt(9.8*k)*.55; h += a*sin(ph); g += a*k*cos(ph)*d; }
+    for (int i = 0; i < ${RIPN}; i++) { vec4 r = rip[i]; float age = t - r.z; if (r.w <= 0. || age < 0. || age > 12.) continue;
+      vec2 dv = x - r.xy; float d = length(dv) + 1e-4, c = 2.6, front = c*age, k = 5.2 - min(2.4, age*.45), s = d - front;
+      float env = exp(-s*s/(.5 + age*1.6))*(1. - smoothstep(0., .9, s))*exp(-age*.32)/sqrt(1. + d*.35), A = r.w*env*.16, ph = k*s;
+      h += A*sin(ph); g += A*k*cos(ph)*(dv/d); }
+    return vec3(h, g); }`;
+const WATER_V = `${WAVE} varying vec3 vW; void main(){ vec4 wp = modelMatrix*vec4(position, 1.); wp.y += wave(wp.xz).x; vW = wp.xyz; gl_Position = projectionMatrix*viewMatrix*wp; }`;
+const WATER_F = `${WAVE} uniform vec3 sunD; uniform vec3 core; varying vec3 vW;
+  void main(){ vec3 w = wave(vW.xz); vec3 n = normalize(vec3(-w.y*1.6, 1., -w.z*1.6)), V = normalize(cameraPosition - vW), R = reflect(-V, n);
+    float mu = max(dot(n, V), 0.), F = .04 + .96*pow(1. - mu, 5.);
+    vec3 sky = mix(vec3(.05,.2,.38), vec3(.003,.015,.04), smoothstep(0., .6, R.y)) + vec3(.35,.6,.85)*pow(max(0., 1. - abs(R.y - .1)*3.5), 4.)*.3;
+    vec3 deep = mix(vec3(.0,.02,.06), vec3(.004,.08,.18), smoothstep(36., 50., length(vW.xz))), body = deep*(.6 + .4*mu);
+    vec3 col = mix(body, sky, F);
+    vec3 L1 = normalize(sunD), L2 = normalize(core - vW); float s1 = pow(max(dot(R, L1), 0.), 380.), s2 = pow(max(dot(R, L2), 0.), 120.);
+    float sl = length(w.yz), rim = smoothstep(.06, .45, sl), under = smoothstep(.05, .3, sl)*step(0., -w.x);
+    col += vec3(1.,.93,.8)*s1*1.6 + vec3(.6,.95,1.)*s2*1.1 + vec3(.55,.85,1.)*rim*(.25 + .75*pow(1. - mu, 2.))*.9 - body*under*.35;
+    col += vec3(.05,.3,.5)*clamp(w.x*6., 0., 1.)*.3; gl_FragColor = vec4(col, 1.); }`;
+function mkWater(scene) { const geo = new THREE.RingGeometry(35.6, 52.6, 360, 96), rip = Array.from({ length: RIPN }, () => new THREE.Vector4(0, 0, -99, 0));
+  const mat = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, rip: { value: rip }, sunD: { value: new THREE.Vector3(-120, 90, -160) }, core: { value: new THREE.Vector3(0, 16, 0) } }, vertexShader: WATER_V, fragmentShader: WATER_F });
+  const m = new THREE.Mesh(geo, mat); m.rotation.x = -Math.PI / 2; m.position.y = .1; scene.add(m);
+  const dg = new THREE.SphereGeometry(.18, 20, 14), dm = new THREE.MeshPhysicalMaterial({ color: '#cfefff', roughness: 0, metalness: 0, transmission: .9, thickness: .4, ior: 1.33, emissive: '#5fb7d6', emissiveIntensity: .25 });
+  const drops = Array.from({ length: 8 }, () => { const d = new THREE.Mesh(dg, dm); d.visible = false; scene.add(d); return { m: d, on: false }; });
+  const jg = new THREE.CylinderGeometry(.05, .14, 1, 12, 1, true); jg.translate(0, .5, 0); const jets = Array.from({ length: 8 }, () => { const j = new THREE.Mesh(jg, dm); j.visible = false; scene.add(j); return { m: j, on: false }; });
+  return { m, mat, rip, ri: 0, drops, jets, acc: 0, fallAcc: 0, wake: 0 }; }
+function ripple(Wt, x, z, a) { const r = Wt.rip[Wt.ri]; r.set(x, z, Wt.mat.uniforms.t.value, a); Wt.ri = (Wt.ri + 1) % RIPN;
+  const j = Wt.jets.find(q => !q.on); if (j && a > .6) { j.on = true; j.age = 0; j.m.position.set(x, .1, z); j.m.visible = true; } }
+function inLake(x, z) { const r = Math.hypot(x, z); return r > 37 && r < 51.5; }
+function waterFrame(Wt, dt, t, falls, ship) { if (!Wt) return; if (Wt.freeze != null) { Wt.mat.uniforms.t.value = Wt.freeze; return; } Wt.mat.uniforms.t.value = t;
+  Wt.acc += dt; if (Wt.acc > .9 + Math.random() * .8) { Wt.acc = 0; const d = Wt.drops.find(q => !q.on); if (d) { const a = Math.random() * Math.PI * 2, r = 38 + Math.random() * 13; d.on = true; d.v = 0; d.m.position.set(Math.cos(a) * r, 7 + Math.random() * 3, Math.sin(a) * r); d.m.visible = true; } }
+  for (const d of Wt.drops) { if (!d.on) continue; d.v += 9.8 * dt; d.m.position.y -= d.v * dt; d.m.scale.set(1, 1 + Math.min(.6, d.v * .05), 1); if (d.m.position.y <= .15) { d.on = false; d.m.visible = false; ripple(Wt, d.m.position.x, d.m.position.z, 1); } }
+  for (const j of Wt.jets) { if (!j.on) continue; j.age += dt; const k = j.age / .7; if (k >= 1) { j.on = false; j.m.visible = false; continue; } j.m.scale.set(1, Math.sin(Math.PI * k) * 1.6, 1); }
+  Wt.fallAcc += dt; if (Wt.fallAcc > .45 && falls && falls.length) { Wt.fallAcc = 0; const f = falls.filter(x => x.bot < .5); if (f.length) { const q = f[Math.floor(Math.random() * f.length)], r = q.r + 1.4; ripple(Wt, Math.cos(q.a) * r, Math.sin(q.a) * r, .45); } }
+  if (ship) { Wt.wake += dt; const p = ship.position; if (Wt.wake > .22 && p.y < 8 && inLake(p.x, p.z) && (!Wt.lastShip || Wt.lastShip.distanceTo(p) > .4)) { Wt.wake = 0; ripple(Wt, p.x, p.z, .55); Wt.lastShip = p.clone(); } } }
 
 // ------------------------------------------------------------------ the terraformed world around the lake
 const GLN = `vec3 h3(vec3 p){ p = vec3(dot(p,vec3(127.1,311.7,74.7)), dot(p,vec3(269.5,183.3,246.1)), dot(p,vec3(113.5,271.9,124.6))); return -1.+2.*fract(sin(p)*43758.5453); }
@@ -104,7 +143,7 @@ function environment(scene, renderer, tex) {
   const ringG = new THREE.RingGeometry(190, 330, 256, 1), rp = ringG.attributes.position, uv = ringG.attributes.uv; for (let i = 0; i < rp.count; i++) uv.setXY(i, (Math.hypot(rp.getX(i), rp.getY(i)) - 190) / 140, 0);
   const ring = new THREE.Mesh(ringG, new THREE.ShaderMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: false,
     vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader: 'varying vec2 vU; void main(){ float r = vU.x; float a = (.35+.35*sin(r*90.)+.3*sin(r*23.+1.))*smoothstep(0.,.08,r)*smoothstep(1.,.85,r)*(r>.55&&r<.6?.15:1.); gl_FragColor = vec4(vec3(.75,.68,.6)*a*.55, a*.55); }' }));
+    fragmentShader: 'varying vec2 vU; void main(){ float r = vU.x; float a = (.35+.35*sin(r*90.)+.3*sin(r*23.+1.))*smoothstep(0.,.08,r)*(1. - smoothstep(.85, 1., r))*(r>.55&&r<.6?.15:1.); gl_FragColor = vec4(vec3(.75,.68,.6)*a*.55, a*.55); }' }));
   ring.position.copy(planet.position); ring.rotation.set(Math.PI / 2 - .3, .25, .35); scene.add(ring);
   // terraformed ground: the lake sits on a plateau, the source islands float over a misty basin, ridged ranges beyond
   const geo = new THREE.PlaneGeometry(1100, 1100, 360, 360); geo.rotateX(-Math.PI / 2); const gp = geo.attributes.position, cols = new Float32Array(gp.count * 3);
@@ -117,8 +156,8 @@ function environment(scene, renderer, tex) {
   const gm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, metalness: .05, envMapIntensity: .25 });
   gm.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      float rr = length(vWp.xz), cl = abs(fract(vWp.y*.22)-.5)*2.; totalEmissiveRadiance += vec3(.06,.7,.85)*smoothstep(.09,.0,cl)*.5*smoothstep(62.,110.,rr)*(1.-smoothstep(330.,520.,rr));
-      float fld = abs(fract(rr*.18)-.5)*2.; totalEmissiveRadiance += vec3(.05,.35,.3)*smoothstep(.06,0.,fld)*.35*step(rr,52.5)*step(36.,rr);`); };
+      float rr = length(vWp.xz), cl = abs(fract(vWp.y*.22)-.5)*2.; totalEmissiveRadiance += vec3(.06,.7,.85)*(1. - smoothstep(.0, .09, cl))*.5*smoothstep(62.,110.,rr)*(1.-smoothstep(330.,520.,rr));
+      float fld = abs(fract(rr*.18)-.5)*2.; totalEmissiveRadiance += vec3(.05,.35,.3)*(1. - smoothstep(0., .06, fld))*.35*step(rr,52.5)*step(36.,rr);`); };
   const ground = new THREE.Mesh(geo, gm); ground.position.y = -.01; scene.add(ground);
   // the mist basin under the floating islands
   const MN = 2600, mp = new Float32Array(MN * 3), ms = []; for (let i = 0; i < MN; i++) { const a = Math.random() * Math.PI * 2, r = 62 + Math.random() * 80; ms.push({ a, r, y: -9 + Math.random() * 6, s: (.01 + Math.random() * .02) * (Math.random() < .5 ? 1 : -1) }); }
@@ -274,7 +313,7 @@ function frame() {
   const M = G().M, run = M.running ? 1 : .25;
   envFrame(W.env, dt, t);
   // water
-  const pa = W.water.geometry.attributes.position, b = W.water.userData.base; for (let i = 0; i < pa.count; i++) { const x = b[i * 3], y = b[i * 3 + 1]; pa.array[i * 3 + 2] = Math.sin(x * .22 + t * 1.3) * .22 + Math.cos(y * .19 + t * 1.1) * .2; } pa.needsUpdate = true;
+  waterFrame(W.lake, dt, t, W.env && W.env.falls, W.game && W.game.ship);
   // sources
   for (const o of W.src.values()) { o.body.rotation.y += dt * (o.st === 'paused' ? .05 : .45); o.body.position.y = o.top + Math.sin(t * 1.1 + hash(o.id) * 6) * .35;
     const pulse = o.bad ? .5 + .5 * Math.sin(t * 6) : o.warn ? .5 + .5 * Math.sin(t * 3) : 0; o.halo.material.opacity = .38 + pulse * .45; o.halo.scale.setScalar(10 + pulse * 5); o.ring.material.opacity = o.bad ? .25 + .5 * pulse : o.warn ? .15 * pulse : 0;
@@ -374,4 +413,4 @@ export function mount(container) {
   if (W.game) W.game.mount(ui); W.key = ''; W.sync = 0; W.last = performance.now(); if (W.sel) card(); if (!W.raf) W.raf = requestAnimationFrame(frame);
 }
 export const api = { select: (kind, id) => W && select({ kind, id }, true), overview: () => W && overview(), get state() { return W && { src: W.src.size, tab: W.tab.size, drones: W.drones.size, sel: W.sel && W.sel.id, hover: W.hover && W.hover.id, cam: W.camera.position.toArray().map(v => +v.toFixed(1)) }; } };
-window.DataWorld = { mount, ...api };
+window.DataWorld = { mount, ...api, W: () => W, ripple: (x, z, a = 1) => ripple(W.lake, x, z, a) };
