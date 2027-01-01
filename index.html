@@ -813,8 +813,8 @@ a{color:var(--hud)}
 /* panels breathe in */
 .sp[open]>.spb{animation:spIn .38s var(--ease)}
 @keyframes spIn{from{opacity:0;transform:translateY(-6px);filter:blur(2px)}to{opacity:1;transform:none;filter:none}}
-.insp .ib{animation:spIn .3s var(--ease)}
-@media (prefers-reduced-motion:reduce){.sp[open]>.spb,.insp .ib{animation:none}}
+.insp .ib.anim{animation:spIn .3s var(--ease)}
+@media (prefers-reduced-motion:reduce){.sp[open]>.spb,.insp .ib.anim{animation:none}}
 
 .insp .crumb{color:var(--mute)}
 .insp .crumb button,.insp .crumb button:hover{background:none!important;border:0!important;box-shadow:none!important;color:var(--hud)!important;text-decoration:none;font-family:var(--hf)!important;letter-spacing:.06em}

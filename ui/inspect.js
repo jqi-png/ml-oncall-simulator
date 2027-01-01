@@ -101,8 +101,10 @@
     const v = view(S, cur) || viewNone(S);
     const keep = el.querySelector('.ib') ? el.querySelector('.ib').scrollTop : 0, same = el.dataset.id === (cur || '');
     el.classList.toggle('min', collapsed);
-    el.innerHTML = `<div class="ih"><div style="flex:1;min-width:0"><div class="kind">${esc(v.kind)}</div><h3>${esc(v.title)}</h3><div style="margin-top:4px">${chip(v.st)}</div></div><button data-min aria-expanded="${!collapsed}" title="Collapse the inspector">${collapsed ? 'Show' : 'Hide'}</button>${cur ? '<button data-go="" title="Clear the selection">Clear</button>' : ''}</div>
+    const html = `<div class="ih"><div style="flex:1;min-width:0"><div class="kind">${esc(v.kind)}</div><h3>${esc(v.title)}</h3><div style="margin-top:4px">${chip(v.st)}</div></div><button data-min aria-expanded="${!collapsed}" title="Collapse the inspector">${collapsed ? 'Show' : 'Hide'}</button>${cur ? '<button data-go="" title="Clear the selection">Clear</button>' : ''}</div>
       ${collapsed ? '' : (v.crumb ? crumbs(S, v.crumb) : '') + `<div class="ib">${note ? `<p class="done" role="status">${esc(note)}</p>` : ''}${v.body}</div>`}`;
+    if (same && el._h === html) return; el._h = html; el.innerHTML = html;
+    if (!same && el.querySelector('.ib')) el.querySelector('.ib').classList.add('anim');
     el.dataset.id = cur || '';
 
     if (same && el.querySelector('.ib')) el.querySelector('.ib').scrollTop = keep;
