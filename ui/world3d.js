@@ -34,7 +34,7 @@ export function createWorld(o) {
   W.add = obj => { W.objs.push(obj); if (obj.hit) { obj.hit.userData.obj = obj; W.hits.push(obj.hit); } return obj; };
   W.remove = pred => { W.objs = W.objs.filter(x => { if (!pred(x)) return true; if (x.hit) W.hits.splice(W.hits.indexOf(x.hit), 1); if (x.lab) dropLab(x.lab); if (x.root) x.root.removeFromParent(); if (W.sel === x) W.select(null); if (W.hover === x) W.hover = null; return false; }); };
   W.find = (kind, id) => W.objs.find(x => x.ref.kind === kind && x.ref.id === id);
-  W.label = (cls, text, pos, opt = {}) => { const d = document.createElement('div'); d.className = 'dwlab ' + cls; d.textContent = text; labels.append(d); const L = { el: d, pos, on: false, far: opt.far || 150, when: opt.when || (() => W.showLabels), hot: opt.hot || (() => false) }; W.labs.push(L); return L; };
+  W.label = (cls, text, pos, opt = {}) => { const d = document.createElement('div'); d.className = 'dwlab ' + cls; d.textContent = text; labels.append(d); const L = { el: d, pos, occ: opt.occ, on: false, far: opt.far || 150, when: opt.when || (() => W.showLabels), hot: opt.hot || (() => false) }; W.labs.push(L); return L; };
   const dropLab = L => { L.el.remove(); W.labs.splice(W.labs.indexOf(L), 1); };
   W.dropLab = dropLab;
   W.onFrame = f => W.frames.push(f);
@@ -72,7 +72,7 @@ export function createWorld(o) {
     controls.update(); if (W.game) W.game.frame(dt); if (W.mouse && W.mouse.dirty) { W.mouse.dirty = false; setHover(hitAt()); }
     if (composer) composer.render(); else renderer.render(scene, camera);
     const w = W.container.clientWidth, h = W.container.clientHeight;
-    for (const L of W.labs) { const hot = L.hot(), force = L.obj && (L.obj === W.hover || L.obj === W.sel), on = force || L.when() || hot;
+    for (const L of W.labs) { const hot = L.hot(), force = L.obj && (L.obj === W.hover || L.obj === W.sel), on = (force || L.when() || hot) && !(L.occ && L.occ());
       if (!on) { if (L.on) { L.el.style.opacity = 0; L.on = false; } continue; } v.copy(L.pos).project(camera); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) { if (L.on) { L.el.style.opacity = 0; L.on = false; } continue; }
       const d = camera.position.distanceTo(L.pos), op = force ? 1 : Math.max(0, Math.min(1, 1.6 - d / L.far)); L.el.style.transform = `translate(${((v.x * .5 + .5) * w).toFixed(1)}px,${((-v.y * .5 + .5) * h).toFixed(1)}px) translate(-50%,-100%)`; L.el.style.opacity = op.toFixed(2); L.el.classList.toggle('hot', !!hot); L.on = true; }
   }

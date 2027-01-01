@@ -22,6 +22,14 @@ const REG = [['models', 'Serving model', 'Models', 14, 0, 'The production fraud 
   ['lake', 'Data lake', 'Data lake', -46, 22, 'Raw, curated and gold tables, checkpoints.'],
   ['llm', 'LLM serving', 'LLM', 42, 48, 'The MoE assistant model and its serving pool.'],
   ['compute', 'Compute & fleets', 'Compute & fleets', -4, 112, 'GPU pools, quotas and the scheduler.']];
+const SPREAD = { models: [12, 0], train: [-24, 72], hpo: [44, -78], feat: [-34, -52], ingest: [-6, -128], lake: [-50, 150], llm: [46, 104], compute: [8, -176] };
+const LAYOUT_KEY = 'area16-sun-layout', layoutOf = () => { try { return localStorage.getItem(LAYOUT_KEY) || 'spread'; } catch (e) { return 'spread'; } };
+function relayout(mode) { W.layout = mode; try { localStorage.setItem(LAYOUT_KEY, mode); } catch (e) { }
+  REG.forEach(([id, , , lat, lon], k) => { const r = W.regs.find(x => x.ref.id === id); if (!r) return; const [la, lo] = mode === 'spread' ? SPREAD[id] : [lat, lon];
+    r.d.copy(dirOf(la, lo)); r.root.position.copy(r.d).multiplyScalar(R + .05); r.root.lookAt(r.d.clone().multiplyScalar(R * 2)); if (r.lab) r.lab.pos.copy(r.d).multiplyScalar(R + 5.5); if (k < 8) W.sunMat.uniforms.spots.value[k].set(r.d.x, r.d.y, r.d.z, r.bad ? 1 : 0); });
+  for (const a of W.arcs) if (a.on) { a.on = false; a.dead = true; a.hit.visible = false; W.remove(x => x.arc === a); }
+  W.trialArc.clear(); W.rankArc.clear(); W.zonesKey = null; W.feed = [];
+  if (W.ui) W.ui.querySelectorAll('[data-wfn=layout]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.arg === mode))); }
 const TAB = { models: 'models', train: 'train', hpo: 'hpo', feat: 'feat', ingest: 'ingest', lake: 'lake', llm: 'llm', compute: 'compute' };
 const dirOf = (lat, lon) => { const a = lat * Math.PI / 180, b = lon * Math.PI / 180; return new THREE.Vector3(Math.cos(a) * Math.sin(b), Math.sin(a), Math.cos(a) * Math.cos(b)); };
 const radial = (n, h, d) => { const u = n.clone().normalize(), side = new THREE.Vector3(0, 1, 0).cross(u); if (side.lengthSq() < .01) side.set(1, 0, 0); side.normalize(); return { q: u.clone().multiplyScalar(h), p: u.clone().multiplyScalar(h + d).addScaledVector(side, d * .35).addScaledVector(new THREE.Vector3(0, 1, 0), d * .2) }; };
@@ -34,21 +42,42 @@ const NOISE = `vec3 h3(vec3 p){ p = vec3(dot(p,vec3(127.1,311.7,74.7)), dot(p,ve
     mix(mix(dot(h3(i+vec3(0,0,1)),f-vec3(0,0,1)),dot(h3(i+vec3(1,0,1)),f-vec3(1,0,1)),u.x),mix(dot(h3(i+vec3(0,1,1)),f-vec3(0,1,1)),dot(h3(i+vec3(1,1,1)),f-vec3(1,1,1)),u.x),u.y),u.z); }
   float fbm(vec3 p){ float s=0., a=.5; for(int i=0;i<6;i++){ s+=a*n3(p); p=p*2.02+vec3(1.7,-3.1,2.3); a*=.5; } return s; }
   float hash12(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q, q.yzx+33.33); return fract((q.x+q.y)*q.z); }`;
+// Photosphere with light physics: granulation and spots set a temperature field; colour is the Planck blackbody ratio
+// against the 5772 K photosphere at three wavelengths; limb darkening is a per-channel quadratic law in mu against the
+// locally tilted surface; spots are Wilson depressions (parallax + normals) with Evershed-flowing penumbral filaments.
+const behind = d => { const c = W.camera.position, l = c.length(); return d.dot(c) / l < R / l + .05 - 0; };
 const SUN_F = `uniform float t; uniform float heat; uniform vec4 spots[8]; varying vec3 vP; varying vec3 vN; varying vec3 vV; ${NOISE}
-  void main(){ vec3 p = normalize(vP), q = p*2.1;
+  const float T0 = 5772.;
+  vec3 planck(float T){ vec3 lam = vec3(640e-9, 545e-9, 455e-9), x = .014388/(lam*T), x0 = .014388/(lam*T0); return (exp(x0)-1.)/(exp(x)-1.); }
+  float spotField(vec3 p, out float um, out float pen, out float fil, out float fac, out float bad){ float D = 0.; um = 0.; pen = 0.; fil = .5; fac = 0.; bad = 0.;
+    for (int k = 0; k < 8; k++) { vec3 d = spots[k].xyz; float c = dot(p, d); if (c < .85) continue; float a = acos(clamp(c, -1., 1.)), fk = float(k);
+      vec3 tg = p - d*c, ax = normalize(cross(d, vec3(0.,1.,.001))), ay = cross(d, ax); float th = atan(dot(tg, ay), dot(tg, ax)), sz = .8 + .4*fract(sin(fk*12.9898)*43758.5453);
+      float ur = (.072 + .016*n3(vec3(cos(th)*1.4, sin(th)*1.4, fk*7.1 + t*.02)))*sz, pr = (.165 + .026*n3(vec3(cos(th)*2.3, sin(th)*2.3, fk*3.3)))*sz;
+      float u = 1. - smoothstep(ur*.82, ur*1.12, a), pn = (1. - smoothstep(pr*.88, pr*1.06, a))*(1. - u);
+      float f = n3(vec3(cos(th)*34., sin(th)*34., a*16. - t*.22 + fk))*.65 + n3(vec3(cos(th)*80., sin(th)*80., a*34. - t*.35))*.35;
+      float dep = max(u, pn*clamp(1. - (a - ur)/(pr - ur), 0., 1.)*.6); D = max(D, dep); um = max(um, u); if (pn > pen) { pen = pn; fil = f*.5 + .5; }
+      fac = max(fac, smoothstep(pr*2.6, pr*1.15, a)*(1. - smoothstep(pr*1.15, pr*.98, a))*(.6 + .4*n3(p*260. + fk)));
+      bad = max(bad, spots[k].w*smoothstep(pr*2.8, pr, a)); }
+    return D; }
+  void main(){ vec3 p = normalize(vP), V = normalize(cameraPosition - vP), q = p*2.1; float mu0 = max(dot(p, V), .03);
     vec3 w = vec3(fbm(q+vec3(1.7,9.2,t*.035)), fbm(q+vec3(8.3,2.8,-t*.03)), fbm(q+vec3(4.1,6.5,t*.025)));
     float sg = fbm(p*4.2 + w*1.8 + vec3(0., 0., t*.02));
-    float g1 = n3(p*70. + w*2.5 + vec3(0., t*.12, 0.))*.5+.5, g2 = n3(p*160. + w*5. - vec3(t*.2))*.5+.5, gran = smoothstep(.25,.85,g1)*.7 + g2*.3;
-    float v = .44 + .55*sg + .34*gran + smoothstep(.34,.64,sg)*.26 + heat*.18*sin(t*2.7+sg*9.);
-    float dark = 1., plage = 0.;
-    for (int k = 0; k < 8; k++) { vec3 d = spots[k].xyz; float c = dot(p, d); if (c < .9) continue; float a = acos(clamp(c, -1., 1.)); vec3 tg = normalize(p - d*c); vec3 ax = normalize(cross(d, vec3(0.,1.,.001))); float th = atan(dot(tg, cross(d, ax)), dot(tg, ax));
-      float fil = n3(vec3(cos(th)*9., sin(th)*9., a*50. + float(k)*3.1 + t*.05))*.5+.5, ur = .07 + .008*n3(vec3(cos(th)*1.5, sin(th)*1.5, float(k) + t*.1)), pr = .14 + .02*fil;
-      float um = 1.-smoothstep(ur-.012, ur+.01, a), pen = (1.-smoothstep(pr-.02, pr+.015, a))*(1.-um);
-      dark = min(dark, mix(1., .08, um) * mix(1., .42 + .3*fil, pen)); plage += smoothstep(pr+.08, pr, a)*(1.-smoothstep(pr, pr-.02, a))*(.35 + spots[k].w*1.4); }
-    vec3 col = mix(vec3(.38,.04,.0), vec3(1.,.33,.03), smoothstep(.15,.7,v)); col = mix(col, vec3(1.,.62,.16), smoothstep(.78,1.12,v)); col = mix(col, vec3(1.,.92,.72), smoothstep(1.15,1.6,v));
-    col *= dark; col += vec3(1.,.55,.2)*plage*.35;
-    float mu = max(dot(vN, vV), 0.); col *= .26 + .74*pow(mu,.5); col += vec3(1.,.38,.06)*pow(1.-mu,2.6)*.8; col *= .92;
-    col += (hash12(gl_FragCoord.xy + fract(t)*97.) - .5) * (3./255.); gl_FragColor = vec4(col,1.); }`;
+    float um, pen, fil, fac, bad, D = spotField(p, um, pen, fil, fac, bad);
+    // Wilson depression: march the view ray into the pit (depth exaggerated for visibility)
+    vec3 vt = V - p*dot(V, p), ps = p; if (D > 0.) for (int i = 0; i < 3; i++) { ps = normalize(p - vt*min(.006*D/mu0, .02)); D = spotField(ps, um, pen, fil, fac, bad); }
+    vec3 n = p; if (D > 0. || fac > 0.) { vec3 ax = normalize(cross(p, vec3(0.,1.,.001))), ay = cross(p, ax); float e = .002, a1, a2, a3, a4, a5;
+      float Dx = spotField(normalize(ps + ax*e), a1, a2, a3, a4, a5), Dy = spotField(normalize(ps + ay*e), a1, a2, a3, a4, a5); n = normalize(p + (ax*(Dx - D) + ay*(Dy - D))/e*.02); }
+    // temperature field
+    float g1 = n3(ps*70. + w*2.5 + vec3(0., t*.12, 0.))*.5+.5, g2 = n3(ps*170. + w*5. - vec3(t*.2))*.5+.5, gran = smoothstep(.25,.85,g1)*.7 + g2*.3;
+    float T = T0 + (gran - .5)*420. + (sg - .1)*220. + heat*70.*sin(t*2.7 + sg*9.);
+    T = mix(T, mix(4900., 5750., smoothstep(.25, .8, fil)), pen);
+    float dots = smoothstep(.62, .82, n3(ps*1100. + t*.05)); T = mix(T, 3850. + dots*750., um);
+    T += fac*(1. - mu0)*650. + bad*fac*420.;
+    // limb darkening against the tilted surface, per channel (stronger in blue)
+    float mu = clamp(dot(n, V), 0., 1.), m1 = 1. - mu; vec3 limb = max(vec3(0.), 1. - vec3(.40,.50,.64)*m1 - vec3(.20,.18,.14)*m1*m1);
+    vec3 col = vec3(1., .5, .16)*.82*planck(T)*limb;
+    col += vec3(1.,.36,.06)*pow(1. - mu0, 3.)*.55;
+    col += (hash12(gl_FragCoord.xy + fract(t)*97.) - .5)*(3./255.); gl_FragColor = vec4(col, 1.); }`;
 const SH_V = 'varying vec3 vN; varying vec3 vV; void main(){ vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }';
 const SH_F = 'uniform float a; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.-abs(dot(vN,vV)), 3.); gl_FragColor = vec4(vec3(.45,.9,1.)*f*a, f*a); }';
 const Hof = p => 1.2 + 26 * Math.sqrt(p);
@@ -63,6 +92,7 @@ const COR_F = `uniform float t; uniform float rs; uniform float heat; varying ve
 function build() {
   W = createWorld({ id: 'mlw', title: 'Fraud model · live sun', bg: '#030208', exposure: 1.15, bloom: { strength: .85, radius: .6, threshold: .86 }, home: { p: new THREE.Vector3(0, 22, 92), q: new THREE.Vector3(0, 2, 0) }, minD: 30, maxD: 420, spin: .25, freeFly: true, moveSpeed: 35,
     find: 'Find a region', panel: true, card, tip, fn: panelFn,
+    buttons: '<button type="button" class="sm" data-wfn="layout" data-arg="spread" title="Spread the regions over the whole sphere">Whole sphere</button><button type="button" class="sm" data-wfn="layout" data-arg="face" title="Put every region on the side facing you, for screenshots">Facing view</button>',
     legend: Object.entries(OUT).map(([k, o]) => `<span><i class="p" style="background:${o.c}"></i>${o.n}</span>`).join('') + '<span>height = fraud probability</span>',
     help: 'Drag to orbit · scroll to zoom · W A S D to fly your ship · E inspect · F scan · click a flare to investigate the outcome, a sunspot for its subsystem',
     rpg: { deck: 'ml', noun: 'Heliophysicist', hue: '#ffd28a', size: 1.2, reach: 11, scaleRef: 70, sim: () => ({ M: M(), SC: S().SC, hint: () => S().hint() }),
@@ -106,7 +136,7 @@ function build() {
     const ring = new THREE.Mesh(new THREE.RingGeometry(4.6, 4.75, 160), new THREE.MeshBasicMaterial({ color: '#ffd28a', transparent: true, opacity: .3, depthWrite: false })); const halo = glow(tex, '#ff3b3b', 16, 0); halo.position.z = 1.5; root.add(ring, halo);
     const hit = new THREE.Mesh(new THREE.SphereGeometry(4.6, 10, 8), hitMat); root.add(hit);
     const o = W.add({ ref: { kind: 'reg', id }, name, tabName, does, d, root, hit, ring, halo, bad: false, focus: () => radial(d, R, 48) });
-    o.lab = W.label('src', name, d.clone().multiplyScalar(R + 5.5), { far: 220, hot: () => o.bad }); o.lab.obj = o; return o; });
+    o.lab = W.label('src', name, d.clone().multiplyScalar(R + 5.5), { occ: () => behind(d), far: 220, hot: () => o.bad }); o.lab.obj = o; return o; });
   Object.assign(W, { sun, sunMat, corMat, cor, feet, burst, bursts: Array.from({ length: BN }, () => ({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), c: new THREE.Color(), age: 0, life: 1 })), corona, arcs, cloud, wind, wv, regs, filt: { tp: true, fp: true, fn: true, tn: true }, spawnAcc: 0, trialArc: new Map(), rankArc: new Map(), sync: 0 });
   W.sunMat.uniforms.spots.value.forEach((v, k) => { const r = regs[k]; if (r) v.set(r.d.x, r.d.y, r.d.z, 0); });
   const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96), new THREE.ShaderMaterial({ uniforms: { a: { value: .5 } }, vertexShader: SH_V, fragmentShader: SH_F, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); scene.add(shell);
@@ -116,7 +146,7 @@ function build() {
 function zonesFor(cols) { if (W.zonesKey === cols.join()) return; W.zonesKey = cols.join(); W.zones.forEach(z => { z.g.removeFromParent(); W.dropLab(z.lab); }); W.zones = [];
   const d0 = W.regs[0].d, ax = new THREE.Vector3(0, 1, 0).cross(d0).normalize(), ay = d0.clone().cross(ax).normalize(), n = Math.min(8, cols.length);
   for (let j = 0; j < n; j++) { const a = j / n * Math.PI * 2, d = d0.clone().addScaledVector(ax, Math.cos(a) * .32).addScaledVector(ay, Math.sin(a) * .32).normalize(), g = glow(W.tex, '#ffe3a8', 5, 0); g.position.copy(d).multiplyScalar(R + .4); W.scene.add(g);
-    W.zones.push({ j, col: cols[j], d, g, heat: 0, lab: W.label('tab', cols[j], d.clone().multiplyScalar(R + 1.6), { far: 120 }) }); } }
+    W.zones.push({ j, col: cols[j], d, g, heat: 0, lab: W.label('tab', cols[j], d.clone().multiplyScalar(R + 1.6), { far: 120, occ: () => behind(d) }) }); } }
 
 // ---------------------------------------------------------------- data
 function live() { const L = M().live.last; if (!L || !L.p) return null; const F = L.sv || L.f; return { p: L.p, y: F.y, X: F.X, cols: F.cols, thr: M().thr }; }
@@ -184,7 +214,7 @@ function frame(dt, t, now) {
 }
 function syncSlow() { const m = M(), b = W.deck.badge || (() => false); let bad = 0; for (const r of W.regs) { r.bad = !!b(TAB[r.ref.id]); bad += r.bad; }
   W.sunMat.uniforms.heat.value = W.regs[0].bad ? 1 : 0; W.regs.forEach((r, k) => { if (k < 8) W.sunMat.uniforms.spots.value[k].w = r.bad ? 1 : 0; });
-  { const rr = R + .2 + Hof(m.thr || .1); W.shell.scale.setScalar(rr); W.shellLab.pos.copy(W.regs[0].d).multiplyScalar(rr + 1.5); W.shellLab.el.textContent = `alert threshold · p ≥ ${(m.thr || 0).toFixed(3)}`; } syncLoops(); panel(); if (W.sel) W.card();
+  { const rr = R + .2 + Hof(m.thr || .1); W.shell.scale.setScalar(rr); W.shellLab.pos.set(0, rr + 1.2, 0); W.shellLab.el.textContent = `alert threshold · p ≥ ${(m.thr || 0).toFixed(3)}`; } syncLoops(); panel(); if (W.sel) W.card();
   const sc = m.scen && S().SC[m.scen], st = stats(); W.status(sc && !m.resolved ? `<b class="tr">PAGE · ${esc(sc.name)}</b> ${bad} region${bad === 1 ? '' : 's'} flaring` : `${m.prod} serving · ${st ? st.n.toLocaleString('en-US') : 0} live outcomes · ${bad ? bad + ' region' + (bad === 1 ? '' : 's') + ' flaring' : 'quiet sun'}`); }
 
 // ---------------------------------------------------------------- panel, tip, card
@@ -204,7 +234,7 @@ function panel() { const E = W.panelEl, st = stats(); if (!E || !st) return; con
       <dl><dt>Precision</dt><dd>${pc(prec)}</dd><dt>Recall</dt><dd>${pc(rec)}</dd><dt>AUC</dt><dd>${isFinite(last(m.live.auc)) ? last(m.live.auc).toFixed(3) : '—'}</dd><dt>ECE</dt><dd>${pc(last(m.live.ece), 2)}</dd><dd class="dwsub" style="grid-column:1/-1">Dots on the diagonal mean a flare's height is an honest probability.</dd></dl></div>`;
   const feed = W.feed.length ? `<div class="dwph" style="margin-top:8px"><b>Latest eruptions</b><span>the zone it rose from</span></div><div class="dwfeed">${W.feed.map(f => `<button type="button" class="dwfi" data-wsel="flare:${f.i}"><i style="background:${OUT[f.k].c}"></i><b>${cls(f.p)} ${f.p.toFixed(3)}</b> ${OUT[f.k].n}${f.drv ? ` · ${esc(f.drv)} ${f.dz >= 0 ? '+' : ''}${f.dz.toFixed(1)}σ` : ''}</button>`).join('')}</div>` : '';
   const h3 = h2 + feed; if (E.dataset.h !== h3) { E.innerHTML = h3; E.dataset.h = h3; } }
-function panelFn(fn, arg) { const st = stats(); if (fn === 'filt1') { for (const k in W.filt) W.filt[k] = k === arg; } if (fn === 'filt') { W.filt[arg] = !W.filt[arg]; if (!Object.values(W.filt).some(Boolean)) W.filt[arg] = true; }
+function panelFn(fn, arg) { if (fn === 'layout') { relayout(arg); if (arg === 'face') W.flyTo(new THREE.Vector3(0, 22, 92), new THREE.Vector3(0, 2, 0), 1200); return; } const st = stats(); if (fn === 'filt1') { for (const k in W.filt) W.filt[k] = k === arg; } if (fn === 'filt') { W.filt[arg] = !W.filt[arg]; if (!Object.values(W.filt).some(Boolean)) W.filt[arg] = true; }
   if (fn === 'band') { const i = +arg; W.band = i < 0 || !st || (W.band && W.band.i === i) ? null : Object.assign([10 ** (st.lo + i * -st.lo / st.bins), 10 ** (st.lo + (i + 1) * -st.lo / st.bins)], { i }); }
   W.arcs.forEach(a => { if (a.on && a.tx && (!W.filt[a.tx.k] || (W.band && (a.tx.p < W.band[0] || a.tx.p >= W.band[1])))) a.age = Math.max(a.age, a.life * .7); }); panel(); }
 function tip(o) { if (o.arc && o.arc.tx) { const x = o.arc.tx; return `<b>${cls(x.p)}-class flare · p = ${x.p < .001 ? x.p.toExponential(1) : x.p.toFixed(3)}</b><span>${OUT[x.k].n} · transaction ${x.i}${x.drv ? ` · driven by ${esc(x.drv)} (${x.dz >= 0 ? '+' : ''}${x.dz.toFixed(1)}σ)` : ''}</span>`; }
@@ -241,5 +271,5 @@ function regionLines(id, m) { const r = m.run, H = m.hpo;
   if (id === 'compute') { const f = m.fleet; return [['Pending pods', String(f.alloc ? f.alloc.pending : 0), f.alloc && f.alloc.pending ? 'st-warn' : ''], ['Train spot share', pc(f.pools['train-a100'].spot, 0)], ['Pools', Object.keys(f.pools).join(', ')]]; }
   return []; }
 
-export function mount(container, deck) { if (!W) build(); W.mount(container, deck); W.sync = 0; }
+export function mount(container, deck) { const first = !W; if (!W) build(); W.mount(container, deck); W.sync = 0; if (first) { W.ui = container; relayout(layoutOf()); } }
 window.MLWorld = { mount, get state() { return W && { arcs: W.arcs.filter(a => a.on).length, flares: W.arcs.filter(a => a.on && a.tx).length, trials: W.trialArc.size, ranks: W.rankArc.size, sel: W.sel && W.sel.ref, bad: W.regs.filter(r => r.bad).map(r => r.ref.id) }; }, select: (k, id) => W && W.select({ kind: k, id }, true), W: () => W };
