@@ -9,7 +9,7 @@
  * loops over theirs, and feature drift blows a solar wind. window.MLWorld = { mount }
  */
 import { THREE, createWorld, esc, hash, glow, stars } from '../ui/world3d.js';
-import { NOISE, PLASMA, coronaPlane, lensFlare } from '../ui/sunfx.js';
+import { NOISE, PLASMA, coronaPlane } from '../ui/sunfx.js';
 import { texSet, nebulaSky } from '../ui/texgen.js';
 
 const R = 24, PTS = 96, MAXA = 190, BN = 1200;
@@ -97,7 +97,7 @@ const Hof = p => 1.2 + 26 * Math.sqrt(p);
 function build() {
   W = createWorld({ id: 'mlw', title: 'Fraud model · live sun', bg: '#030208', exposure: 1.15, bloom: { strength: .85, radius: .6, threshold: .86 }, home: { p: new THREE.Vector3(0, 22, 92), q: new THREE.Vector3(0, 2, 0) }, minD: 30, maxD: 420, spin: .25, freeFly: true, moveSpeed: 35,
     find: 'Find a region', panel: true, card, tip, fn: panelFn,
-    buttons: '<button type="button" class="sm" data-wfn="lambda" data-arg="0" title="Visible light: the turbulent plasma photosphere, sunspot groups and the filament corona">Visible</button><button type="button" class="sm" data-wfn="lambda" data-arg="1" title="171 Å extreme ultraviolet: the corona">171 Å</button><button type="button" class="sm" data-wfn="lambda" data-arg="2" title="131 Å extreme ultraviolet: flaring plasma">131 Å</button><button type="button" class="sm" data-wfn="lens" title="Camera lens flare: starburst, halo and hexagonal aperture ghosts">Lens flare</button><button type="button" class="sm" data-wfn="layout" data-arg="spread" title="Spread the regions over the whole sphere">Whole sphere</button><button type="button" class="sm" data-wfn="layout" data-arg="face" title="Put every region on the side facing you, for screenshots">Facing view</button>',
+    buttons: '<button type="button" class="sm" data-wfn="lambda" data-arg="0" title="Visible light: the turbulent plasma photosphere, sunspot groups and the filament corona">Visible</button><button type="button" class="sm" data-wfn="lambda" data-arg="1" title="171 Å extreme ultraviolet: the corona">171 Å</button><button type="button" class="sm" data-wfn="lambda" data-arg="2" title="131 Å extreme ultraviolet: flaring plasma">131 Å</button><button type="button" class="sm" data-wfn="layout" data-arg="spread" title="Spread the regions over the whole sphere">Whole sphere</button><button type="button" class="sm" data-wfn="layout" data-arg="face" title="Put every region on the side facing you, for screenshots">Facing view</button>',
     legend: Object.entries(OUT).map(([k, o]) => `<span><i class="p" style="background:${o.c}"></i>${o.n}</span>`).join('') + '<span>height = fraud probability</span>',
     help: 'Drag to orbit · scroll to zoom · W A S D to fly your ship · E inspect · F scan · click a flare to investigate the outcome, a sunspot for its subsystem',
     rpg: { deck: 'ml', noun: 'Heliophysicist', hue: '#ffd28a', size: 1.2, reach: 11, scaleRef: 70, sim: () => ({ M: M(), SC: S().SC, hint: () => S().hint() }),
@@ -144,7 +144,7 @@ function build() {
   Object.assign(W, { sun, sunMat, corMat, cor, feet, burst, bursts: Array.from({ length: BN }, () => ({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), c: new THREE.Color(), age: 0, life: 1 })), corona, arcs, cloud, wind, wv, regs, filt: { tp: true, fp: true, fn: true, tn: true }, spawnAcc: 0, trialArc: new Map(), rankArc: new Map(), sync: 0 });
   W.sunMat.uniforms.spots.value.forEach((v, k) => { const r = regs[k]; if (r) v.set(r.d.x, r.d.y, r.d.z, 0); });
   const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96), new THREE.ShaderMaterial({ uniforms: { a: { value: .5 }, hx: { value: texSet('hex').map } }, vertexShader: SH_V, fragmentShader: SH_F, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); scene.add(shell);
-  Object.assign(W, { shell, zones: [], feed: [] }); W.lens = lensFlare(scene, { core: 260 }); W.cme = mkCME(scene, tex); try { W.lensOn = localStorage.getItem('area16-sun-lens') !== '0'; } catch (e) { W.lensOn = true; } W.shellLab = W.label('zone', 'alert threshold', new THREE.Vector3(), { far: 400 });
+  Object.assign(W, { shell, zones: [], feed: [] }); W.cme = mkCME(scene, tex); W.shellLab = W.label('zone', 'alert threshold', new THREE.Vector3(), { far: 400 });
   W.onFrame(frame);
 }
 function zonesFor(cols) { if (W.zonesKey === cols.join()) return; W.zonesKey = cols.join(); W.zones.forEach(z => { z.g.removeFromParent(); W.dropLab(z.lab); }); W.zones = [];
@@ -153,7 +153,7 @@ function zonesFor(cols) { if (W.zonesKey === cols.join()) return; W.zonesKey = c
     W.zones.push({ j, col: cols[j], d, g, heat: 0, lab: W.label('tab', cols[j], d.clone().multiplyScalar(R + 1.6), { far: 120, occ: () => behind(d) }) }); } }
 
 
-// ---------------------------------------------------------------- coronal mass ejections and the lens flare
+// ---------------------------------------------------------------- coronal mass ejections
 const CMEN = 5, CMEP = 360;
 function mkCME(scene, tex) { const n = CMEN * CMEP, p = new Float32Array(n * 3), c = new Float32Array(n * 3), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3));
   const pts = new THREE.Points(g, new THREE.PointsMaterial({ size: 1.5, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); pts.frustumCulled = false; scene.add(pts);
@@ -167,10 +167,6 @@ function cmeFrame(dt) { const C = W.cme; if (!C) return; const P = C.pts.geometr
     for (let j = 0; j < CMEP; j++) { const [x, y, f, w] = C.seeds[b + j]; q.copy(s.d).addScaledVector(s.ax, x * spread).addScaledVector(s.ay, y * spread).normalize().multiplyScalar(R + (rad - R) * f + Math.sin(w * 30 + s.age * 2) * .4);
       P.setXYZ(b + j, q.x, q.y, q.z); const br = fade * (f > .92 ? 1.1 : .35) * (.6 + .4 * w); Cc.setXYZ(b + j, col.r * br, col.g * br, col.b * br); } });
   P.needsUpdate = Cc.needsUpdate = true; }
-// the flare source sits just above the sub-camera point of the disc, so the sun itself never occludes it
-function lensFrame() { const L = W.lens; if (!L) return; const on = W.lensOn !== false && !W.lambda; if (!on) { L.set(0, 0); L.frame(W.camera); return; }
-  const c = W.camera.position, d = c.length(), k = Math.min(1, Math.max(0, (d - 45) / 150)); L.lf.position.copy(c).normalize().multiplyScalar(R + 1.2); L.set(.15 + .4 * k, .12 + .3 * k); L.frame(W.camera, W.renderer ? W.renderer.domElement.clientHeight || 900 : 900); }
-function setLens(on) { W.lensOn = on; try { localStorage.setItem('area16-sun-lens', on ? '1' : '0'); } catch (e) { } if (W.ui) W.ui.querySelectorAll('[data-wfn=lens]').forEach(b => b.setAttribute('aria-pressed', String(on))); }
 // ---------------------------------------------------------------- data
 function live() { const L = M().live.last; if (!L || !L.p) return null; const F = L.sv || L.f; return { p: L.p, y: F.y, X: F.X, cols: F.cols, thr: M().thr }; }
 const outOf = (p, y, thr) => p >= thr ? (y ? 'tp' : 'fp') : (y ? 'fn' : 'tn');
@@ -184,7 +180,20 @@ function stats() { const L = live(); if (!L) return null; if (W.statsFor === L.p
 // ---------------------------------------------------------------- arcs
 function setArc(a, foot, spread, H, c, life, ref, name) { if (a.ref) { W.remove(x => x.arc === a); if (a.ref.kind === 'trial') W.trialArc.delete('trial:' + a.ref.id); if (a.ref.kind === 'rank') W.rankArc.delete('rank:' + a.ref.id); } a.tx = a.tr = a.rk = null; const t = new THREE.Vector3().randomDirection().cross(foot).normalize();
   a.A.copy(foot).addScaledVector(t, spread).normalize().multiplyScalar(R); a.B.copy(foot).addScaledVector(t, -spread).normalize().multiplyScalar(R); a.up.copy(foot).normalize();
-  a.H = H; a.c.set(c); a.age = 0; a.life = life; a.on = true; a.ph = Math.random() * 6.28; a.burst = false; a.nrm = a.A.clone().sub(a.B).cross(a.up).normalize(); a.dead = false; a.ref = ref; a.name = name; a.hit.visible = true; return a; }
+  a.H = H; a.c.set(c); a.age = 0; a.life = life; a.on = true; a.ph = Math.random() * 6.28; a.burst = false; a.nrm = a.A.clone().sub(a.B).cross(a.up).normalize(); a.dead = false; a.ref = ref; a.name = name; a.hit.visible = true; dipole(a); return a; }
+// Loop geometry from magnetostatics: a coronal loop traces a field line of the region's bipole, modelled as a
+// horizontal dipole buried at depth D under the midpoint of the footpoints. A dipole field line obeys
+// rho = L sin^2(theta) (theta from the dipole axis); through footpoints +-w on the surface, L = rho0^3 / D^2 with
+// rho0 = sqrt(w^2 + D^2). D is solved so the apex height L - D equals the loop's height H (bisection; L - D falls
+// monotonically with D). Shear (non-potential, twisted field) bends the loop out of its plane into an S-shaped
+// sigmoid, the signature of a region about to flare; during a flare's impulsive phase reconnection above the loop
+// top pinches it into a cusp.
+function dipole(a) { const w = a.A.distanceTo(a.B) / 2 || .01, H = Math.max(.05, a.H), f = D => { const r0 = Math.hypot(w, D); return r0 * r0 * r0 / (D * D) - D - H; };
+  let lo = 1e-3, hi = 1e4; for (let i = 0; i < 60; i++) { const m = Math.sqrt(lo * hi); if (f(m) > 0) lo = m; else hi = m; } const D = Math.sqrt(lo * hi), r0 = Math.hypot(w, D);
+  a.dip = { w, D, L: r0 * r0 * r0 / (D * D), th0: Math.atan2(D, w) }; a.shear = (Math.random() < .5 ? -1 : 1) * (a.ref && a.ref.kind === 'flare' ? .35 + Math.random() * .35 : .1 + Math.random() * .15); }
+// point s in [0,1] along the field line -> chord position u in [0,1] and height h
+function fieldLine(a, s, out) { const d = a.dip, th = d.th0 + (Math.PI - 2 * d.th0) * s, sn = Math.sin(th), rho = d.L * sn * sn; out.u = (d.w - rho * Math.cos(th)) / (2 * d.w); out.h = Math.max(0, rho * sn - d.D); return out; }
+const FL = { u: 0, h: 0 };
 const freeArc = () => W.arcs.find(a => !a.on) || W.arcs.filter(a => a.ref.kind === 'flare').sort((x, y) => (y.age / y.life) - (x.age / x.life))[0];
 function spawnFlare(st, L) { const pick = Math.random(), pool = pick < .12 ? st.idx.fn : pick < .3 ? st.idx.tp : pick < .5 ? st.idx.fp : st.idx.tn, live = Object.keys(W.filt).filter(k => W.filt[k]);
   let arr = pool; const k0 = pool === st.idx.fn ? 'fn' : pool === st.idx.tp ? 'tp' : pool === st.idx.fp ? 'fp' : 'tn'; if (!W.filt[k0]) { if (!live.length) return; arr = st.idx[live[Math.floor(Math.random() * live.length)]]; }
@@ -219,22 +228,26 @@ function frame(dt, t, now) {
     const isF = a.ref.kind === 'flare'; a.age += dt * (isF ? run : 1); const k = a.age / a.life; if (isF && k >= 1) { a.on = false; a.dead = true; a.hit.visible = false; W.remove(x => x.arc === a); continue; }
     const grow = isF ? 1 - Math.pow(1 - Math.min(1, a.age / 1.1), 3) : 1, fade = isF ? (k > .65 ? Math.max(0, 1 - (k - .65) / .35) : 1) : 1, sel = W.sel && W.sel.arc === a, hov = W.hover && W.hover.arc === a, boost = sel || hov ? 2.2 : 1;
     const flash = isF ? 1 + 2.2 * Math.exp(-a.age * 2.2) : 1, drain = isF && k > .65 ? (k - .65) / .35 : 0, tw = .12 + a.H * .035, dim = isF && a.tx && a.tx.k === 'tn' ? .6 : 1;
-    for (let j = 0; j < PTS; j++) { const s = j / (PTS - 1) * grow, sn = Math.sin(Math.PI * s), strand = j % 2 ? 1 : -1;
-      v.copy(a.A).lerp(a.B, s).normalize(); up.copy(v); v.multiplyScalar(R + .2 + a.H * sn * (1 - drain * .35));
-      v.addScaledVector(a.nrm, (Math.sin(s * 7 + t * 2.4 + a.ph) * a.H * .05 + strand * tw * Math.sin(s * Math.PI * 7 + t * 3.1 + a.ph)) * sn); v.addScaledVector(up, strand * tw * .6 * Math.cos(s * Math.PI * 7 + t * 3.1 + a.ph) * sn);
+    const cusp = isF && k < .35 ? 1 - k / .35 : 0;
+    for (let j = 0; j < PTS; j++) { const s = j / (PTS - 1) * grow, strand = j % 2 ? 1 : -1; fieldLine(a, s, FL); const u = FL.u, hn = FL.h / Math.max(.05, a.H), sn = Math.min(1, hn * 1.2 + Math.sin(Math.PI * s) * .2);
+      const h = FL.h * (1 - drain * .35) + cusp * a.H * .22 * Math.exp(-Math.pow((u - .5) / .06, 2));
+      v.copy(a.A).lerp(a.B, u).normalize(); up.copy(v); v.multiplyScalar(R + .2 + h);
+      // sigmoid shear out of the loop plane, plus thin twisted strands (the flux rope) that wind around the axis
+      v.addScaledVector(a.nrm, a.shear * a.dip.w * Math.sin(2 * Math.PI * u) * (.35 + hn) + strand * tw * .7 * Math.sin(s * Math.PI * 9 + t * 3.1 + a.ph) * sn);
+      v.addScaledVector(up, strand * tw * .45 * Math.cos(s * Math.PI * 9 + t * 3.1 + a.ph) * sn);
       P.setXYZ(base + j, v.x, v.y, v.z);
       const flow = (.4 + .6 * Math.pow(.5 + .5 * Math.sin(s * 26 - t * 6.5 * (isF ? 1 : .6) + a.ph), 3)) * (1 - drain * .7), rain = drain > 0 ? Math.pow(.5 + .5 * Math.sin(Math.abs(s - .5) * 40 - t * 7 + a.ph), 10) * Math.min(1, drain * 2.2) * 1.6 : 0, f = fade * boost * (flow + rain) * flash * dim * (.55 + .45 * sn); C.setXYZ(base + j, a.c.r * f, a.c.g * f, a.c.b * f); }
     const ff = (isF ? .45 + 1.6 * Math.exp(-a.age * 1.8) : .35) * fade * dim; for (const [n, X] of [[0, a.A], [1, a.B]]) { v.copy(X).normalize().multiplyScalar(R + .35); FP.setXYZ(a.i * 2 + n, v.x, v.y, v.z); FC.setXYZ(a.i * 2 + n, Math.min(1, a.c.r * ff + .15 * ff), a.c.g * ff, a.c.b * ff); }
     if (isF && !a.burst && a.age > .8 && a.tx && a.tx.p >= a.tx.thr) { a.burst = true; eject(a); }
     v.copy(a.A).lerp(a.B, .5 * grow).normalize().multiplyScalar(R + a.H * Math.sin(Math.PI * .5 * grow)); a.hit.position.copy(v); a.hit.scale.setScalar(isF ? .7 + a.H / 14 : 1); }
   P.needsUpdate = C.needsUpdate = FP.needsUpdate = FC.needsUpdate = true;
-  cmeFrame(dt * run); lensFrame();
+  cmeFrame(dt * run);
   for (const Z of W.zones) { Z.heat = Math.max(0, Z.heat - dt * .35 * run); Z.g.material.opacity = Math.min(.95, .12 + Z.heat * .3); Z.g.scale.setScalar(4 + Z.heat * 2.5); } W.shell.material.uniforms.a.value = .32 + .06 * Math.sin(t * 1.3);
   const BP = W.burst.geometry.attributes.position, BC = W.burst.geometry.attributes.color; W.bursts.forEach((b, i) => { if (!b.on) { BP.setXYZ(i, 0, 0, -9999); return; } b.age += dt * run; if (b.age > b.life) { b.on = false; BP.setXYZ(i, 0, 0, -9999); return; }
     b.v.multiplyScalar(1 - dt * .35); b.p.addScaledVector(b.v, dt * run); const f = Math.pow(1 - b.age / b.life, 1.6); BP.setXYZ(i, b.p.x, b.p.y, b.p.z); BC.setXYZ(i, b.c.r * f, b.c.g * f, b.c.b * f); }); BP.needsUpdate = BC.needsUpdate = true;
   const wp = W.wind.geometry.attributes.position, drift = Math.max(0, ...(m.drift || []).map(d => d.psi)); W.wind.material.opacity = Math.min(.9, drift * 3.2); W.wind.material.color.set(drift > .25 ? '#ffb347' : drift > .1 ? '#ffd28a' : '#fff2d8');
   W.wv.forEach((q, i) => { q.r += dt * q.s * (8 + drift * 90); if (q.r > R + 140) { q.r = R + 1; q.d.randomDirection(); } wp.setXYZ(i, q.d.x * q.r, q.d.y * q.r, q.d.z * q.r); }); wp.needsUpdate = true;
-  for (const r of W.regs) { r.halo.material.opacity = r.bad ? .35 + .35 * Math.sin(t * 5) : 0; r.ring.material.color.set(r.bad ? '#ff4b4b' : W.sel === r || W.hover === r ? '#ffffff' : '#ffd28a'); r.ring.material.opacity = r.bad ? .9 : W.sel === r || W.hover === r ? .7 : .22; }
+  for (const r of W.regs) { r.halo.material.opacity = r.bad ? .35 + .35 * Math.sin(t * 5) : 0; r.ring.material.color.set(r.bad ? '#ff4b4b' : W.sel === r || W.hover === r ? '#ffffff' : '#ffd28a'); r.ring.material.opacity = (r.bad ? .9 : W.sel === r || W.hover === r ? .7 : .22) * .35; }
 }
 function syncSlow() { const m = M(), b = W.deck.badge || (() => false); let bad = 0; for (const r of W.regs) { r.bad = !!b(TAB[r.ref.id]); bad += r.bad; }
   W.sunMat.uniforms.heat.value = W.regs[0].bad ? 1 : 0; W.regs.forEach((r, k) => { if (k < 8) W.sunMat.uniforms.spots.value[k].w = r.bad ? 1 : 0; });
@@ -258,10 +271,10 @@ function panel() { const E = W.panelEl, st = stats(); if (!E || !st) return; con
       <dl><dt>Precision</dt><dd>${pc(prec)}</dd><dt>Recall</dt><dd>${pc(rec)}</dd><dt>AUC</dt><dd>${isFinite(last(m.live.auc)) ? last(m.live.auc).toFixed(3) : '—'}</dd><dt>ECE</dt><dd>${pc(last(m.live.ece), 2)}</dd><dd class="dwsub" style="grid-column:1/-1">Dots on the diagonal mean a flare's height is an honest probability.</dd></dl></div>`;
   const feed = W.feed.length ? `<div class="dwph" style="margin-top:8px"><b>Latest eruptions</b><span>the zone it rose from</span></div><div class="dwfeed">${W.feed.map(f => `<button type="button" class="dwfi" data-wsel="flare:${f.i}"><i style="background:${OUT[f.k].c}"></i><b>${cls(f.p)} ${f.p.toFixed(3)}</b> ${OUT[f.k].n}${f.drv ? ` · ${esc(f.drv)} ${f.dz >= 0 ? '+' : ''}${f.dz.toFixed(1)}σ` : ''}</button>`).join('')}</div>` : '';
   const h3 = h2 + feed; if (E.dataset.h !== h3) { E.innerHTML = h3; E.dataset.h = h3; } }
-function setLambda(m) { m = +m || 0; W.lambda = m; try { localStorage.setItem('area16-sun-lambda', m); } catch (e) { } W.sunMat.uniforms.mode.value = m; const cu = W.corMat.uniforms; cu.c1.value.set(m === 1 ? '#ffc870' : m === 2 ? '#8ffff2' : '#ffb347'); cu.c2.value.set(m === 1 ? '#c07010' : m === 2 ? '#0f9aa8' : '#ff4a0a'); cu.amp.value = m ? .9 : 1;
+function setLambda(m, save) { m = +m || 0; W.lambda = m; if (save) try { localStorage.setItem('area16-sun-view', m); } catch (e) { } W.sunMat.uniforms.mode.value = m; const cu = W.corMat.uniforms; cu.c1.value.set(m === 1 ? '#ffc870' : m === 2 ? '#8ffff2' : '#ffb347'); cu.c2.value.set(m === 1 ? '#c07010' : m === 2 ? '#0f9aa8' : '#ff4a0a'); cu.amp.value = m ? .9 : 1;
   const gc = m === 1 ? ['#ffb347', '#ffd28a', '#ff8a2a'] : m === 2 ? ['#3fe8dc', '#9ffff4', '#1bb5c0'] : ['#ff8a2a', '#ffd28a', '#ff5a1a']; W.corona.forEach((c, i) => c.material.color.set(gc[i])); W.corAmp = m ? 1 : .6;
   if (W.ui) W.ui.querySelectorAll('[data-wfn=lambda]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.arg === m))); }
-function panelFn(fn, arg) { if (fn === 'lambda') return setLambda(arg); if (fn === 'lens') return setLens(!W.lensOn); if (fn === 'layout') { relayout(arg); if (arg === 'face') W.flyTo(new THREE.Vector3(0, 22, 92), new THREE.Vector3(0, 2, 0), 1200); return; } const st = stats(); if (fn === 'filt1') { for (const k in W.filt) W.filt[k] = k === arg; } if (fn === 'filt') { W.filt[arg] = !W.filt[arg]; if (!Object.values(W.filt).some(Boolean)) W.filt[arg] = true; }
+function panelFn(fn, arg) { if (fn === 'lambda') return setLambda(arg, true); if (fn === 'layout') { relayout(arg); if (arg === 'face') W.flyTo(new THREE.Vector3(0, 22, 92), new THREE.Vector3(0, 2, 0), 1200); return; } const st = stats(); if (fn === 'filt1') { for (const k in W.filt) W.filt[k] = k === arg; } if (fn === 'filt') { W.filt[arg] = !W.filt[arg]; if (!Object.values(W.filt).some(Boolean)) W.filt[arg] = true; }
   if (fn === 'band') { const i = +arg; W.band = i < 0 || !st || (W.band && W.band.i === i) ? null : Object.assign([10 ** (st.lo + i * -st.lo / st.bins), 10 ** (st.lo + (i + 1) * -st.lo / st.bins)], { i }); }
   W.arcs.forEach(a => { if (a.on && a.tx && (!W.filt[a.tx.k] || (W.band && (a.tx.p < W.band[0] || a.tx.p >= W.band[1])))) a.age = Math.max(a.age, a.life * .7); }); panel(); }
 function tip(o) { if (o.arc && o.arc.tx) { const x = o.arc.tx; return `<b>${cls(x.p)}-class flare · p = ${x.p < .001 ? x.p.toExponential(1) : x.p.toFixed(3)}</b><span>${OUT[x.k].n} · transaction ${x.i}${x.drv ? ` · driven by ${esc(x.drv)} (${x.dz >= 0 ? '+' : ''}${x.dz.toFixed(1)}σ)` : ''}</span>`; }
@@ -298,5 +311,5 @@ function regionLines(id, m) { const r = m.run, H = m.hpo;
   if (id === 'compute') { const f = m.fleet; return [['Pending pods', String(f.alloc ? f.alloc.pending : 0), f.alloc && f.alloc.pending ? 'st-warn' : ''], ['Train spot share', pc(f.pools['train-a100'].spot, 0)], ['Pools', Object.keys(f.pools).join(', ')]]; }
   return []; }
 
-export function mount(container, deck) { const first = !W; if (!W) build(); W.mount(container, deck); W.sync = 0; if (first) { W.ui = container; relayout(layoutOf()); let l = 0; try { l = +localStorage.getItem('area16-sun-lambda') || 0; } catch (e) { } setLambda(l); setLens(W.lensOn); } }
+export function mount(container, deck) { const first = !W; if (!W) build(); W.mount(container, deck); W.sync = 0; if (first) { W.ui = container; relayout(layoutOf()); let l = 2; try { const v = localStorage.getItem('area16-sun-view'); if (v != null) l = +v || 0; } catch (e) { } setLambda(l); } }
 window.MLWorld = { mount, get state() { return W && { arcs: W.arcs.filter(a => a.on).length, flares: W.arcs.filter(a => a.on && a.tx).length, trials: W.trialArc.size, ranks: W.rankArc.size, sel: W.sel && W.sel.ref, bad: W.regs.filter(r => r.bad).map(r => r.ref.id) }; }, select: (k, id) => W && W.select({ kind: k, id }, true), W: () => W };
