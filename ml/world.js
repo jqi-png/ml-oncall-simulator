@@ -10,7 +10,7 @@
  */
 import { THREE, createWorld, esc, hash, glow, stars } from '../ui/world3d.js';
 
-const R = 24, PTS = 36, MAXA = 190;
+const R = 24, PTS = 96, MAXA = 190, BN = 1200;
 const OUT = { tp: { c: '#fff1c2', n: 'Caught fraud', d: 'scored over the threshold, and it was fraud' }, fp: { c: '#ff9a3c', n: 'False alarm', d: 'scored over the threshold, but it was legitimate' },
   fn: { c: '#d46bff', n: 'Missed fraud', d: 'scored under the threshold, but it was fraud' }, tn: { c: '#ff5a2a', n: 'Correct pass', d: 'scored under the threshold, and it was legitimate' } };
 const cls = p => p >= .5 ? 'X' : p >= .1 ? 'M' : p >= .01 ? 'C' : 'B';
@@ -29,17 +29,30 @@ const S = () => window.MLSim, M = () => window.MLSim.M;
 let W = null;
 
 const SUN_V = `varying vec3 vP; varying vec3 vN; varying vec3 vV; void main(){ vP = position; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`;
-const SUN_F = `uniform float t; uniform float heat; varying vec3 vP; varying vec3 vN; varying vec3 vV;
-  vec3 h3(vec3 p){ p = vec3(dot(p,vec3(127.1,311.7,74.7)), dot(p,vec3(269.5,183.3,246.1)), dot(p,vec3(113.5,271.9,124.6))); return -1.+2.*fract(sin(p)*43758.5453); }
+const NOISE = `vec3 h3(vec3 p){ p = vec3(dot(p,vec3(127.1,311.7,74.7)), dot(p,vec3(269.5,183.3,246.1)), dot(p,vec3(113.5,271.9,124.6))); return -1.+2.*fract(sin(p)*43758.5453); }
   float n3(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(mix(dot(h3(i),f),dot(h3(i+vec3(1,0,0)),f-vec3(1,0,0)),u.x),mix(dot(h3(i+vec3(0,1,0)),f-vec3(0,1,0)),dot(h3(i+vec3(1,1,0)),f-vec3(1,1,0)),u.x),u.y),
     mix(mix(dot(h3(i+vec3(0,0,1)),f-vec3(0,0,1)),dot(h3(i+vec3(1,0,1)),f-vec3(1,0,1)),u.x),mix(dot(h3(i+vec3(0,1,1)),f-vec3(0,1,1)),dot(h3(i+vec3(1,1,1)),f-vec3(1,1,1)),u.x),u.y),u.z); }
-  float fbm(vec3 p){ float s=0., a=.5; for(int i=0;i<5;i++){ s+=a*n3(p); p*=2.03; a*=.5; } return s; }
-  void main(){ vec3 p = normalize(vP); float g = fbm(p*3.2 + vec3(0., t*.05, t*.03)); float c = fbm(p*11. + g*2. - vec3(t*.12)); float v = .55 + .9*g + .45*c;
-    vec3 col = mix(vec3(.55,.08,.01), vec3(1.,.42,.06), smoothstep(.15,.75,v)); col = mix(col, vec3(1.,.9,.6), smoothstep(.8,1.25,v)); col *= .85 + heat*.35;
-    float mu = max(dot(vN, vV), 0.); col *= .35 + .65*pow(mu,.45); col += vec3(1.,.35,.05)*pow(1.-mu,3.)*.6; gl_FragColor = vec4(col,1.); }`;
+  float fbm(vec3 p){ float s=0., a=.5; for(int i=0;i<6;i++){ s+=a*n3(p); p=p*2.02+vec3(1.7,-3.1,2.3); a*=.5; } return s; }
+  float hash12(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q, q.yzx+33.33); return fract((q.x+q.y)*q.z); }`;
+const SUN_F = `uniform float t; uniform float heat; varying vec3 vP; varying vec3 vN; varying vec3 vV; ${NOISE}
+  float cells(vec3 p){ vec3 i=floor(p), f=fract(p); float d1=8., d2=8.; for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) for(int z=-1;z<=1;z++){ vec3 g=vec3(float(x),float(y),float(z)), o=h3(i+g)*.5+.5; o=.5+.42*sin(t*.4+6.2831*o); vec3 r=g+o-f; float d=dot(r,r); if(d<d1){ d2=d1; d1=d; } else if(d<d2) d2=d; } return sqrt(d2)-sqrt(d1); }
+  void main(){ vec3 p = normalize(vP), q = p*2.1;
+    vec3 w = vec3(fbm(q+vec3(1.7,9.2,t*.035)), fbm(q+vec3(8.3,2.8,-t*.03)), fbm(q+vec3(4.1,6.5,t*.025)));
+    float sg = fbm(p*4.2 + w*1.8 + vec3(0., 0., t*.02)), lanes = smoothstep(.0, .22, cells(p*64. + w*1.3)), fine = n3(p*120. + w*4. + t*.3)*.5+.5;
+    float v = .42 + .62*sg + .2*lanes*(.6+.4*sg) + .1*fine + smoothstep(.34,.64,sg)*.28 + heat*.18*sin(t*2.7+sg*9.);
+    vec3 col = mix(vec3(.38,.04,.0), vec3(1.,.33,.03), smoothstep(.15,.7,v)); col = mix(col, vec3(1.,.62,.16), smoothstep(.78,1.12,v)); col = mix(col, vec3(1.,.92,.72), smoothstep(1.15,1.6,v));
+    float mu = max(dot(vN, vV), 0.); col *= .26 + .74*pow(mu,.5); col += vec3(1.,.38,.06)*pow(1.-mu,2.6)*.8; col *= .92;
+    col += (hash12(gl_FragCoord.xy + fract(t)*97.) - .5) * (3./255.); gl_FragColor = vec4(col,1.); }`;
+const COR_V = `varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`;
+const COR_F = `uniform float t; uniform float rs; uniform float heat; varying vec2 vU; ${NOISE}
+  void main(){ vec2 p = vU*2.-1.; float r = length(p), a = atan(p.y,p.x), d = max(0., r - rs);
+    float n = n3(vec3(cos(a)*2.6, sin(a)*2.6, d*3.5 - t*.22)), n2 = n3(vec3(cos(a)*9., sin(a)*9., d*9. - t*.5));
+    float streak = pow(.5+.5*n, 3.2)*1.4 + pow(.5+.5*n2, 6.)*.9, fall = exp(-d*5.5), edge = smoothstep(rs*.92, rs*1.01, r);
+    float I = fall*(.22 + streak)*edge*(1.+heat*.4); vec3 col = mix(vec3(1.,.38,.08), vec3(1.,.86,.6), exp(-d*9.)) * I;
+    col += (hash12(gl_FragCoord.xy + fract(t)*53.) - .5) * (2./255.); gl_FragColor = vec4(col, 1.); }`;
 
 function build() {
-  W = createWorld({ id: 'mlw', title: 'Fraud model · live sun', bg: '#030208', exposure: 1.2, home: { p: new THREE.Vector3(0, 22, 92), q: new THREE.Vector3(0, 2, 0) }, minD: 30, maxD: 420, spin: .25, freeFly: true, moveSpeed: 35,
+  W = createWorld({ id: 'mlw', title: 'Fraud model · live sun', bg: '#030208', exposure: 1.15, bloom: { strength: .85, radius: .6, threshold: .86 }, home: { p: new THREE.Vector3(0, 22, 92), q: new THREE.Vector3(0, 2, 0) }, minD: 30, maxD: 420, spin: .25, freeFly: true, moveSpeed: 35,
     find: 'Find a region', panel: true, card, tip, fn: panelFn,
     legend: Object.entries(OUT).map(([k, o]) => `<span><i class="p" style="background:${o.c}"></i>${o.n}</span>`).join('') + '<span>height = fraud probability</span>',
     help: 'Drag to orbit · scroll to zoom · W A S D to fly your ship · E inspect · F scan · click a flare to investigate the outcome, a sunspot for its subsystem',
@@ -60,13 +73,19 @@ function build() {
   const { scene, tex } = W;
   stars(scene, tex, 2400, 1400, '#ffd9b8');
   const sunMat = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, heat: { value: 0 } }, vertexShader: SUN_V, fragmentShader: SUN_F });
-  const sun = new THREE.Mesh(new THREE.SphereGeometry(R, 96, 64), sunMat); scene.add(sun);
-  const corona = [glow(tex, '#ff8a2a', R * 5.2, .55), glow(tex, '#ffd28a', R * 3, .5), glow(tex, '#ff5a1a', R * 9, .22)]; corona.forEach(c => scene.add(c));
+  const sun = new THREE.Mesh(new THREE.SphereGeometry(R, 192, 128), sunMat); scene.add(sun);
+  const corMat = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, rs: { value: 1 / 3.2 }, heat: { value: 0 } }, vertexShader: COR_V, fragmentShader: COR_F, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const cor = new THREE.Mesh(new THREE.PlaneGeometry(R * 6.4, R * 6.4), corMat); scene.add(cor);
+  const corona = [glow(tex, '#ff8a2a', R * 4.2, .32), glow(tex, '#ffd28a', R * 2.6, .28), glow(tex, '#ff5a1a', R * 9, .16)]; corona.forEach(c => scene.add(c));
   scene.add(new THREE.AmbientLight('#ffffff', .4)); const pl = new THREE.PointLight('#ffb070', 900, 0, 1.4); scene.add(pl);
   // arcs: flares, trial loops, rank loops share one points cloud
   const pos = new Float32Array(MAXA * PTS * 3), col = new Float32Array(MAXA * PTS * 3), g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const cloud = new THREE.Points(g, new THREE.PointsMaterial({ size: 1.35, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); cloud.frustumCulled = false; scene.add(cloud);
+  const fp = new Float32Array(MAXA * 2 * 3), fc = new Float32Array(MAXA * 2 * 3), fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.BufferAttribute(fp, 3)); fg.setAttribute('color', new THREE.BufferAttribute(fc, 3));
+  const feet = new THREE.Points(fg, new THREE.PointsMaterial({ size: 3.6, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); feet.frustumCulled = false; scene.add(feet);
+  const bp = new Float32Array(BN * 3), bc = new Float32Array(BN * 3), bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.BufferAttribute(bp, 3)); bg.setAttribute('color', new THREE.BufferAttribute(bc, 3));
+  const burst = new THREE.Points(bg, new THREE.PointsMaterial({ size: 1.1, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); burst.frustumCulled = false; scene.add(burst);
+  const cloud = new THREE.Points(g, new THREE.PointsMaterial({ size: 1.55, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); cloud.frustumCulled = false; scene.add(cloud);
   const hitGeo = new THREE.SphereGeometry(1.6, 8, 6), hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const arcs = Array.from({ length: MAXA }, (_, i) => { const hit = new THREE.Mesh(hitGeo, hitMat); hit.visible = false; scene.add(hit); return { i, on: false, hit, A: new THREE.Vector3(), B: new THREE.Vector3(), up: new THREE.Vector3(), H: 0, age: 0, life: 1, c: new THREE.Color(), dead: true }; });
   // solar wind
@@ -79,7 +98,7 @@ function build() {
     const hit = new THREE.Mesh(new THREE.SphereGeometry(4.6, 10, 8), hitMat); root.add(hit);
     const o = W.add({ ref: { kind: 'reg', id }, name, tabName, does, d, root, hit, ring, halo, bad: false, focus: () => radial(d, R, 48) });
     o.lab = W.label('src', name, d.clone().multiplyScalar(R + 5.5), { far: 220, hot: () => o.bad }); o.lab.obj = o; return o; });
-  Object.assign(W, { sun, sunMat, corona, arcs, cloud, wind, wv, regs, filt: { tp: true, fp: true, fn: true, tn: true }, spawnAcc: 0, trialArc: new Map(), rankArc: new Map(), sync: 0 });
+  Object.assign(W, { sun, sunMat, corMat, cor, feet, burst, bursts: Array.from({ length: BN }, () => ({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), c: new THREE.Color(), age: 0, life: 1 })), corona, arcs, cloud, wind, wv, regs, filt: { tp: true, fp: true, fn: true, tn: true }, spawnAcc: 0, trialArc: new Map(), rankArc: new Map(), sync: 0 });
   W.onFrame(frame);
 }
 
@@ -96,7 +115,7 @@ function stats() { const L = live(); if (!L) return null; if (W.statsFor === L.p
 // ---------------------------------------------------------------- arcs
 function setArc(a, foot, spread, H, c, life, ref, name) { if (a.ref) { W.remove(x => x.arc === a); if (a.ref.kind === 'trial') W.trialArc.delete('trial:' + a.ref.id); if (a.ref.kind === 'rank') W.rankArc.delete('rank:' + a.ref.id); } a.tx = a.tr = a.rk = null; const t = new THREE.Vector3().randomDirection().cross(foot).normalize();
   a.A.copy(foot).addScaledVector(t, spread).normalize().multiplyScalar(R); a.B.copy(foot).addScaledVector(t, -spread).normalize().multiplyScalar(R); a.up.copy(foot).normalize();
-  a.H = H; a.c.set(c); a.age = 0; a.life = life; a.on = true; a.dead = false; a.ref = ref; a.name = name; a.hit.visible = true; return a; }
+  a.H = H; a.c.set(c); a.age = 0; a.life = life; a.on = true; a.ph = Math.random() * 6.28; a.burst = false; a.nrm = a.A.clone().sub(a.B).cross(a.up).normalize(); a.dead = false; a.ref = ref; a.name = name; a.hit.visible = true; return a; }
 const freeArc = () => W.arcs.find(a => !a.on) || W.arcs.filter(a => a.ref.kind === 'flare').sort((x, y) => (y.age / y.life) - (x.age / x.life))[0];
 function spawnFlare(st, L) { const pick = Math.random(), pool = pick < .12 ? st.idx.fn : pick < .3 ? st.idx.tp : pick < .5 ? st.idx.fp : st.idx.tn, live = Object.keys(W.filt).filter(k => W.filt[k]);
   let arr = pool; const k0 = pool === st.idx.fn ? 'fn' : pool === st.idx.tp ? 'tp' : pool === st.idx.fp ? 'fp' : 'tn'; if (!W.filt[k0]) { if (!live.length) return; arr = st.idx[live[Math.floor(Math.random() * live.length)]]; }
@@ -104,6 +123,9 @@ function spawnFlare(st, L) { const pick = Math.random(), pool = pick < .12 ? st.
   const reg = W.regs[0].d, foot = reg.clone().multiplyScalar(.55).add(new THREE.Vector3().randomDirection().multiplyScalar(.9)).normalize();
   const a = freeArc(); if (!a) return; setArc(a, foot, .04 + Math.sqrt(p) * .16, 1.2 + 26 * Math.sqrt(p), OUT[k].c, 4 + Math.sqrt(p) * 6, { kind: 'flare', id: String(i) }, `Transaction ${i}`);
   a.tx = { i, p, y: L.y[i], k, row: L.X[i], cols: L.cols, thr: L.thr }; W.add({ ref: a.ref, arc: a, hit: a.hit, get dead() { return a.dead; }, focus: () => radial(a.up, R + a.H * .5, 34 + a.H * 1.2) }); }
+function eject(a) { const apex = a.A.clone().lerp(a.B, .5).normalize(), n = Math.round(22 + a.tx.p * 60), base = apex.clone().multiplyScalar(R + a.H);
+  for (let i = 0; i < n; i++) { const b = W.bursts.find(x => !x.on); if (!b) return; const dir = apex.clone().addScaledVector(new THREE.Vector3().randomDirection(), .55).normalize();
+    Object.assign(b, { on: true, age: 0, life: 1.6 + Math.random() * 1.8 }); b.p.copy(base).addScaledVector(new THREE.Vector3().randomDirection(), .6); b.v.copy(dir).multiplyScalar(6 + Math.random() * 16 * (.4 + a.tx.p)); b.c.copy(a.c).lerp(new THREE.Color('#fff4d6'), Math.random() * .5); } }
 function syncLoops() { const m = M(), H = m.hpo, reg = W.regs.find(r => r.ref.id === 'hpo').d, trials = (H.trials || []).slice(-24);
   const keep = new Set(); trials.forEach(tr => { const key = 'trial:' + tr.id; keep.add(key); let a = W.trialArc.get(key); const c = tr.st === 'diverged' || tr.div ? '#ff3b5c' : tr.st === 'pruned' ? '#8a8fa6' : tr.st === 'done' ? '#ffe08a' : '#7fe8ff';
     if (!a) { a = freeArc(); if (!a) return; const foot = reg.clone().add(new THREE.Vector3((hash(key) - .5) * .5, (hash(key + 'y') - .5) * .5, (hash(key + 'z') - .5) * .5)).normalize(); setArc(a, foot, .07, 3, c, 1e9, { kind: 'trial', id: String(tr.id) }, `Trial ${tr.id}`); a.grow = 1; W.trialArc.set(key, a);
@@ -119,16 +141,25 @@ function syncLoops() { const m = M(), H = m.hpo, reg = W.regs.find(r => r.ref.id
 function frame(dt, t, now) {
   const m = M(); if (!m) return; const run = m.running ? Math.min(3, m.speed || 1) : .35;
   if (now - W.sync > 500) { W.sync = now; try { syncSlow(); } catch (e) { console.error(e); } }
-  W.sunMat.uniforms.t.value = t; const cd = W.camera.position.length(); W.corona[2].material.opacity = .22 * Math.min(1, Math.max(0, (cd - 70) / 80)); W.corona[0].scale.setScalar(R * Math.min(5.2, Math.max(2.4, cd / 22))); W.sun.rotation.y += dt * .01; W.corona[0].material.opacity = (.5 + .06 * Math.sin(t * .8)) * Math.min(1, Math.max(.25, (cd - 40) / 60));
+  W.sunMat.uniforms.t.value = t; W.corMat.uniforms.t.value = t; W.corMat.uniforms.heat.value = W.sunMat.uniforms.heat.value; W.cor.quaternion.copy(W.camera.quaternion); W.sun.rotation.y += dt * .01;
+  const cd = W.camera.position.length(); W.corona[2].material.opacity = .16 * Math.min(1, Math.max(0, (cd - 70) / 80)); W.corona[0].scale.setScalar(R * Math.min(4.2, Math.max(2.2, cd / 24))); W.corona[0].material.opacity = (.3 + .05 * Math.sin(t * .8)) * Math.min(1, Math.max(.2, (cd - 40) / 60));
   const st = stats(), L = live(); if (st && L) { W.spawnAcc += dt * 7 * run; while (W.spawnAcc > 1) { W.spawnAcc--; spawnFlare(st, L); } }
-  const P = W.cloud.geometry.attributes.position, C = W.cloud.geometry.attributes.color, v = new THREE.Vector3();
-  for (const a of W.arcs) { const base = a.i * PTS; if (!a.on) { for (let j = 0; j < PTS; j++) P.setXYZ(base + j, 0, 0, -9999); continue; }
-    a.age += dt * (a.ref.kind === 'flare' ? run : 1); const k = a.age / a.life; if (a.ref.kind === 'flare' && k >= 1) { a.on = false; a.dead = true; a.hit.visible = false; W.remove(x => x.arc === a); continue; }
-    const grow = a.ref.kind === 'flare' ? Math.min(1, a.age / .9) : 1, fade = a.ref.kind === 'flare' ? (k > .7 ? 1 - (k - .7) / .3 : 1) : 1, sel = W.sel && W.sel.arc === a, hov = W.hover && W.hover.arc === a, boost = sel || hov ? 2.2 : 1;
-    for (let j = 0; j < PTS; j++) { const s = j / (PTS - 1) * grow; v.copy(a.A).lerp(a.B, s).normalize().multiplyScalar(R + a.H * Math.sin(Math.PI * s) * (a.ref.kind === 'flare' ? 1 : 1) + .2); P.setXYZ(base + j, v.x, v.y, v.z);
-      const f = fade * boost * (.55 + .45 * Math.sin(Math.PI * s)) * (a.ref.kind === 'flare' && a.tx && a.tx.k === 'tn' ? .7 : 1); C.setXYZ(base + j, a.c.r * f, a.c.g * f, a.c.b * f); }
-    v.copy(a.A).lerp(a.B, .5 * grow).normalize().multiplyScalar(R + a.H * Math.sin(Math.PI * .5 * grow)); a.hit.position.copy(v); a.hit.scale.setScalar(a.ref.kind === 'flare' ? .7 + a.H / 14 : 1); }
-  P.needsUpdate = C.needsUpdate = true;
+  const P = W.cloud.geometry.attributes.position, C = W.cloud.geometry.attributes.color, FP = W.feet.geometry.attributes.position, FC = W.feet.geometry.attributes.color, v = new THREE.Vector3(), up = new THREE.Vector3();
+  for (const a of W.arcs) { const base = a.i * PTS; if (!a.on) { for (let j = 0; j < PTS; j++) P.setXYZ(base + j, 0, 0, -9999); FP.setXYZ(a.i * 2, 0, 0, -9999); FP.setXYZ(a.i * 2 + 1, 0, 0, -9999); continue; }
+    const isF = a.ref.kind === 'flare'; a.age += dt * (isF ? run : 1); const k = a.age / a.life; if (isF && k >= 1) { a.on = false; a.dead = true; a.hit.visible = false; W.remove(x => x.arc === a); continue; }
+    const grow = isF ? 1 - Math.pow(1 - Math.min(1, a.age / 1.1), 3) : 1, fade = isF ? (k > .65 ? Math.max(0, 1 - (k - .65) / .35) : 1) : 1, sel = W.sel && W.sel.arc === a, hov = W.hover && W.hover.arc === a, boost = sel || hov ? 2.2 : 1;
+    const flash = isF ? 1 + 2.2 * Math.exp(-a.age * 2.2) : 1, drain = isF && k > .65 ? (k - .65) / .35 : 0, tw = .12 + a.H * .035, dim = isF && a.tx && a.tx.k === 'tn' ? .6 : 1;
+    for (let j = 0; j < PTS; j++) { const s = j / (PTS - 1) * grow, sn = Math.sin(Math.PI * s), strand = j % 2 ? 1 : -1;
+      v.copy(a.A).lerp(a.B, s).normalize(); up.copy(v); v.multiplyScalar(R + .2 + a.H * sn * (1 - drain * .35));
+      v.addScaledVector(a.nrm, (Math.sin(s * 7 + t * 2.4 + a.ph) * a.H * .05 + strand * tw * Math.sin(s * Math.PI * 7 + t * 3.1 + a.ph)) * sn); v.addScaledVector(up, strand * tw * .6 * Math.cos(s * Math.PI * 7 + t * 3.1 + a.ph) * sn);
+      P.setXYZ(base + j, v.x, v.y, v.z);
+      const flow = .4 + .6 * Math.pow(.5 + .5 * Math.sin(s * 26 - t * 6.5 * (isF ? 1 : .6) + a.ph), 3), f = fade * boost * flow * flash * dim * (.55 + .45 * sn) * (1 - drain * s * .6); C.setXYZ(base + j, a.c.r * f, a.c.g * f, a.c.b * f); }
+    const ff = (isF ? .45 + 1.6 * Math.exp(-a.age * 1.8) : .35) * fade * dim; for (const [n, X] of [[0, a.A], [1, a.B]]) { v.copy(X).normalize().multiplyScalar(R + .35); FP.setXYZ(a.i * 2 + n, v.x, v.y, v.z); FC.setXYZ(a.i * 2 + n, Math.min(1, a.c.r * ff + .15 * ff), a.c.g * ff, a.c.b * ff); }
+    if (isF && !a.burst && a.age > .8 && a.tx && a.tx.p >= .1) { a.burst = true; eject(a); }
+    v.copy(a.A).lerp(a.B, .5 * grow).normalize().multiplyScalar(R + a.H * Math.sin(Math.PI * .5 * grow)); a.hit.position.copy(v); a.hit.scale.setScalar(isF ? .7 + a.H / 14 : 1); }
+  P.needsUpdate = C.needsUpdate = FP.needsUpdate = FC.needsUpdate = true;
+  const BP = W.burst.geometry.attributes.position, BC = W.burst.geometry.attributes.color; W.bursts.forEach((b, i) => { if (!b.on) { BP.setXYZ(i, 0, 0, -9999); return; } b.age += dt * run; if (b.age > b.life) { b.on = false; BP.setXYZ(i, 0, 0, -9999); return; }
+    b.v.multiplyScalar(1 - dt * .35); b.p.addScaledVector(b.v, dt * run); const f = Math.pow(1 - b.age / b.life, 1.6); BP.setXYZ(i, b.p.x, b.p.y, b.p.z); BC.setXYZ(i, b.c.r * f, b.c.g * f, b.c.b * f); }); BP.needsUpdate = BC.needsUpdate = true;
   const wp = W.wind.geometry.attributes.position, drift = Math.max(0, ...(m.drift || []).map(d => d.psi)); W.wind.material.opacity = Math.min(.9, drift * 3.2); W.wind.material.color.set(drift > .25 ? '#ffb347' : drift > .1 ? '#ffd28a' : '#fff2d8');
   W.wv.forEach((q, i) => { q.r += dt * q.s * (8 + drift * 90); if (q.r > R + 140) { q.r = R + 1; q.d.randomDirection(); } wp.setXYZ(i, q.d.x * q.r, q.d.y * q.r, q.d.z * q.r); }); wp.needsUpdate = true;
   for (const r of W.regs) { r.halo.material.opacity = r.bad ? .35 + .35 * Math.sin(t * 5) : 0; r.ring.material.color.set(r.bad ? '#ff4b4b' : W.sel === r || W.hover === r ? '#ffffff' : '#ffd28a'); r.ring.material.opacity = r.bad ? .9 : .5; }

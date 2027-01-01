@@ -30,7 +30,9 @@
   // ------------------------------------------------------------ world map: POPs, origins, anycast catchments
   const ORIG = { 'us-east': [32, -84], 'us-west': [46, -124], 'eu-west': [54, -9] }, OLBL = { 'us-east': 'start', 'us-west': 'end', 'eu-west': 'end' }, PLBL = { lhr: ['end', -6], fra: ['start', 6], ord: ['end', -4], iad: ['start', 4], nrt: ['start', 6], syd: ['start', 6] };
   const CLIENT = { na: [42, -98], eu: [49, 12], ap: [20, 122] };
-  function worldMap(M, h = 250) {
+  function worldMap(M, h = 250) { return `<div class="nglobe" style="height:${Math.round(h * 1.5)}px">${worldMapSvg(M, h)}</div>`; }
+  let globeP = null; function attachGlobe() { const host = pane.querySelector('.nglobe'); if (!host) return; globeP = globeP || import('./globe.js'); globeP.then(m => { const h2 = pane.querySelector('.nglobe'); if (h2) m.attach(h2); }).catch(() => {}); }
+  function worldMapSvg(M, h = 250) {
     const W = 760, H = h, X = lon => (lon + 170) / 340 * W, Y = lat => (72 - lat) / 120 * H;
     let g = '';
     for (let lon = -150; lon <= 170; lon += 20) g += `<line x1="${X(lon)}" x2="${X(lon)}" y1="0" y2="${H}" class="ng"/>`;
@@ -190,7 +192,7 @@
     const a = document.activeElement; if (!force && (down || (a && pane.contains(a) && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName)))) return;
     const t = performance.now(); if (!force && t - lastT < 250) return; lastT = t;
     const html = R[tab](M); if (html === lastHtml) return; lastHtml = html;
-    const sc = pane.scrollTop, keep = window.Loops ? Loops.keep(pane) : () => {}; pane.innerHTML = `<div class="mpi${fadeNext ? ' fade' : ''}">${html}</div>`; fadeNext = false; keep(); pane.scrollTop = sc; pane.classList.toggle('isworld', tab === 'world'); if (tab === 'world') mountWorld();
+    const sc = pane.scrollTop, keep = window.Loops ? Loops.keep(pane) : () => {}; pane.innerHTML = `<div class="mpi${fadeNext ? ' fade' : ''}">${html}</div>`; fadeNext = false; keep(); pane.scrollTop = sc; pane.classList.toggle('isworld', tab === 'world'); if (tab === 'world') mountWorld(); attachGlobe();
     const con = pane.querySelector('#ncon'); if (con) con.scrollTop = con.scrollHeight; const cl = pane.querySelector('#ncli'); if (cl) cl.scrollTop = cl.scrollHeight;
   }
   function go(t) { tab = t; fadeNext = true; lastHtml = ''; pane.scrollTop = 0; root.querySelectorAll('.mlnav [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t))); render(true); }
