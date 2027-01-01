@@ -18,7 +18,8 @@ const abbr = n => n.replace(/^([A-Z][a-z])[A-Za-z-]*/, '$1');
 let W = null;
 
 function build() {
-  W = createWorld({ id: 'nw', title: 'Network universes', bg: '#02030a', exposure: 1.25, far: 9000, home: { p: new THREE.Vector3(560, 900, 900), q: new THREE.Vector3(520, 0, -420) }, minD: 10, maxD: 2600, spin: .15, freeFly: true, moveSpeed: 60,
+  const tU = { value: 0 };
+  W = createWorld({ id: 'nw', title: 'Network universes', bg: '#02030a', exposure: 1.2, far: 9000, bloom: { strength: .9, radius: .5, threshold: .72 }, home: { p: new THREE.Vector3(520, 760, 560), q: new THREE.Vector3(520, -40, -400) }, minD: 10, maxD: 2600, spin: .15, freeFly: true, moveSpeed: 60,
     find: 'Find a subnet, host, POP, customer or tunnel', card, tip, fn,
     buttons: Object.entries(UNI).map(([k, u]) => `<button type="button" class="sm" data-wfn="uni" data-arg="${k}">${esc(u.name)}</button>`).join(''),
     legend: `<span><i class="p" style="background:#d8fff6"></i>cache hit returning</span><span><i class="p" style="background:${ATK}"></i>attack</span><span><i style="background:${OK}"></i>up / healthy</span><span><i style="background:${WARN}"></i>degraded</span><span><i style="background:${BAD}"></i>down</span><span><i style="background:${OFF}"></i>standby / shut</span><span>tubes between systems are tunnels</span>`,
@@ -33,35 +34,68 @@ function build() {
       ['Customers', 'Each customer is a star with its distribution, certificate, WAF, proxy routes and data feeds in orbit.', () => uniView('cust')]] });
   const { scene, tex } = W;
   scene.add(new THREE.AmbientLight('#ffffff', .55));
-  for (const [k, u] of Object.entries(UNI)) { stars(scene, tex, 700, 420, u.star, u.c); const n1 = glow(tex, u.neb, 900, .16), n2 = glow(tex, u.neb, 420, .12); n1.position.copy(u.c).add(new THREE.Vector3(-60, -40, -120)); n2.position.copy(u.c).add(new THREE.Vector3(120, 30, 60)); scene.add(n1, n2);
-    const L = W.label('grp', u.name, u.c.clone().add(new THREE.Vector3(0, 150, 0)), { far: 2600 }); }
+  W.gal = []; for (const [k, u] of Object.entries(UNI)) { stars(scene, tex, 500, 420, u.star, u.c); W.gal.push(galaxy(scene, tex, u.c, u.neb, k === 'edge' ? 420 : 330, k === 'lan' ? 2 : k === 'edge' ? 3 : 4, hash(k) * 6)); const n1 = glow(tex, u.neb, 900, .16), n2 = glow(tex, u.neb, 420, .12); n1.position.copy(u.c).add(new THREE.Vector3(-60, -40, -120)); n2.position.copy(u.c).add(new THREE.Vector3(120, 30, 60)); scene.add(n1, n2);
+    const L = W.label('grp', u.name, u.c.clone().add(new THREE.Vector3(0, 170, 0)), { far: 4000 }); }
+  for (let i = 0; i < 14; i++) { const d = new THREE.Vector3().randomDirection().multiplyScalar(2600 + Math.random() * 1200), gx = glow(tex, ['#9b8cff', '#6cf0ff', '#ff8ab4', '#ffd28a'][i % 4], 120 + Math.random() * 260, .18); gx.position.copy(d).add(new THREE.Vector3(520, 0, -420)); gx.scale.y *= .35; scene.add(gx); }
   stars(scene, tex, 2600, 3600, '#9fb4ff');
-  Object.assign(W, { sys: new Map(), tubes: new Map(), key: '', sync: 0, st: {} });
+  Object.assign(W, { tU, lanes: [], sys: new Map(), tubes: new Map(), key: '', sync: 0, st: {} });
   const PN = 1400, pp = new Float32Array(PN * 3).fill(-1e5), pc = new Float32Array(PN * 3), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pp, 3)); g.setAttribute('color', new THREE.BufferAttribute(pc, 3));
   W.pk = new THREE.Points(g, new THREE.PointsMaterial({ size: 11, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); W.pk.frustumCulled = false; scene.add(W.pk);
   W.pkt = Array.from({ length: PN }, () => ({ on: false })); W.spawn = 0; W.flash = [];
   W.onFrame(frame);
 }
+// ------------------------------------------------------------ galaxies, heliospheres, hyperlanes
+const STAR_V = 'varying vec3 vP; varying vec3 vN; varying vec3 vV; void main(){ vP = position; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }';
+const STAR_F = `uniform vec3 col; uniform float t; uniform float seed; varying vec3 vP; varying vec3 vN; varying vec3 vV;
+  vec3 h3(vec3 p){ p = vec3(dot(p,vec3(127.1,311.7,74.7)), dot(p,vec3(269.5,183.3,246.1)), dot(p,vec3(113.5,271.9,124.6))); return -1.+2.*fract(sin(p)*43758.5453); }
+  float n3(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(mix(dot(h3(i),f),dot(h3(i+vec3(1,0,0)),f-vec3(1,0,0)),u.x),mix(dot(h3(i+vec3(0,1,0)),f-vec3(0,1,0)),dot(h3(i+vec3(1,1,0)),f-vec3(1,1,0)),u.x),u.y),
+    mix(mix(dot(h3(i+vec3(0,0,1)),f-vec3(0,0,1)),dot(h3(i+vec3(1,0,1)),f-vec3(1,0,1)),u.x),mix(dot(h3(i+vec3(0,1,1)),f-vec3(0,1,1)),dot(h3(i+vec3(1,1,1)),f-vec3(1,1,1)),u.x),u.y),u.z); }
+  void main(){ vec3 p = normalize(vP)*3.; float n = n3(p + vec3(seed, t*.15, 0.))*.6 + n3(p*2.7 - vec3(0., t*.22, seed))*.3 + n3(p*7.)*.15; float mu = max(dot(vN,vV),0.);
+    vec3 c = col*(.75 + .6*n)*(.45 + .55*pow(mu,.4)) + vec3(1.)*pow(mu,3.)*.35 + col*pow(1.-mu,2.)*.8; gl_FragColor = vec4(c,1.); }`;
+const BUB_F = `uniform vec3 col; uniform float a; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.-abs(dot(vN,vV)), 2.6); gl_FragColor = vec4(col*f*a, f*a); }`;
+const BUB_V = 'varying vec3 vN; varying vec3 vV; void main(){ vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }';
+function galaxy(scene, tex, c, color, R, arms, seed) { const n = 9000, p = new Float32Array(n * 3), cl = new Float32Array(n * 3), base = new THREE.Color(color), core = new THREE.Color('#fff4e0'), tmp = new THREE.Color();
+  for (let i = 0; i < n; i++) { const k = Math.pow(Math.random(), .7), r = 30 + k * R, arm = Math.floor(Math.random() * arms), a = arm / arms * Math.PI * 2 + r / R * 3.4 + (Math.random() - .5) * (.55 + .4 * (1 - k)) + seed, y = (Math.random() - .5) * (40 * (1 - k) + 8);
+    p.set([Math.cos(a) * r, y, Math.sin(a) * r], i * 3); tmp.copy(core).lerp(base, Math.min(1, k * 1.6)).multiplyScalar(.5 + Math.random() * .6); cl.set([tmp.r, tmp.g, tmp.b], i * 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('color', new THREE.BufferAttribute(cl, 3));
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({ size: 3.2, map: tex, vertexColors: true, transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending })); pts.position.copy(c).add(new THREE.Vector3(0, -30, 0)); pts.rotation.x = .08; scene.add(pts);
+  const core1 = glow(tex, '#fff1d6', 160, .35); core1.position.copy(pts.position); scene.add(core1); return pts; }
+function helio(S, rad) { const m = new THREE.ShaderMaterial({ uniforms: { col: { value: new THREE.Color(S.col) }, a: { value: .5 } }, vertexShader: BUB_V, fragmentShader: BUB_F, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide });
+  const b = new THREE.Mesh(new THREE.SphereGeometry(rad, 48, 32), m); S.root.add(b); S.bub = b;
+  const n = 420, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, r = rad * (.78 + Math.random() * .1); p.set([Math.cos(a) * r, (Math.random() - .5) * 1.6, Math.sin(a) * r], i * 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); const belt = new THREE.Points(g, new THREE.PointsMaterial({ size: 1.3, map: W.tex, color: '#b9c8e6', transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending })); S.root.add(belt); S.belt = belt; }
+function lane(A, B, col, rate, kind) { const a = A.root ? A.root.position : A, b = B.root ? B.root.position : B, d = a.distanceTo(b), mid = a.clone().lerp(b, .5).add(new THREE.Vector3(0, d * .12 + 8, 0)), curve = new THREE.QuadraticBezierCurve3(a.clone(), mid, b.clone());
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(64)), new THREE.LineDashedMaterial({ color: col, dashSize: 6, gapSize: 5, transparent: true, opacity: .28, blending: THREE.AdditiveBlending, depthWrite: false })); line.computeLineDistances(); W.scene.add(line);
+  const N = 40, pk = new Float32Array(N * 3), pc = new Float32Array(N * 3), pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pk, 3)); pg.setAttribute('color', new THREE.BufferAttribute(pc, 3));
+  const pts = new THREE.Points(pg, new THREE.PointsMaterial({ size: 5, map: W.tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); pts.frustumCulled = false; W.scene.add(pts);
+  const L = { A, B, curve, line, pts, col: new THREE.Color(col), rate, kind, p: Array.from({ length: N }, () => ({ on: false })), acc: 0 }; W.lanes.push(L); return L; }
+function laneFrame(dt, run) { const v = new THREE.Vector3(), red = new THREE.Color(ATK), amb = new THREE.Color(WARN);
+  for (const L of W.lanes) { const r = typeof L.rate === 'function' ? L.rate() : L.rate; L.acc += dt * run * r.n; const pa = L.pts.geometry.attributes.position, ca = L.pts.geometry.attributes.color;
+    while (L.acc > 1) { L.acc--; const q = L.p.find(x => !x.on); if (!q) break; Object.assign(q, { on: true, k: 0, dir: Math.random() < (r.back ?? .5) ? -1 : 1, sp: .18 + Math.random() * .12, c: Math.random() < (r.bad || 0) ? red : Math.random() < (r.warn || 0) ? amb : L.col }); }
+    L.p.forEach((q, i) => { if (!q.on) { pa.setXYZ(i, 0, -1e5, 0); return; } q.k += dt * q.sp * run; if (q.k >= 1) { q.on = false; pa.setXYZ(i, 0, -1e5, 0); return; } L.curve.getPoint(q.dir > 0 ? q.k : 1 - q.k, v); pa.setXYZ(i, v.x, v.y, v.z); ca.setXYZ(i, q.c.r, q.c.g, q.c.b); });
+    pa.needsUpdate = ca.needsUpdate = true; L.line.material.opacity = r.bad > .3 ? .5 : .24; L.line.material.color.copy(r.bad > .3 ? red : r.warn > .3 ? amb : L.col); } }
+
 const uniView = k => { const c = UNI[k].c; return { p: c.clone().add(k === 'edge' ? new THREE.Vector3(0, 430, 560) : new THREE.Vector3(0, 240, 330)), q: c.clone() }; };
 
 // ------------------------------------------------------------ systems
 function mkSystem(key, uni, pos, o) { const root = new THREE.Group(); root.position.copy(pos); W.scene.add(root);
-  const sr = o.r || 6, mat = new THREE.MeshBasicMaterial({ color: o.col }), star = new THREE.Mesh(new THREE.SphereGeometry(sr, 32, 24), mat), halo = glow(W.tex, o.col, sr * 7, .6), halo2 = glow(W.tex, o.col, sr * 18, .12);
+  const sr = o.r || 6, mat = new THREE.ShaderMaterial({ uniforms: { col: { value: new THREE.Color(o.col) }, t: W.tU, seed: { value: hash(key) * 50 } }, vertexShader: STAR_V, fragmentShader: STAR_F }); mat.color = mat.uniforms.col.value; const star = new THREE.Mesh(new THREE.SphereGeometry(sr, 64, 48), mat), halo = glow(W.tex, o.col, sr * 7, .6), halo2 = glow(W.tex, o.col, sr * 18, .12);
   root.add(star, halo, halo2);
   const S = W.add({ ref: { kind: 'sys', id: key }, name: o.name, uni, root, star, halo, mat, hit: star, data: o.data, planets: [], col: o.col, st: 'ok', sub: o.sub,
     focus: () => ({ q: root.position.clone(), p: root.position.clone().add(new THREE.Vector3(0, 40 + sr * 4, 70 + sr * 6)) }) });
-  S.lab = W.label('src', o.name, root.position.clone().add(new THREE.Vector3(0, sr + 7, 0)), { far: 700, hot: () => S.st !== 'ok' }); S.lab.obj = S;
+  S.lab = W.label('src', o.name, root.position.clone().add(new THREE.Vector3(0, sr + 7, 0)), { far: 1500, hot: () => S.st !== 'ok' }); S.lab.obj = S;
   if (o.sub) { S.lab2 = W.label('tab', o.sub, root.position.clone().add(new THREE.Vector3(0, sr + 3, 0)), { far: 260 }); }
   W.sys.set(key, S); return S; }
+const helioAll = () => { for (const S of W.sys.values()) if (!S.bub) helio(S, Math.max(22, ...S.planets.map(P => P.r)) + 10); };
 function mkPlanet(S, key, o) { const r = o.orbit, a0 = hash(key) * Math.PI * 2, tilt = (hash(key + 't') - .5) * .5, size = o.size || 1.6;
-  const ring = new THREE.Mesh(new THREE.RingGeometry(r - .08, r + .08, 96), new THREE.MeshBasicMaterial({ color: '#8fb4ff', transparent: true, opacity: .16, side: THREE.DoubleSide })); ring.rotation.x = Math.PI / 2 + tilt; S.root.add(ring);
-  const mat = new THREE.MeshStandardMaterial({ color: o.col || OK, emissive: o.col || OK, emissiveIntensity: .35, roughness: .6, metalness: .2 }), body = new THREE.Mesh(o.geo || new THREE.SphereGeometry(size, 20, 14), mat), g = glow(W.tex, o.col || OK, size * 5, .35);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(r - .1, r + .1, 160), new THREE.MeshBasicMaterial({ color: '#8fb4ff', transparent: true, opacity: .2, side: THREE.DoubleSide })); ring.rotation.x = Math.PI / 2 + tilt; S.root.add(ring);
+  const mat = new THREE.MeshStandardMaterial({ color: o.col || OK, emissive: o.col || OK, emissiveIntensity: .35, roughness: .6, metalness: .2 }), body = new THREE.Mesh(o.geo || new THREE.SphereGeometry(size, 40, 28), mat), g = glow(W.tex, o.col || OK, size * 5, .35);
   const piv = new THREE.Group(); piv.rotation.x = tilt; S.root.add(piv); piv.add(body); body.add(g);
   const P = W.add({ ref: { kind: o.kind || 'planet', id: key }, name: o.name, sys: S, body, mat, g, piv, ring, r, a: a0, w: o.w || (.35 / Math.sqrt(r)), hit: body, data: o.data, col: o.col, st: 'ok',
     focus: () => { const p = body.getWorldPosition(new THREE.Vector3()); return { q: p, p: p.clone().add(new THREE.Vector3(0, 10 + size * 3, 18 + size * 6)) }; } });
   P.lab = W.label('tab', o.name, new THREE.Vector3(), { far: 160 }); P.lab.obj = P; S.planets.push(P); return P; }
 function layout() {
-  W.remove(() => true); for (const S of W.sys.values()) if (S.lab2) W.dropLab(S.lab2); (W.beams || []).forEach(b => b.line.removeFromParent()); W.sys.clear(); W.tubes.clear();
+  W.remove(() => true); for (const S of W.sys.values()) if (S.lab2) W.dropLab(S.lab2); W.lanes.forEach(L => { L.line.removeFromParent(); L.pts.removeFromParent(); }); W.lanes = []; (W.beams || []).forEach(b => b.line.removeFromParent()); W.sys.clear(); W.tubes.clear();
   const m = M();
   // office network: one system per subnet
   const nets = D() ? D().ipam() : [], LC = UNI.lan.c;
@@ -104,6 +138,13 @@ function layout() {
   const S = k => W.sys.get(k), sysOfIp = ip => [...W.sys.values()].find(s => s.data.net && D().inNet(ip, s.data.net.net, s.data.net.len));
   const ends = { 'mh-ipsec': [sysOfIp('10.40.20.10') || S('net:10.0.0.0/30'), S('cust:marlow')], 'wg-eu': [S('reg:na'), S('reg:eu')], 'gre-scrub': [sysOfIp('203.0.113.2'), S('scrub')], 'vxlan-ingest': [sysOfIp('10.40.20.10'), S('reg:na')], 'ops-vpn': [S('laptops'), sysOfIp('10.40.30.1')] };
   for (const t of (m.tun || [])) { const [a, b] = ends[t.id] || []; if (a && b) mkTube(t, a, b); }
+  helioAll();
+  // hyperlanes: routed traffic between every office subnet and the core, customers' traffic to the edge proxy, edge regions to each other
+  const lanS = [...W.sys.values()].filter(x => x.uni === 'lan' && x.data.net), hubS = lanS.find(x => x.data.net.vlan === 10) || lanS[0];
+  const stOf = x => () => ({ n: 3, bad: x.st === 'bad' ? .6 : 0, warn: x.st === 'warn' ? .5 : 0 });
+  for (const x of lanS) if (x !== hubS) lane(x, hubS, '#8fd8ff', stOf(x), 'route'); if (W.sys.get('laptops') && hubS) lane(W.sys.get('laptops'), hubS, '#b8ffd9', { n: 1.2 }, 'vpn');
+  for (const x of [...W.sys.values()].filter(x => x.uni === 'cust')) { const c = () => x.live || {}; lane(x, UNI.edge.c, CUSTC[x.data.cust] || '#fff', () => { const C = c(); return { n: 1 + Math.log10(1 + (C.rps || 100)) * 1.4, bad: C.atk ? Math.min(.8, C.atk / Math.max(1, C.atk + (C.rps || 1))) : C.live && C.live.ok < .95 ? .4 : 0, back: .45 }; }, 'cust'); }
+  const rg = ['na', 'eu', 'ap'].map(k => W.sys.get('reg:' + k)); rg.forEach((x, i) => lane(x, rg[(i + 1) % 3], '#ffc46b', stOf(x), 'backbone'));
 }
 const vlanName = n => ({ 10: 'services', 20: 'ingest', 30: 'management' })[n.vlan] || 'vlan';
 const transitName = n => Object.values(n.used).some(x => /ISP/.test(x)) ? 'ISP uplink' : Object.values(n.used).some(x => /Kestrel/.test(x)) ? 'Kestrel cross-connect' : 'router ↔ core transit';
@@ -146,13 +187,14 @@ function syncData() { const m = M(); if (!m) return; const key = (D() ? D().ipam
   if (W.sel) W.card(); }
 function frame(dt, t, now) { if (now - W.sync > 600) { W.sync = now; try { syncData(); } catch (e) { console.error(e); } }
   const run = M() && M().running ? 1 : .4;
-  for (const S of W.sys.values()) { const pulse = S.st === 'bad' ? .5 + .5 * Math.sin(t * 5) : S.st === 'warn' ? .5 + .5 * Math.sin(t * 2.5) : 0; S.mat.color.set(S.st === 'bad' ? BAD : S.st === 'warn' ? WARN : S.col); S.halo.material.color.copy(S.mat.color); S.halo.material.opacity = .5 + pulse * .4;
+  for (const S of W.sys.values()) { const pulse = S.st === 'bad' ? .5 + .5 * Math.sin(t * 5) : S.st === 'warn' ? .5 + .5 * Math.sin(t * 2.5) : 0; S.mat.color.set(S.st === 'bad' ? BAD : S.st === 'warn' ? WARN : S.col); S.halo.material.color.copy(S.mat.color); S.halo.material.opacity = .4 + pulse * .4;
     S.star.scale.setScalar(1 + pulse * .12 + (W.sel === S || W.hover === S ? .15 : 0));
     for (const P of S.planets) { P.a += dt * P.w * run; P.body.position.set(Math.cos(P.a) * P.r, 0, Math.sin(P.a) * P.r); P.body.rotation.y += dt; const hl = W.sel === P || W.hover === P; P.mat.emissiveIntensity = hl ? 1.2 : P.st === 'down' ? .6 + .4 * Math.sin(t * 6) : .35; P.ring.material.opacity = hl ? .5 : .16;
       P.body.getWorldPosition(P.lab.pos); P.lab.pos.y += P.body.geometry.boundingSphere ? P.body.geometry.boundingSphere.radius + 2 : 3; } }
   for (const T of W.tubes.values()) { const down = T.st === 'down', sb = T.st === 'standby'; T.mat.opacity = down ? .15 + .25 * Math.abs(Math.sin(t * 7)) : sb ? .12 : .3; T.core.material.opacity = down || sb ? .08 : .5;
     const pa = T.pkts.geometry.attributes.position, v = new THREE.Vector3(), sp = down || sb ? 0 : .12 * run; T.ph.forEach((p, i) => { T.ph[i] = (p + dt * sp * (i % 2 ? 1 : -1) + 1) % 1; T.curve.getPoint(T.ph[i], v); if (down || sb) v.set(0, -1e5, 0); pa.setXYZ(i, v.x, v.y, v.z); }); pa.needsUpdate = true; T.pkts.material.color.set(T.st === 'warn' ? WARN : '#ffffff'); }
-  edgeFlow(dt, t, run);
+  edgeFlow(dt, t, run); laneFrame(dt, run); W.tU.value = t; for (const gx of W.gal) gx.rotation.y += dt * .004;
+  for (const S of W.sys.values()) if (S.bub) { S.bub.material.uniforms.col.value.set(S.st === 'bad' ? BAD : S.st === 'warn' ? WARN : S.col); S.bub.material.uniforms.a.value = (S.st === 'bad' ? .9 + .5 * Math.sin(t * 5) : S.st === 'warn' ? .75 : .42) * (W.sel === S || W.hover === S ? 1.6 : 1); S.belt.rotation.y += dt * .02 * run; }
   if (W.rpo) { W.rpo.torus.rotation.z += dt * .3; W.rpo.torus.material.emissive.set(W.st.rpBad ? BAD : '#6cf0ff'); W.rpo.torus.material.emissiveIntensity = W.st.rpBad ? .5 + .4 * Math.sin(t * 5) : .4; }
   for (const b of W.beams) { const pa = b.line.geometry.attributes.position; const p = b.P.body.getWorldPosition(new THREE.Vector3()); pa.setXYZ(1, p.x, p.y, p.z); pa.needsUpdate = true; b.line.material.opacity = b.P.st === 'down' ? .25 + .3 * Math.abs(Math.sin(t * 6)) : .18; } }
 

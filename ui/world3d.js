@@ -29,7 +29,7 @@ export function createWorld(o) {
   camera.position.copy(o.home.p); controls.target.copy(o.home.q);
   let composer = null, bloom = null; if (o.bloom) { composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera)); bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), o.bloom.strength, o.bloom.radius, o.bloom.threshold); composer.addPass(bloom); composer.addPass(new OutputPass()); }
   const labels = document.createElement('div'); labels.className = 'dwl';
-  const W = { THREE, composer, bloom: null, renderer, scene, camera, controls, labels, tex: glowTex(), objs: [], hits: [], labs: [], frames: [], hover: null, sel: null, fly: null, tour: null, keys: {}, showLabels: true, mouse: null, t0: performance.now(), last: 0, home: o.home, opts: o, deck: {} };
+  const W = { THREE, composer, bloom, renderer, scene, camera, controls, labels, tex: glowTex(), objs: [], hits: [], labs: [], frames: [], hover: null, sel: null, fly: null, tour: null, keys: {}, showLabels: true, mouse: null, t0: performance.now(), last: 0, home: o.home, opts: o, deck: {} };
   if (o.rpg) W.game = rpg(Object.assign(Object.defineProperty(o.rpg, 'container', { get: () => W.container }), { scene, camera, controls, inspect: x => W.select(x, true), selected: () => W.sel, focusPos: () => W.sel && W.sel.focus ? W.sel.focus().q : null }));
   W.add = obj => { W.objs.push(obj); if (obj.hit) { obj.hit.userData.obj = obj; W.hits.push(obj.hit); } return obj; };
   W.remove = pred => { W.objs = W.objs.filter(x => { if (!pred(x)) return true; if (x.hit) W.hits.splice(W.hits.indexOf(x.hit), 1); if (x.lab) dropLab(x.lab); if (x.root) x.root.removeFromParent(); if (W.sel === x) W.select(null); if (W.hover === x) W.hover = null; return false; }); };
