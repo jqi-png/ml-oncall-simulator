@@ -7,6 +7,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
 import { rpg } from './rpg.js';
+import { EffectComposer } from '../vendor/three/postprocessing/EffectComposer.js';
+import { RenderPass } from '../vendor/three/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from '../vendor/three/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from '../vendor/three/postprocessing/OutputPass.js';
 export { THREE };
 export const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 export const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
@@ -23,8 +27,9 @@ export function createWorld(o) {
   const camera = new THREE.PerspectiveCamera(50, 1, .1, o.far || 6000), controls = new OrbitControls(camera, renderer.domElement);
   Object.assign(controls, { enableDamping: true, dampingFactor: .08, minDistance: o.minD || 8, maxDistance: o.maxD || 400, autoRotate: !matchMedia('(prefers-reduced-motion: reduce)').matches, autoRotateSpeed: o.spin ?? .3 });
   camera.position.copy(o.home.p); controls.target.copy(o.home.q);
+  let composer = null, bloom = null; if (o.bloom) { composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera)); bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), o.bloom.strength, o.bloom.radius, o.bloom.threshold); composer.addPass(bloom); composer.addPass(new OutputPass()); }
   const labels = document.createElement('div'); labels.className = 'dwl';
-  const W = { THREE, renderer, scene, camera, controls, labels, tex: glowTex(), objs: [], hits: [], labs: [], frames: [], hover: null, sel: null, fly: null, tour: null, keys: {}, showLabels: true, mouse: null, t0: performance.now(), last: 0, home: o.home, opts: o, deck: {} };
+  const W = { THREE, composer, bloom: null, renderer, scene, camera, controls, labels, tex: glowTex(), objs: [], hits: [], labs: [], frames: [], hover: null, sel: null, fly: null, tour: null, keys: {}, showLabels: true, mouse: null, t0: performance.now(), last: 0, home: o.home, opts: o, deck: {} };
   if (o.rpg) W.game = rpg(Object.assign(Object.defineProperty(o.rpg, 'container', { get: () => W.container }), { scene, camera, controls, inspect: x => W.select(x, true), selected: () => W.sel, focusPos: () => W.sel && W.sel.focus ? W.sel.focus().q : null }));
   W.add = obj => { W.objs.push(obj); if (obj.hit) { obj.hit.userData.obj = obj; W.hits.push(obj.hit); } return obj; };
   W.remove = pred => { W.objs = W.objs.filter(x => { if (!pred(x)) return true; if (x.hit) W.hits.splice(W.hits.indexOf(x.hit), 1); if (x.lab) dropLab(x.lab); if (x.root) x.root.removeFromParent(); if (W.sel === x) W.select(null); if (W.hover === x) W.hover = null; return false; }); };
@@ -65,7 +70,7 @@ export function createWorld(o) {
     if (W.tour) tourStep(now);
     if (W.fly) { const F = W.fly, k = Math.min(1, (now - F.t0) / F.dur), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; camera.position.lerpVectors(F.p0, F.p1, e); controls.target.lerpVectors(F.q0, F.q1, e); if (k >= 1) W.fly = null; }
     controls.update(); if (W.game) W.game.frame(dt); if (W.mouse && W.mouse.dirty) { W.mouse.dirty = false; setHover(hitAt()); }
-    renderer.render(scene, camera);
+    if (composer) composer.render(); else renderer.render(scene, camera);
     const w = W.container.clientWidth, h = W.container.clientHeight;
     for (const L of W.labs) { const hot = L.hot(), force = L.obj && (L.obj === W.hover || L.obj === W.sel), on = force || L.when() || hot;
       if (!on) { if (L.on) { L.el.style.opacity = 0; L.on = false; } continue; } v.copy(L.pos).project(camera); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) { if (L.on) { L.el.style.opacity = 0; L.on = false; } continue; }
@@ -90,7 +95,7 @@ export function createWorld(o) {
       if (b.dataset.wfn) return o.fn && o.fn(b.dataset.wfn, b.dataset.arg, b);
       const a = b.dataset.wui; if (a === 'close') W.select(null); if (a === 'home') { W.stopTour(); W.flyTo(W.home.p, W.home.q, 1200); } if (a === 'tour') { W.tour = { i: -1, next: 0 }; } if (a === 'tourstop') W.stopTour();
       if (a === 'labels') { W.showLabels = !W.showLabels; b.setAttribute('aria-pressed', W.showLabels); } });
-    const rs = () => { const w = container.clientWidth, h = container.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); el.style.width = w + 'px'; el.style.height = h + 'px'; camera.aspect = w / h; camera.updateProjectionMatrix(); };
+    const rs = () => { const w = container.clientWidth, h = container.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); } el.style.width = w + 'px'; el.style.height = h + 'px'; camera.aspect = w / h; camera.updateProjectionMatrix(); };
     if (W.ro) W.ro.disconnect(); W.ro = new ResizeObserver(rs); W.ro.observe(container); rs();
     if (W.game) W.game.mount(ui); W.last = performance.now(); if (o.onMount) o.onMount(); W.card(); if (!W.raf) W.raf = requestAnimationFrame(frame);
   };
