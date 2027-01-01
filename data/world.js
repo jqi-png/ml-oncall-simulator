@@ -10,6 +10,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
 import { rpg } from '../ui/rpg.js';
+import { NOISE, PLASMA, coronaPlane, lensFlare } from '../ui/sunfx.js';
+import { texSet } from '../ui/texgen.js';
+// a procedural texture set with its own tiling
+const TSC = {}, TS = (kind, rx, ry = rx) => { const key = kind + rx + ':' + ry; if (TSC[key]) return TSC[key]; const s = texSet(kind), o = TSC[key] = {}; for (const k in s) { const t = s[k].clone(); t.repeat.set(rx, ry); t.needsUpdate = true; o[k] = t; } return o; };
 import { RoomEnvironment } from '../vendor/three/environments/RoomEnvironment.js';
 import { EffectComposer } from '../vendor/three/postprocessing/EffectComposer.js';
 import { RenderPass } from '../vendor/three/postprocessing/RenderPass.js';
@@ -39,7 +43,7 @@ function build() {
   const camera = new THREE.PerspectiveCamera(48, 1, .1, 4000); camera.position.set(0, 64, 100);
   const controls = new OrbitControls(camera, renderer.domElement); Object.assign(controls, { enableDamping: true, dampingFactor: .08, maxPolarAngle: Math.PI * .47, minDistance: 12, maxDistance: 260, autoRotate: !matchMedia('(prefers-reduced-motion: reduce)').matches, autoRotateSpeed: .35, screenSpacePanning: false });
   controls.target.set(0, 4, 0);
-  scene.add(new THREE.HemisphereLight('#9fd4f0', '#0c1220', .8)); const sun = new THREE.DirectionalLight('#ffe7c4', 1.6); sun.position.set(-120, 90, -160); scene.add(sun);
+  scene.add(new THREE.HemisphereLight('#9fd4f0', '#0c1220', .8)); const sun = new THREE.DirectionalLight('#ffe7c4', 1.6); sun.position.set(-120, 130, -160); scene.add(sun);
   const core = new THREE.PointLight('#6cf0ff', 60, 90, 1.6); core.position.set(0, 16, 0); scene.add(core);
   const tex = glowTex();
   // stars
@@ -93,7 +97,7 @@ const WATER_F = `${WAVE} uniform vec3 sunD; uniform vec3 core; varying vec3 vW;
     col += vec3(1.,.93,.8)*s1*1.6 + vec3(.6,.95,1.)*s2*1.1 + vec3(.55,.85,1.)*rim*(.25 + .75*pow(1. - mu, 2.))*.9 - body*under*.35;
     col += vec3(.05,.3,.5)*clamp(w.x*6., 0., 1.)*.3; gl_FragColor = vec4(col, 1.); }`;
 function mkWater(scene) { const geo = new THREE.RingGeometry(35.6, 52.6, 360, 96), rip = Array.from({ length: RIPN }, () => new THREE.Vector4(0, 0, -99, 0));
-  const mat = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, rip: { value: rip }, sunD: { value: new THREE.Vector3(-120, 90, -160) }, core: { value: new THREE.Vector3(0, 16, 0) } }, vertexShader: WATER_V, fragmentShader: WATER_F });
+  const mat = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, rip: { value: rip }, sunD: { value: new THREE.Vector3(-120, 130, -160) }, core: { value: new THREE.Vector3(0, 16, 0) } }, vertexShader: WATER_V, fragmentShader: WATER_F });
   const m = new THREE.Mesh(geo, mat); m.rotation.x = -Math.PI / 2; m.position.y = .1; scene.add(m);
   const dg = new THREE.SphereGeometry(.18, 20, 14), dm = new THREE.MeshPhysicalMaterial({ color: '#cfefff', roughness: 0, metalness: 0, transmission: .9, thickness: .4, ior: 1.33, emissive: '#5fb7d6', emissiveIntensity: .25 });
   const drops = Array.from({ length: 8 }, () => { const d = new THREE.Mesh(dg, dm); d.visible = false; scene.add(d); return { m: d, on: false }; });
@@ -133,6 +137,13 @@ function environment(scene, renderer, tex) {
       float n = fbm(vD*2.6 + vec3(0., t*.003, 0.)), n2 = fbm(vD*6. - n*1.5); c += vec3(.03,.18,.24)*pow(max(0., n2+.25), 2.)*smoothstep(-.05,.5,h)*(1.-smoothstep(.55,1.,h));
       c += vec3(.28,.08,.36)*pow(max(0., n-.02), 2.6)*1.8*smoothstep(.08,.8,h); c += vec3(.08,.42,.48)*exp(-abs(h-.03)*16.)*.4; gl_FragColor = vec4(c,1.); }` }));
   sky.renderOrder = -2; scene.add(sky); E.sky = sky;
+  // the system's star: the shared plasma photosphere with a filament corona and a lens flare (occluded by terrain)
+  const sunP = new THREE.Vector3(-120, 130, -160).normalize().multiplyScalar(1250), star = new THREE.Mesh(new THREE.SphereGeometry(42, 96, 64), new THREE.ShaderMaterial({ uniforms: { t: { value: 0 } }, fog: false,
+    vertexShader: 'varying vec3 vP; varying vec3 vN; varying vec3 vV; void main(){ vP = position; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }',
+    fragmentShader: `uniform float t; varying vec3 vP; varying vec3 vN; varying vec3 vV; ${NOISE} ${PLASMA} void main(){ gl_FragColor = vec4(plasma(normalize(vP), t, max(dot(vN, vV), 0.), 3.)*1.2, 1.); }` }));
+  star.position.copy(sunP); scene.add(star); const scor = coronaPlane(42, { size: 3.4, amp: 1.1 }); scor.position.copy(sunP); scene.add(scor);
+  const shalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: '#ff9a40', transparent: true, opacity: .45, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); shalo.scale.setScalar(42 * 9); shalo.position.copy(sunP); scene.add(shalo);
+  const lens = lensFlare(scene, { core: 420 }); lens.lf.position.copy(sunP); lens.set(.16, .4); Object.assign(E, { star, scor, lens });
   // a ringed gas giant on the horizon
   const planet = new THREE.Mesh(new THREE.SphereGeometry(150, 96, 64), new THREE.ShaderMaterial({ uniforms: { t: { value: 0 } }, fog: false,
     vertexShader: 'varying vec3 vN; varying vec3 vP; varying vec3 vV; void main(){ vP = position; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }',
@@ -153,7 +164,7 @@ function environment(scene, renderer, tex) {
   const rock = new THREE.Color('#141b26'), moss = new THREE.Color('#0b2d2e'), pale = new THREE.Color('#7f9fb0'), sand = new THREE.Color('#2a2a32'), abyss = new THREE.Color('#03070d'), c = new THREE.Color();
   for (let i = 0; i < gp.count; i++) { const y = gp.getY(i), up = nr.getY(i); c.copy(rock).lerp(moss, ss(.78, .93, up) * (1 - ss(40, 70, y))).lerp(sand, ss(-.4, .4, -Math.abs(y + 0.2)) * .3).lerp(pale, ss(55, 90, y) * ss(.55, .8, up)).lerp(abyss, ss(-2, -9, y)); cols.set([c.r, c.g, c.b], i * 3); }
   geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  const gm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, metalness: .05, envMapIntensity: .25 });
+  const gm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: .05, envMapIntensity: .25, ...TS('rock', 38), normalScale: new THREE.Vector2(1.4, 1.4) });
   gm.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       float rr = length(vWp.xz), cl = abs(fract(vWp.y*.22)-.5)*2.; totalEmissiveRadiance += vec3(.06,.7,.85)*(1. - smoothstep(.0, .09, cl))*.5*smoothstep(62.,110.,rr)*(1.-smoothstep(330.,520.,rr));
@@ -173,7 +184,7 @@ function environment(scene, renderer, tex) {
       else { const band = .5 + .5 * Math.sin(rr * 2.2 + fb(a * 4, rr * .2, 0, 2) * 3); cc.copy(zc).multiplyScalar(.2).lerp(new THREE.Color('#0f4a44'), z === 'gold' ? .15 : .55 * band).lerp(zc, .08); }
       cl.set([cc.r, cc.g, cc.b], i * 3); }
     lg.setAttribute('color', new THREE.BufferAttribute(cl, 3)); lg.computeVertexNormals();
-    const m = new THREE.Mesh(lg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .78, metalness: .25, emissive: zc, emissiveIntensity: .02 })); scene.add(m);
+    const m = new THREE.Mesh(lg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: .25, emissive: zc, emissiveIntensity: .02, ...TS('rock', 28, 3), normalScale: new THREE.Vector2(1.2, 1.2) })); scene.add(m);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(r - .2, .09, 12, 360), new THREE.MeshBasicMaterial({ color: ZONE[z].col, transparent: true, opacity: .9 })); rim.rotation.x = Math.PI / 2; rim.position.y = y0 + h + .14; scene.add(rim);
     const rail = new THREE.Mesh(new THREE.TorusGeometry(r + .6, .04, 8, 360), new THREE.MeshBasicMaterial({ color: '#6cf0ff', transparent: true, opacity: .5 })); rail.rotation.x = Math.PI / 2; rail.position.y = y0 + h * .45; scene.add(rail);
     terr[z] = { m, rim };
@@ -182,7 +193,7 @@ function environment(scene, renderer, tex) {
     for (let k = 0; k < (z === 'gold' ? 4 : 7); k++) E.falls.push({ a: (k + hash(z + k)) / (z === 'gold' ? 4 : 7) * Math.PI * 2, r: r + .3, top: y0 + h + .1, bot: z === 'bronze' ? .1 : y0 + .1 }); });
   const lg2 = new THREE.BufferGeometry(); lg2.setAttribute('position', new THREE.Float32BufferAttribute(lights, 3)); const lc = []; for (let i = 0; i < lights.length / 3; i++) { const w = hash('l' + i); lc.push(...(w > .82 ? [1, .72, .4] : w > .55 ? [.45, .95, 1] : [.9, .95, 1])); } lg2.setAttribute('color', new THREE.Float32BufferAttribute(lc, 3));
   scene.add(new THREE.Points(lg2, new THREE.PointsMaterial({ size: .55, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
-  const treeG = new THREE.ConeGeometry(.26, 1.5, 16, 4); treeG.translate(0, .8, 0); const treeM = new THREE.MeshStandardMaterial({ color: '#1fb59c', emissive: '#13c2a4', emissiveIntensity: .55, roughness: .5, metalness: .1 });
+  const treeG = new THREE.ConeGeometry(.26, 1.5, 24, 8); treeG.translate(0, .8, 0); const treeM = new THREE.MeshStandardMaterial({ color: '#1fb59c', emissive: '#13c2a4', emissiveIntensity: .55, roughness: 1, metalness: .1, ...TS('bark', 2, 1) }); treeM.map = null;
   const grove = new THREE.InstancedMesh(treeG, treeM, trees.length), mx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); trees.forEach(([x, y, zz, s], i) => { sc.set(s, s * (.8 + hash('t' + i) * .9), s); mx.compose(new THREE.Vector3(x, y, zz), q, sc); grove.setMatrixAt(i, mx); grove.setColorAt(i, new THREE.Color().setHSL(.45 + hash('h' + i) * .12, .7, .45 + hash('k' + i) * .2)); }); scene.add(grove);
   // waterfalls between tiers
   const FN = E.falls.length * 60, fp = new Float32Array(FN * 3); E.fallP = Array.from({ length: FN }, (_, i) => ({ f: E.falls[i % E.falls.length], k: Math.random(), da: (Math.random() - .5) * .05, v: .5 + Math.random() * .6 }));
@@ -190,13 +201,13 @@ function environment(scene, renderer, tex) {
   for (const f of E.falls) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: '#8fe6ff', transparent: true, opacity: .35, depthWrite: false, blending: THREE.AdditiveBlending })); s.scale.set(4, 2, 1); s.position.set(Math.cos(f.a) * (f.r + .8), f.bot + .5, Math.sin(f.a) * (f.r + .8)); scene.add(s); }
   // the spire at the heart of gold, with orbiting rings and a beam to the sky
   const sp = []; for (let k = 0; k <= 40; k++) { const f = k / 40; sp.push(new THREE.Vector2(.02 + 2.2 * Math.pow(1 - f, 2.4) + .25 * Math.max(0, Math.sin(f * 30)) * (1 - f), 7.6 + f * 24)); } sp.push(new THREE.Vector2(0, 31.8));
-  const spire = new THREE.Mesh(new THREE.LatheGeometry(sp, 96), new THREE.MeshStandardMaterial({ color: '#c8d7e6', metalness: .95, roughness: .18, emissive: '#f2c75c', emissiveIntensity: .06 })); scene.add(spire);
+  const spire = new THREE.Mesh(new THREE.LatheGeometry(sp, 160), new THREE.MeshStandardMaterial({ color: '#c8d7e6', metalness: .95, roughness: 1, normalMap: TS('hull', 6, 4).normalMap, roughnessMap: TS('hull', 6, 4).roughnessMap, emissive: '#f2c75c', emissiveIntensity: .06 })); scene.add(spire);
   [[5.5, .08, 14, .4], [7.8, .06, 18, -.25], [4, .05, 23, .6]].forEach(([r, w, y, s], i) => { const g = new THREE.Mesh(new THREE.TorusGeometry(r, w, 10, 200), new THREE.MeshBasicMaterial({ color: i === 1 ? '#6cf0ff' : '#f2c75c', transparent: true, opacity: .85 })); g.position.y = y; g.rotation.x = Math.PI / 2 + (i - 1) * .35; scene.add(g); E.rings.push({ g, s }); });
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(.25, .7, 260, 24, 1, true), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { t: { value: 0 } },
     vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'uniform float t; varying vec2 vU; void main(){ float a = pow(1.-vU.y, 2.)*(.5+.5*sin(vU.y*160.-t*6.))*.5 + pow(1.-vU.y,6.)*.6; gl_FragColor = vec4(vec3(1.,.85,.5)*a, a); }' }));
   beam.position.y = 31 + 130; scene.add(beam); E.beam = beam;
   return E; }
-function envFrame(E, dt, t) { if (!E) return; E.sky.material.uniforms.t.value = t; E.beam.material.uniforms.t.value = t; for (const r of E.rings) r.g.rotation.z += dt * r.s;
+function envFrame(E, dt, t, cam) { if (!E) return; E.sky.material.uniforms.t.value = t; E.star.material.uniforms.t.value = t; E.scor.material.uniforms.t.value = t; if (cam) { E.scor.quaternion.copy(cam.quaternion); E.lens.frame(cam, W.renderer.domElement.clientHeight || 900); } E.beam.material.uniforms.t.value = t; for (const r of E.rings) r.g.rotation.z += dt * r.s;
   const mp = E.mist.geometry.attributes.position; E.mist.userData.s.forEach((m, i) => { m.a += m.s * dt; mp.setXYZ(i, Math.cos(m.a) * m.r, m.y + Math.sin(t * .3 + i) * .4, Math.sin(m.a) * m.r); }); mp.needsUpdate = true;
   const fp = E.fall.geometry.attributes.position; E.fallP.forEach((p, i) => { p.k += dt * p.v; if (p.k > 1) p.k -= 1; const f = p.f, y = f.top - (f.top - f.bot) * p.k * p.k, r = f.r + .35 + p.k * .9; fp.setXYZ(i, Math.cos(f.a + p.da) * r, y, Math.sin(f.a + p.da) * r); }); fp.needsUpdate = true; }
 
@@ -248,7 +259,7 @@ function island(id) { const prof = [new THREE.Vector2(.01, 1.75)]; for (let k = 
     if (y < 1.3) { const d = fb(Math.cos(a) * 2.5 + o, y * .7, Math.sin(a) * 2.5, 4) * 1.6 * Math.min(1, r / 2); if (r > .05) { p.setX(i, x * (1 + d / r)); p.setZ(i, z * (1 + d / r)); } p.setY(i, y + fb(x * .5 + o, z * .5, 3, 2) * 1.2 * ss(1.2, -2, y)); c.set('#222c3b').lerp(new THREE.Color('#4a3a40'), .5 + .5 * Math.sin(y * 3 + d * 4)); }
     else c.set('#0f4a44').lerp(new THREE.Color('#1d8a78'), .5 + .5 * fb(x * .6 + o, 0, z * .6, 2)); col.set([c.r, c.g, c.b], i * 3); }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, metalness: .1 })), rim = new THREE.Mesh(new THREE.TorusGeometry(5.1, .06, 8, 120), new THREE.MeshBasicMaterial({ color: '#6cf0ff', transparent: true, opacity: .6 }));
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: .1, ...TS('rock', 10, 3) })), rim = new THREE.Mesh(new THREE.TorusGeometry(5.1, .06, 8, 120), new THREE.MeshBasicMaterial({ color: '#6cf0ff', transparent: true, opacity: .6 }));
   rim.rotation.x = Math.PI / 2; rim.position.y = 1.8; m.add(rim); return m; }
 function mkSource(s, pos) {
   const g = new THREE.Group(); g.position.copy(pos); W.scene.add(g); const grp = s.mount ? 'Mounted' : s.group;
@@ -266,11 +277,11 @@ function mkSource(s, pos) {
   return o; }
 const TG = new Map(); function towerGeo(w, h = 1) { const k = w + ':' + h; if (TG.has(k)) return TG.get(k); const r = Math.min(.45, w * .2), s = new THREE.Shape(), a = w / 2 - r;
   s.moveTo(-a, -w / 2); s.lineTo(a, -w / 2); s.absarc(a, -a, r, -Math.PI / 2, 0); s.lineTo(w / 2, a); s.absarc(a, a, r, 0, Math.PI / 2); s.lineTo(-a, w / 2); s.absarc(-a, a, r, Math.PI / 2, Math.PI); s.lineTo(-w / 2, -a); s.absarc(-a, -a, r, Math.PI, Math.PI * 1.5);
-  const g = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 10 }); g.rotateX(-Math.PI / 2); g.translate(0, -h / 2, 0);
+  const g = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 16 }); g.rotateX(-Math.PI / 2); g.translate(0, -h / 2, 0);
   const uv = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, (Math.atan2(p.getZ(i), p.getX(i)) / Math.PI + 1) * 2, p.getY(i) + .5); g.computeVertexNormals(); TG.set(k, g); return g; }
 function mkTable(t, pos, Z) {
   const g = new THREE.Group(); g.position.copy(pos); W.scene.add(g); const w = t.zone === 'gold' ? 2.6 : t.zone === 'silver' ? 2.4 : 1.9;
-  const h = hOf(t), mat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(Z.col).multiplyScalar(.5), emissive: Z.col, emissiveMap: W.strips, emissiveIntensity: .12, metalness: .75, roughness: .16, clearcoat: 1, clearcoatRoughness: .05, transparent: true, opacity: .95 });
+  const h = hOf(t), mat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(Z.col).multiplyScalar(.5), emissive: Z.col, emissiveMap: W.strips, emissiveIntensity: .12, metalness: .75, roughness: 1, normalMap: TS('hull', 1, 3).normalMap, roughnessMap: TS('hull', 1, 3).roughnessMap, normalScale: new THREE.Vector2(.8, .8), clearcoat: 1, clearcoatRoughness: .05, transparent: true, opacity: .95 });
   const geo = towerGeo(w), body = new THREE.Mesh(geo, mat); body.scale.y = h; body.position.y = h / 2; g.add(body);
   const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 40), new THREE.LineBasicMaterial({ color: Z.col, transparent: true, opacity: .55 })); edges.scale.y = h; edges.position.y = h / 2; g.add(edges);
   const cap = new THREE.Mesh(towerGeo(w + .3, .22), new THREE.MeshBasicMaterial({ color: COL.ok })); cap.position.y = h + .11; g.add(cap);
@@ -311,7 +322,7 @@ function frame() {
   const now = performance.now(), dt = Math.min(.05, (now - W.last) / 1000 || .016), t = (now - W.t0) / 1000; W.last = now;
   if (now - W.sync > 450) { W.sync = now; try { syncData(); } catch (e) { console.error(e); } }
   const M = G().M, run = M.running ? 1 : .25;
-  envFrame(W.env, dt, t);
+  envFrame(W.env, dt, t, W.camera);
   // water
   waterFrame(W.lake, dt, t, W.env && W.env.falls, W.game && W.game.ship);
   // sources
