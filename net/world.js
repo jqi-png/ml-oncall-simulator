@@ -8,6 +8,7 @@
  * Everything is read from NetSim.M, NetDev and NetTun on every sync. window.NetWorld = { mount }
  */
 import { THREE, createWorld, esc, hash, glow, stars } from '../ui/world3d.js';
+import { NOISE, PLASMA, coronaPlane, lensFlare } from '../ui/sunfx.js';
 
 const UNI = { lan: { name: 'Office network', c: new THREE.Vector3(0, 0, 0), neb: '#2a6cff', star: '#8fd8ff' }, edge: { name: 'Edge & origins', c: new THREE.Vector3(1100, 80, -200), neb: '#ff5aa0', star: '#ffc46b' }, cust: { name: 'Customers', c: new THREE.Vector3(480, -60, -1050), neb: '#3ce0a0', star: '#c9f5ff' } };
 const OK = '#58d6c9', WARN = '#ffc46b', BAD = '#ff5a6e', OFF = '#7d8ba0';
@@ -46,12 +47,10 @@ function build() {
 }
 // ------------------------------------------------------------ galaxies, heliospheres, hyperlanes
 const STAR_V = 'varying vec3 vP; varying vec3 vN; varying vec3 vV; void main(){ vP = position; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }';
-const STAR_F = `uniform vec3 col; uniform float t; uniform float seed; varying vec3 vP; varying vec3 vN; varying vec3 vV;
-  vec3 h3(vec3 p){ p = vec3(dot(p,vec3(127.1,311.7,74.7)), dot(p,vec3(269.5,183.3,246.1)), dot(p,vec3(113.5,271.9,124.6))); return -1.+2.*fract(sin(p)*43758.5453); }
-  float n3(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(mix(dot(h3(i),f),dot(h3(i+vec3(1,0,0)),f-vec3(1,0,0)),u.x),mix(dot(h3(i+vec3(0,1,0)),f-vec3(0,1,0)),dot(h3(i+vec3(1,1,0)),f-vec3(1,1,0)),u.x),u.y),
-    mix(mix(dot(h3(i+vec3(0,0,1)),f-vec3(0,0,1)),dot(h3(i+vec3(1,0,1)),f-vec3(1,0,1)),u.x),mix(dot(h3(i+vec3(0,1,1)),f-vec3(0,1,1)),dot(h3(i+vec3(1,1,1)),f-vec3(1,1,1)),u.x),u.y),u.z); }
-  void main(){ vec3 p = normalize(vP)*3.; float n = n3(p + vec3(seed, t*.15, 0.))*.6 + n3(p*2.7 - vec3(0., t*.22, seed))*.3 + n3(p*7.)*.15; float mu = max(dot(vN,vV),0.);
-    vec3 c = col*(.75 + .6*n)*(.45 + .55*pow(mu,.4)) + vec3(1.)*pow(mu,3.)*.35 + col*pow(1.-mu,2.)*.8; gl_FragColor = vec4(c,1.); }`;
+// each star: the shared plasma photosphere, re-tinted to the star's status colour (luminance keeps the ramp's contrast)
+const STAR_F = `uniform vec3 col; uniform float t; uniform float seed; varying vec3 vP; varying vec3 vN; varying vec3 vV; ${NOISE} ${PLASMA}
+  void main(){ vec3 p = normalize(vP); float mu = max(dot(vN, vV), 0.); vec3 c = plasma(p, t, mu, seed); float L = dot(c, vec3(.3, .55, .15));
+    vec3 k = col; gl_FragColor = vec4(mix(k*L*2.2, vec3(1., .95, .85)*L*1.4, smoothstep(.45, .9, L)), 1.); }`;
 const BUB_F = `uniform vec3 col; uniform float a; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.-abs(dot(vN,vV)), 2.6); gl_FragColor = vec4(col*f*a, f*a); }`;
 const BUB_V = 'varying vec3 vN; varying vec3 vV; void main(){ vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }';
 function galaxy(scene, tex, c, color, R, arms, seed) { const n = 9000, p = new Float32Array(n * 3), cl = new Float32Array(n * 3), base = new THREE.Color(color), core = new THREE.Color('#fff4e0'), tmp = new THREE.Color();
@@ -77,11 +76,16 @@ function laneFrame(dt, run) { const v = new THREE.Vector3(), red = new THREE.Col
 
 const uniView = k => { const c = UNI[k].c; return { p: c.clone().add(k === 'edge' ? new THREE.Vector3(0, 430, 560) : new THREE.Vector3(0, 240, 330)), q: c.clone() }; };
 
+// the lens flare follows the star nearest the camera, fading with distance and when it leaves the view
+const WHITE = new THREE.Color('#ffffff'), _v = new THREE.Vector3();
+function lensNear() { if (!W.lens) W.lens = lensFlare(W.scene, { core: 300 }); let best = null, bd = 1e9; for (const S of W.sys.values()) { const d = S.root.position.distanceTo(W.camera.position); if (d < bd) { bd = d; best = S; } }
+  if (!best) { W.lens.set(0, 0); return W.lens.frame(W.camera); } _v.copy(W.camera.position).sub(best.root.position).normalize().multiplyScalar(best.sr * 1.15).add(best.root.position); W.lens.lf.position.copy(_v);
+  const k = Math.max(0, 1 - bd / 700); W.lens.set(.3 * k, .25 * k); W.lens.frame(W.camera, W.renderer ? W.renderer.domElement.clientHeight || 900 : 900); }
 // ------------------------------------------------------------ systems
 function mkSystem(key, uni, pos, o) { const root = new THREE.Group(); root.position.copy(pos); W.scene.add(root);
   const sr = o.r || 6, mat = new THREE.ShaderMaterial({ uniforms: { col: { value: new THREE.Color(o.col) }, t: W.tU, seed: { value: hash(key) * 50 } }, vertexShader: STAR_V, fragmentShader: STAR_F }); mat.color = mat.uniforms.col.value; const star = new THREE.Mesh(new THREE.SphereGeometry(sr, 64, 48), mat), halo = glow(W.tex, o.col, sr * 7, .6), halo2 = glow(W.tex, o.col, sr * 18, .12);
-  root.add(star, halo, halo2);
-  const S = W.add({ ref: { kind: 'sys', id: key }, name: o.name, uni, root, star, halo, mat, hit: star, data: o.data, planets: [], col: o.col, st: 'ok', sub: o.sub,
+  const cor = coronaPlane(sr, { size: 2.8, c1: o.col, c2: o.col, amp: .8, seed: hash(key) * 20 }); cor.material.uniforms.t = W.tU; root.add(star, halo, halo2, cor);
+  const S = W.add({ ref: { kind: 'sys', id: key }, name: o.name, uni, root, star, halo, mat, cor, sr, hit: star, data: o.data, planets: [], col: o.col, st: 'ok', sub: o.sub,
     focus: () => ({ q: root.position.clone(), p: root.position.clone().add(new THREE.Vector3(0, 40 + sr * 4, 70 + sr * 6)) }) });
   S.lab = W.label('src', o.name, root.position.clone().add(new THREE.Vector3(0, sr + 7, 0)), { far: 1500, hot: () => S.st !== 'ok' }); S.lab.obj = S;
   if (o.sub) { S.lab2 = W.label('tab', o.sub, root.position.clone().add(new THREE.Vector3(0, sr + 3, 0)), { far: 260 }); }
@@ -187,12 +191,13 @@ function syncData() { const m = M(); if (!m) return; const key = (D() ? D().ipam
   if (W.sel) W.card(); }
 function frame(dt, t, now) { if (now - W.sync > 600) { W.sync = now; try { syncData(); } catch (e) { console.error(e); } }
   const run = M() && M().running ? 1 : .4;
-  for (const S of W.sys.values()) { const pulse = S.st === 'bad' ? .5 + .5 * Math.sin(t * 5) : S.st === 'warn' ? .5 + .5 * Math.sin(t * 2.5) : 0; S.mat.color.set(S.st === 'bad' ? BAD : S.st === 'warn' ? WARN : S.col); S.halo.material.color.copy(S.mat.color); S.halo.material.opacity = .4 + pulse * .4;
+  for (const S of W.sys.values()) { const pulse = S.st === 'bad' ? .5 + .5 * Math.sin(t * 5) : S.st === 'warn' ? .5 + .5 * Math.sin(t * 2.5) : 0; S.mat.color.set(S.st === 'bad' ? BAD : S.st === 'warn' ? WARN : S.col); S.halo.material.color.copy(S.mat.color); S.halo.material.opacity = .4 + pulse * .4; const cu = S.cor.material.uniforms; cu.c1.value.copy(S.mat.color).lerp(WHITE, .35); cu.c2.value.copy(S.mat.color); cu.heat.value = pulse; S.cor.quaternion.copy(W.camera.quaternion);
     S.star.scale.setScalar(1 + pulse * .12 + (W.sel === S || W.hover === S ? .15 : 0));
     for (const P of S.planets) { P.a += dt * P.w * run; P.body.position.set(Math.cos(P.a) * P.r, 0, Math.sin(P.a) * P.r); P.body.rotation.y += dt; const hl = W.sel === P || W.hover === P; P.mat.emissiveIntensity = hl ? 1.2 : P.st === 'down' ? .6 + .4 * Math.sin(t * 6) : .35; P.ring.material.opacity = hl ? .5 : .16;
       P.body.getWorldPosition(P.lab.pos); P.lab.pos.y += P.body.geometry.boundingSphere ? P.body.geometry.boundingSphere.radius + 2 : 3; } }
   for (const T of W.tubes.values()) { const down = T.st === 'down', sb = T.st === 'standby'; T.mat.opacity = down ? .15 + .25 * Math.abs(Math.sin(t * 7)) : sb ? .12 : .3; T.core.material.opacity = down || sb ? .08 : .5;
     const pa = T.pkts.geometry.attributes.position, v = new THREE.Vector3(), sp = down || sb ? 0 : .12 * run; T.ph.forEach((p, i) => { T.ph[i] = (p + dt * sp * (i % 2 ? 1 : -1) + 1) % 1; T.curve.getPoint(T.ph[i], v); if (down || sb) v.set(0, -1e5, 0); pa.setXYZ(i, v.x, v.y, v.z); }); pa.needsUpdate = true; T.pkts.material.color.set(T.st === 'warn' ? WARN : '#ffffff'); }
+  lensNear();
   edgeFlow(dt, t, run); laneFrame(dt, run); W.tU.value = t; for (const gx of W.gal) gx.rotation.y += dt * .004;
   for (const S of W.sys.values()) if (S.bub) { S.bub.material.uniforms.col.value.set(S.st === 'bad' ? BAD : S.st === 'warn' ? WARN : S.col); S.bub.material.uniforms.a.value = (S.st === 'bad' ? .9 + .5 * Math.sin(t * 5) : S.st === 'warn' ? .75 : .42) * (W.sel === S || W.hover === S ? 1.6 : 1); S.belt.rotation.y += dt * .02 * run; }
   if (W.rpo) { W.rpo.torus.rotation.z += dt * .3; W.rpo.torus.material.emissive.set(W.st.rpBad ? BAD : '#6cf0ff'); W.rpo.torus.material.emissiveIntensity = W.st.rpBad ? .5 + .4 * Math.sin(t * 5) : .4; }

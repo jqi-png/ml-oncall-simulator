@@ -9,6 +9,8 @@
  * loops over theirs, and feature drift blows a solar wind. window.MLWorld = { mount }
  */
 import { THREE, createWorld, esc, hash, glow, stars } from '../ui/world3d.js';
+import { NOISE, PLASMA, coronaPlane, lensFlare } from '../ui/sunfx.js';
+import { texSet, nebulaSky } from '../ui/texgen.js';
 
 const R = 24, PTS = 96, MAXA = 190, BN = 1200;
 const OUT = { tp: { c: '#fff1c2', n: 'Caught fraud', d: 'scored over the threshold, and it was fraud' }, fp: { c: '#ff9a3c', n: 'False alarm', d: 'scored over the threshold, but it was legitimate' },
@@ -37,16 +39,12 @@ const S = () => window.MLSim, M = () => window.MLSim.M;
 let W = null;
 
 const SUN_V = `varying vec3 vP; varying vec3 vN; varying vec3 vV; void main(){ vP = position; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`;
-const NOISE = `vec3 h3(vec3 p){ p = vec3(dot(p,vec3(127.1,311.7,74.7)), dot(p,vec3(269.5,183.3,246.1)), dot(p,vec3(113.5,271.9,124.6))); return -1.+2.*fract(sin(p)*43758.5453); }
-  float n3(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(mix(dot(h3(i),f),dot(h3(i+vec3(1,0,0)),f-vec3(1,0,0)),u.x),mix(dot(h3(i+vec3(0,1,0)),f-vec3(0,1,0)),dot(h3(i+vec3(1,1,0)),f-vec3(1,1,0)),u.x),u.y),
-    mix(mix(dot(h3(i+vec3(0,0,1)),f-vec3(0,0,1)),dot(h3(i+vec3(1,0,1)),f-vec3(1,0,1)),u.x),mix(dot(h3(i+vec3(0,1,1)),f-vec3(0,1,1)),dot(h3(i+vec3(1,1,1)),f-vec3(1,1,1)),u.x),u.y),u.z); }
-  float fbm(vec3 p){ float s=0., a=.5; for(int i=0;i<6;i++){ s+=a*n3(p); p=p*2.02+vec3(1.7,-3.1,2.3); a*=.5; } return s; }
-  float hash12(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q, q.yzx+33.33); return fract((q.x+q.y)*q.z); }`;
+
 // Photosphere with light physics: granulation and spots set a temperature field; colour is the Planck blackbody ratio
 // against the 5772 K photosphere at three wavelengths; limb darkening is a per-channel quadratic law in mu against the
 // locally tilted surface; spots are Wilson depressions (parallax + normals) with Evershed-flowing penumbral filaments.
 const behind = d => { const c = W.camera.position, l = c.length(); return d.dot(c) / l < R / l + .05 - 0; };
-const SUN_F = `uniform float t; uniform float heat; uniform float mode; uniform vec4 spots[8]; varying vec3 vP; varying vec3 vN; varying vec3 vV; ${NOISE}
+const SUN_F = `uniform float t; uniform float heat; uniform float mode; uniform vec4 spots[8]; varying vec3 vP; varying vec3 vN; varying vec3 vV; ${NOISE} ${PLASMA}
   const float T0 = 5772.;
   vec3 planck(float T){ vec3 lam = vec3(640e-9, 545e-9, 455e-9), x = .014388/(lam*T), x0 = .014388/(lam*T0); return (exp(x0)-1.)/(exp(x)-1.); }
   // sunspot groups: a leader and a follower spot east-west of the region centre plus smaller spots and pores; the group grows
@@ -78,35 +76,28 @@ const SUN_F = `uniform float t; uniform float heat; uniform float mode; uniform 
       float Dx = spotField(normalize(ps + ax*e), a1, a2, a3, a4, a5), Dy = spotField(normalize(ps + ay*e), a1, a2, a3, a4, a5); n = normalize(p + (ax*(Dx - D) + ay*(Dy - D))/e*.02); }
     // temperature field
     float g1 = n3(ps*70. + w*2.5 + vec3(0., t*.12, 0.))*.5+.5, g2 = n3(ps*170. + w*5. - vec3(t*.2))*.5+.5, gran = smoothstep(.25,.85,g1)*.7 + g2*.3;
-    float T = T0 + (gran - .5)*170. + (sg - .1)*70. + heat*70.*sin(t*2.7 + sg*9.);
+    float T = T0 + (gran - .5)*40. + heat*90.*sin(t*2.7 + sg*9.);
     T = mix(T, mix(3950., 4900., smoothstep(.25, .8, fil)), pen);
     float dots = smoothstep(.62, .82, n3(ps*1100. + t*.05)); T = mix(T, 3200. + dots*500., um);
     T += fac*(1. - mu0)*650. + bad*fac*420.;
     // limb darkening against the tilted surface, per channel (stronger in blue)
     float mu = clamp(dot(n, V), 0., 1.), m1 = 1. - mu; vec3 limb = max(vec3(0.), 1. - vec3(.40,.50,.64)*m1 - vec3(.20,.18,.14)*m1*m1);
-    vec3 col = vec3(1., .4, .035)*.66*planck(T)*limb;
-    col += vec3(1.,.36,.06)*pow(1. - mu0, 3.)*.25;
+    vec3 col = plasma(ps, t, mu, 0.)*planck(T)*(.78 + .22*limb);
     if (mode > .5) { // extreme ultraviolet: dark disc, glowing active regions and loops, limb brightening (SDO/AIA look)
       vec3 ch = mode < 1.5 ? vec3(1., .66, .2) : vec3(.2, .92, .88); float net = fbm(p*9. + w)*.5 + .5, ar = 0.;
       for (int k = 0; k < 8; k++) { float a = acos(clamp(dot(p, spots[k].xyz), -1., 1.)); ar += exp(-a*a/(.008 + .012*spots[k].w))*(1.1 + 2.*spots[k].w); }
       float lp = pow(.5 + .5*n3(p*38. + vec3(0., t*.08, 0.) + w*2.), 4.)*2.2, I = .02 + .12*pow(net, 2.2) + ar*(.35 + lp) + heat*.1;
       I *= .55 + 1.1*pow(1. - mu0, 1.6); col = ch*I*1.5 + ch*pow(1. - mu0, 5.)*.9; }
     col += (hash12(gl_FragCoord.xy + fract(t)*97.) - .5)*(3./255.); gl_FragColor = vec4(col, 1.); }`;
-const SH_V = 'varying vec3 vN; varying vec3 vV; void main(){ vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }';
-const SH_F = 'uniform float a; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.-abs(dot(vN,vV)), 3.); gl_FragColor = vec4(vec3(.45,.9,1.)*f*a, f*a); }';
+const SH_V = 'varying vec3 vN; varying vec3 vV; varying vec2 vUv; void main(){ vUv = uv; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }';
+const SH_F = 'uniform float a; uniform sampler2D hx; varying vec3 vN; varying vec3 vV; varying vec2 vUv; void main(){ float m = abs(dot(vN,vV)), f = pow(1.-m, 3.), g = texture2D(hx, vUv*vec2(24., 12.)).r*(.25 + .75*pow(1.-m, 1.5)); gl_FragColor = vec4(vec3(.45,.9,1.)*(f + g*.35)*a, (f + g*.35)*a); }';
 const Hof = p => 1.2 + 26 * Math.sqrt(p);
-const COR_V = `varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`;
-const COR_F = `uniform float t; uniform float rs; uniform float heat; uniform vec3 tint; uniform float amp; varying vec2 vU; ${NOISE}
-  void main(){ vec2 p = vU*2.-1.; float r = length(p), a = atan(p.y,p.x), d = max(0., r - rs);
-    float n = n3(vec3(cos(a)*2.6, sin(a)*2.6, d*3.5 - t*.22)), n2 = n3(vec3(cos(a)*9., sin(a)*9., d*9. - t*.5));
-    float streak = pow(.5+.5*n, 3.2)*1.4 + pow(.5+.5*n2, 6.)*.9, fall = exp(-d*5.5), edge = smoothstep(rs*.92, rs*1.01, r);
-    float I = fall*(.22 + streak)*edge*(1.+heat*.4); vec3 col = mix(vec3(1.,.38,.08), vec3(1.,.86,.6), exp(-d*9.)) * I * amp; col = mix(col, tint*I*amp*1.3, step(.5, length(tint)));
-    col += (hash12(gl_FragCoord.xy + fract(t)*53.) - .5) * (2./255.); gl_FragColor = vec4(col, 1.); }`;
+
 
 function build() {
   W = createWorld({ id: 'mlw', title: 'Fraud model · live sun', bg: '#030208', exposure: 1.15, bloom: { strength: .85, radius: .6, threshold: .86 }, home: { p: new THREE.Vector3(0, 22, 92), q: new THREE.Vector3(0, 2, 0) }, minD: 30, maxD: 420, spin: .25, freeFly: true, moveSpeed: 35,
     find: 'Find a region', panel: true, card, tip, fn: panelFn,
-    buttons: '<button type="button" class="sm" data-wfn="lambda" data-arg="0" title="Visible light (continuum), like SDO/HMI">Visible</button><button type="button" class="sm" data-wfn="lambda" data-arg="1" title="171 Å extreme ultraviolet: the corona">171 Å</button><button type="button" class="sm" data-wfn="lambda" data-arg="2" title="131 Å extreme ultraviolet: flaring plasma">131 Å</button><button type="button" class="sm" data-wfn="layout" data-arg="spread" title="Spread the regions over the whole sphere">Whole sphere</button><button type="button" class="sm" data-wfn="layout" data-arg="face" title="Put every region on the side facing you, for screenshots">Facing view</button>',
+    buttons: '<button type="button" class="sm" data-wfn="lambda" data-arg="0" title="Visible light: the turbulent plasma photosphere, sunspot groups and the filament corona">Visible</button><button type="button" class="sm" data-wfn="lambda" data-arg="1" title="171 Å extreme ultraviolet: the corona">171 Å</button><button type="button" class="sm" data-wfn="lambda" data-arg="2" title="131 Å extreme ultraviolet: flaring plasma">131 Å</button><button type="button" class="sm" data-wfn="lens" title="Camera lens flare: starburst, halo and hexagonal aperture ghosts">Lens flare</button><button type="button" class="sm" data-wfn="layout" data-arg="spread" title="Spread the regions over the whole sphere">Whole sphere</button><button type="button" class="sm" data-wfn="layout" data-arg="face" title="Put every region on the side facing you, for screenshots">Facing view</button>',
     legend: Object.entries(OUT).map(([k, o]) => `<span><i class="p" style="background:${o.c}"></i>${o.n}</span>`).join('') + '<span>height = fraud probability</span>',
     help: 'Drag to orbit · scroll to zoom · W A S D to fly your ship · E inspect · F scan · click a flare to investigate the outcome, a sunspot for its subsystem',
     rpg: { deck: 'ml', noun: 'Heliophysicist', hue: '#ffd28a', size: 1.2, reach: 11, scaleRef: 70, sim: () => ({ M: M(), SC: S().SC, hint: () => S().hint() }),
@@ -124,11 +115,10 @@ function build() {
       ['Active regions', 'Sunspots are the subsystems: training, HPO, features, ingestion, the lake, LLM serving and compute. A region that needs attention flares red. HPO trials and training ranks rise as loops over their regions.', () => ({ p: new THREE.Vector3(70, 55, -20), q: new THREE.Vector3(0, 0, 0) })],
       ['Solar wind', 'Feature drift blows a wind off the sun: the stronger the drift (PSI), the denser and more amber it gets.', () => ({ p: new THREE.Vector3(-60, 20, 110), q: new THREE.Vector3(0, 0, 0) })]] });
   const { scene, tex } = W;
-  stars(scene, tex, 2400, 1400, '#ffd9b8');
+  stars(scene, tex, 2400, 1400, '#ffd9b8'); scene.background = nebulaSky(); scene.backgroundIntensity = .55;
   const sunMat = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, heat: { value: 0 }, mode: { value: 0 }, spots: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -1, 0, 0)) } }, vertexShader: SUN_V, fragmentShader: SUN_F });
   const sun = new THREE.Mesh(new THREE.SphereGeometry(R, 192, 128), sunMat); scene.add(sun);
-  const corMat = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, rs: { value: 1 / 3.2 }, heat: { value: 0 }, tint: { value: new THREE.Color(0, 0, 0) }, amp: { value: 1 } }, vertexShader: COR_V, fragmentShader: COR_F, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-  const cor = new THREE.Mesh(new THREE.PlaneGeometry(R * 6.4, R * 6.4), corMat); scene.add(cor);
+  const cor = coronaPlane(R, { size: 3.2 }), corMat = cor.material; scene.add(cor);
   const corona = [glow(tex, '#ff8a2a', R * 4.2, .32), glow(tex, '#ffd28a', R * 2.6, .28), glow(tex, '#ff5a1a', R * 9, .16)]; corona.forEach(c => scene.add(c));
   scene.add(new THREE.AmbientLight('#ffffff', .4)); const pl = new THREE.PointLight('#ffb070', 900, 0, 1.4); scene.add(pl);
   // arcs: flares, trial loops, rank loops share one points cloud
@@ -153,8 +143,8 @@ function build() {
     o.lab = W.label('src', name, d.clone().multiplyScalar(R + 5.5), { occ: () => behind(d), far: 220, hot: () => o.bad }); o.lab.obj = o; return o; });
   Object.assign(W, { sun, sunMat, corMat, cor, feet, burst, bursts: Array.from({ length: BN }, () => ({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), c: new THREE.Color(), age: 0, life: 1 })), corona, arcs, cloud, wind, wv, regs, filt: { tp: true, fp: true, fn: true, tn: true }, spawnAcc: 0, trialArc: new Map(), rankArc: new Map(), sync: 0 });
   W.sunMat.uniforms.spots.value.forEach((v, k) => { const r = regs[k]; if (r) v.set(r.d.x, r.d.y, r.d.z, 0); });
-  const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96), new THREE.ShaderMaterial({ uniforms: { a: { value: .5 } }, vertexShader: SH_V, fragmentShader: SH_F, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); scene.add(shell);
-  Object.assign(W, { shell, zones: [], feed: [] }); W.shellLab = W.label('zone', 'alert threshold', new THREE.Vector3(), { far: 400 });
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96), new THREE.ShaderMaterial({ uniforms: { a: { value: .5 }, hx: { value: texSet('hex').map } }, vertexShader: SH_V, fragmentShader: SH_F, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); scene.add(shell);
+  Object.assign(W, { shell, zones: [], feed: [] }); W.lens = lensFlare(scene, { core: 260 }); W.cme = mkCME(scene, tex); try { W.lensOn = localStorage.getItem('area16-sun-lens') !== '0'; } catch (e) { W.lensOn = true; } W.shellLab = W.label('zone', 'alert threshold', new THREE.Vector3(), { far: 400 });
   W.onFrame(frame);
 }
 function zonesFor(cols) { if (W.zonesKey === cols.join()) return; W.zonesKey = cols.join(); W.zones.forEach(z => { z.g.removeFromParent(); W.dropLab(z.lab); }); W.zones = [];
@@ -162,6 +152,25 @@ function zonesFor(cols) { if (W.zonesKey === cols.join()) return; W.zonesKey = c
   for (let j = 0; j < n; j++) { const a = j / n * Math.PI * 2, d = d0.clone().addScaledVector(ax, Math.cos(a) * .32).addScaledVector(ay, Math.sin(a) * .32).normalize(), g = glow(W.tex, '#ffe3a8', 5, 0); g.position.copy(d).multiplyScalar(R + .4); W.scene.add(g);
     W.zones.push({ j, col: cols[j], d, g, heat: 0, lab: W.label('tab', cols[j], d.clone().multiplyScalar(R + 1.6), { far: 120, occ: () => behind(d) }) }); } }
 
+
+// ---------------------------------------------------------------- coronal mass ejections and the lens flare
+const CMEN = 5, CMEP = 360;
+function mkCME(scene, tex) { const n = CMEN * CMEP, p = new Float32Array(n * 3), c = new Float32Array(n * 3), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({ size: 1.5, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); pts.frustumCulled = false; scene.add(pts);
+  const seeds = Array.from({ length: n }, () => { const r = Math.sqrt(Math.random()) * .5, a = Math.random() * Math.PI * 2, f = Math.random() < .55 ? .93 + Math.random() * .07 : .45 + Math.random() * .5; return [Math.cos(a) * r, Math.sin(a) * r, f, Math.random()]; });
+  return { pts, seeds, slots: Array.from({ length: CMEN }, () => ({ on: false, age: 0 })) }; }
+function launchCME(dir, col) { const C = W.cme; if (!C) return; const s = C.slots.find(x => !x.on) || C.slots.reduce((a, b) => (a.age > b.age ? a : b)); const ax = new THREE.Vector3(0, 1, 0).cross(dir); if (ax.lengthSq() < .01) ax.set(1, 0, 0); ax.normalize();
+  Object.assign(s, { on: true, age: 0, d: dir.clone(), ax, ay: dir.clone().cross(ax).normalize(), v: 10 + Math.random() * 6, c: new THREE.Color(col).lerp(new THREE.Color('#fff6e0'), .5) }); }
+function cmeFrame(dt) { const C = W.cme; if (!C) return; const P = C.pts.geometry.attributes.position, Cc = C.pts.geometry.attributes.color, q = new THREE.Vector3(), tint = W.lambda === 2 ? new THREE.Color('#7ff5ea') : W.lambda === 1 ? new THREE.Color('#ffd08a') : null;
+  C.slots.forEach((s, k) => { const b = k * CMEP; if (s.on) { s.age += dt; if (s.age > 9) s.on = false; } if (!s.on) { for (let j = 0; j < CMEP; j++) P.setXYZ(b + j, 0, -9999, 0); return; }
+    const fade = Math.max(0, 1 - s.age / 9) * Math.min(1, s.age * 3), rad = R + 1 + s.age * s.v, col = tint || s.c, spread = 1 + s.age * .12;
+    for (let j = 0; j < CMEP; j++) { const [x, y, f, w] = C.seeds[b + j]; q.copy(s.d).addScaledVector(s.ax, x * spread).addScaledVector(s.ay, y * spread).normalize().multiplyScalar(R + (rad - R) * f + Math.sin(w * 30 + s.age * 2) * .4);
+      P.setXYZ(b + j, q.x, q.y, q.z); const br = fade * (f > .92 ? 1.1 : .35) * (.6 + .4 * w); Cc.setXYZ(b + j, col.r * br, col.g * br, col.b * br); } });
+  P.needsUpdate = Cc.needsUpdate = true; }
+// the flare source sits just above the sub-camera point of the disc, so the sun itself never occludes it
+function lensFrame() { const L = W.lens; if (!L) return; const on = W.lensOn !== false && !W.lambda; if (!on) { L.set(0, 0); L.frame(W.camera); return; }
+  const c = W.camera.position, d = c.length(), k = Math.min(1, Math.max(0, (d - 45) / 150)); L.lf.position.copy(c).normalize().multiplyScalar(R + 1.2); L.set(.15 + .4 * k, .12 + .3 * k); L.frame(W.camera, W.renderer ? W.renderer.domElement.clientHeight || 900 : 900); }
+function setLens(on) { W.lensOn = on; try { localStorage.setItem('area16-sun-lens', on ? '1' : '0'); } catch (e) { } if (W.ui) W.ui.querySelectorAll('[data-wfn=lens]').forEach(b => b.setAttribute('aria-pressed', String(on))); }
 // ---------------------------------------------------------------- data
 function live() { const L = M().live.last; if (!L || !L.p) return null; const F = L.sv || L.f; return { p: L.p, y: F.y, X: F.X, cols: F.cols, thr: M().thr }; }
 const outOf = (p, y, thr) => p >= thr ? (y ? 'tp' : 'fp') : (y ? 'fn' : 'tn');
@@ -184,7 +193,7 @@ function spawnFlare(st, L) { const pick = Math.random(), pool = pick < .12 ? st.
   const Z = W.zones.find(x => x.j === jb), foot = (Z ? Z.d.clone() : W.regs[0].d.clone()).add(new THREE.Vector3().randomDirection().multiplyScalar(.035)).normalize(); if (Z && p >= L.thr) Z.heat = Math.min(3, Z.heat + 1);
   const a = freeArc(); if (!a) return; setArc(a, foot, .04 + Math.sqrt(p) * .16, Hof(p), OUT[k].c, 4 + Math.sqrt(p) * 6, { kind: 'flare', id: String(i) }, `Transaction ${i}`);
   a.tx = { i, p, y: L.y[i], k, row: L.X[i], cols: L.cols, thr: L.thr, drv: Z ? Z.col : null, dz: zb }; if (k !== 'tn') { W.feed.unshift(a.tx); W.feed.length = Math.min(W.feed.length, 6); } W.add({ ref: a.ref, arc: a, hit: a.hit, get dead() { return a.dead; }, focus: () => radial(a.up, R + a.H * .5, 34 + a.H * 1.2) }); }
-function eject(a) { const apex = a.A.clone().lerp(a.B, .5).normalize(), n = Math.round(22 + a.tx.p * 60), base = apex.clone().multiplyScalar(R + a.H);
+function eject(a) { if (a.tx && a.tx.p >= .5) launchCME(a.A.clone().lerp(a.B, .5).normalize(), a.c); const apex = a.A.clone().lerp(a.B, .5).normalize(), n = Math.round(22 + a.tx.p * 60), base = apex.clone().multiplyScalar(R + a.H);
   for (let i = 0; i < n; i++) { const b = W.bursts.find(x => !x.on); if (!b) return; const dir = apex.clone().addScaledVector(new THREE.Vector3().randomDirection(), .55).normalize();
     Object.assign(b, { on: true, age: 0, life: 1.6 + Math.random() * 1.8 }); b.p.copy(base).addScaledVector(new THREE.Vector3().randomDirection(), .6); b.v.copy(dir).multiplyScalar(6 + Math.random() * 16 * (.4 + a.tx.p)); b.c.copy(a.c).lerp(new THREE.Color('#fff4d6'), Math.random() * .5); } }
 function syncLoops() { const m = M(), H = m.hpo, reg = W.regs.find(r => r.ref.id === 'hpo').d, trials = (H.trials || []).slice(-24);
@@ -214,11 +223,12 @@ function frame(dt, t, now) {
       v.copy(a.A).lerp(a.B, s).normalize(); up.copy(v); v.multiplyScalar(R + .2 + a.H * sn * (1 - drain * .35));
       v.addScaledVector(a.nrm, (Math.sin(s * 7 + t * 2.4 + a.ph) * a.H * .05 + strand * tw * Math.sin(s * Math.PI * 7 + t * 3.1 + a.ph)) * sn); v.addScaledVector(up, strand * tw * .6 * Math.cos(s * Math.PI * 7 + t * 3.1 + a.ph) * sn);
       P.setXYZ(base + j, v.x, v.y, v.z);
-      const flow = .4 + .6 * Math.pow(.5 + .5 * Math.sin(s * 26 - t * 6.5 * (isF ? 1 : .6) + a.ph), 3), f = fade * boost * flow * flash * dim * (.55 + .45 * sn) * (1 - drain * s * .6); C.setXYZ(base + j, a.c.r * f, a.c.g * f, a.c.b * f); }
+      const flow = (.4 + .6 * Math.pow(.5 + .5 * Math.sin(s * 26 - t * 6.5 * (isF ? 1 : .6) + a.ph), 3)) * (1 - drain * .7), rain = drain > 0 ? Math.pow(.5 + .5 * Math.sin(Math.abs(s - .5) * 40 - t * 7 + a.ph), 10) * Math.min(1, drain * 2.2) * 1.6 : 0, f = fade * boost * (flow + rain) * flash * dim * (.55 + .45 * sn); C.setXYZ(base + j, a.c.r * f, a.c.g * f, a.c.b * f); }
     const ff = (isF ? .45 + 1.6 * Math.exp(-a.age * 1.8) : .35) * fade * dim; for (const [n, X] of [[0, a.A], [1, a.B]]) { v.copy(X).normalize().multiplyScalar(R + .35); FP.setXYZ(a.i * 2 + n, v.x, v.y, v.z); FC.setXYZ(a.i * 2 + n, Math.min(1, a.c.r * ff + .15 * ff), a.c.g * ff, a.c.b * ff); }
     if (isF && !a.burst && a.age > .8 && a.tx && a.tx.p >= a.tx.thr) { a.burst = true; eject(a); }
     v.copy(a.A).lerp(a.B, .5 * grow).normalize().multiplyScalar(R + a.H * Math.sin(Math.PI * .5 * grow)); a.hit.position.copy(v); a.hit.scale.setScalar(isF ? .7 + a.H / 14 : 1); }
   P.needsUpdate = C.needsUpdate = FP.needsUpdate = FC.needsUpdate = true;
+  cmeFrame(dt * run); lensFrame();
   for (const Z of W.zones) { Z.heat = Math.max(0, Z.heat - dt * .35 * run); Z.g.material.opacity = Math.min(.95, .12 + Z.heat * .3); Z.g.scale.setScalar(4 + Z.heat * 2.5); } W.shell.material.uniforms.a.value = .32 + .06 * Math.sin(t * 1.3);
   const BP = W.burst.geometry.attributes.position, BC = W.burst.geometry.attributes.color; W.bursts.forEach((b, i) => { if (!b.on) { BP.setXYZ(i, 0, 0, -9999); return; } b.age += dt * run; if (b.age > b.life) { b.on = false; BP.setXYZ(i, 0, 0, -9999); return; }
     b.v.multiplyScalar(1 - dt * .35); b.p.addScaledVector(b.v, dt * run); const f = Math.pow(1 - b.age / b.life, 1.6); BP.setXYZ(i, b.p.x, b.p.y, b.p.z); BC.setXYZ(i, b.c.r * f, b.c.g * f, b.c.b * f); }); BP.needsUpdate = BC.needsUpdate = true;
@@ -248,10 +258,10 @@ function panel() { const E = W.panelEl, st = stats(); if (!E || !st) return; con
       <dl><dt>Precision</dt><dd>${pc(prec)}</dd><dt>Recall</dt><dd>${pc(rec)}</dd><dt>AUC</dt><dd>${isFinite(last(m.live.auc)) ? last(m.live.auc).toFixed(3) : '—'}</dd><dt>ECE</dt><dd>${pc(last(m.live.ece), 2)}</dd><dd class="dwsub" style="grid-column:1/-1">Dots on the diagonal mean a flare's height is an honest probability.</dd></dl></div>`;
   const feed = W.feed.length ? `<div class="dwph" style="margin-top:8px"><b>Latest eruptions</b><span>the zone it rose from</span></div><div class="dwfeed">${W.feed.map(f => `<button type="button" class="dwfi" data-wsel="flare:${f.i}"><i style="background:${OUT[f.k].c}"></i><b>${cls(f.p)} ${f.p.toFixed(3)}</b> ${OUT[f.k].n}${f.drv ? ` · ${esc(f.drv)} ${f.dz >= 0 ? '+' : ''}${f.dz.toFixed(1)}σ` : ''}</button>`).join('')}</div>` : '';
   const h3 = h2 + feed; if (E.dataset.h !== h3) { E.innerHTML = h3; E.dataset.h = h3; } }
-function setLambda(m) { m = +m || 0; W.lambda = m; try { localStorage.setItem('area16-sun-lambda', m); } catch (e) { } W.sunMat.uniforms.mode.value = m; W.corMat.uniforms.tint.value.set(m === 1 ? '#ffb347' : m === 2 ? '#3fe8dc' : '#000000'); W.corMat.uniforms.amp.value = m ? 1.1 : .45;
-  const gc = m === 1 ? ['#ffb347', '#ffd28a', '#ff8a2a'] : m === 2 ? ['#3fe8dc', '#9ffff4', '#1bb5c0'] : ['#ff8a2a', '#ffd28a', '#ff5a1a']; W.corona.forEach((c, i) => c.material.color.set(gc[i])); W.corAmp = m ? 1 : .45;
+function setLambda(m) { m = +m || 0; W.lambda = m; try { localStorage.setItem('area16-sun-lambda', m); } catch (e) { } W.sunMat.uniforms.mode.value = m; const cu = W.corMat.uniforms; cu.c1.value.set(m === 1 ? '#ffc870' : m === 2 ? '#8ffff2' : '#ffb347'); cu.c2.value.set(m === 1 ? '#c07010' : m === 2 ? '#0f9aa8' : '#ff4a0a'); cu.amp.value = m ? .9 : 1;
+  const gc = m === 1 ? ['#ffb347', '#ffd28a', '#ff8a2a'] : m === 2 ? ['#3fe8dc', '#9ffff4', '#1bb5c0'] : ['#ff8a2a', '#ffd28a', '#ff5a1a']; W.corona.forEach((c, i) => c.material.color.set(gc[i])); W.corAmp = m ? 1 : .6;
   if (W.ui) W.ui.querySelectorAll('[data-wfn=lambda]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.arg === m))); }
-function panelFn(fn, arg) { if (fn === 'lambda') return setLambda(arg); if (fn === 'layout') { relayout(arg); if (arg === 'face') W.flyTo(new THREE.Vector3(0, 22, 92), new THREE.Vector3(0, 2, 0), 1200); return; } const st = stats(); if (fn === 'filt1') { for (const k in W.filt) W.filt[k] = k === arg; } if (fn === 'filt') { W.filt[arg] = !W.filt[arg]; if (!Object.values(W.filt).some(Boolean)) W.filt[arg] = true; }
+function panelFn(fn, arg) { if (fn === 'lambda') return setLambda(arg); if (fn === 'lens') return setLens(!W.lensOn); if (fn === 'layout') { relayout(arg); if (arg === 'face') W.flyTo(new THREE.Vector3(0, 22, 92), new THREE.Vector3(0, 2, 0), 1200); return; } const st = stats(); if (fn === 'filt1') { for (const k in W.filt) W.filt[k] = k === arg; } if (fn === 'filt') { W.filt[arg] = !W.filt[arg]; if (!Object.values(W.filt).some(Boolean)) W.filt[arg] = true; }
   if (fn === 'band') { const i = +arg; W.band = i < 0 || !st || (W.band && W.band.i === i) ? null : Object.assign([10 ** (st.lo + i * -st.lo / st.bins), 10 ** (st.lo + (i + 1) * -st.lo / st.bins)], { i }); }
   W.arcs.forEach(a => { if (a.on && a.tx && (!W.filt[a.tx.k] || (W.band && (a.tx.p < W.band[0] || a.tx.p >= W.band[1])))) a.age = Math.max(a.age, a.life * .7); }); panel(); }
 function tip(o) { if (o.arc && o.arc.tx) { const x = o.arc.tx; return `<b>${cls(x.p)}-class flare · p = ${x.p < .001 ? x.p.toExponential(1) : x.p.toFixed(3)}</b><span>${OUT[x.k].n} · transaction ${x.i}${x.drv ? ` · driven by ${esc(x.drv)} (${x.dz >= 0 ? '+' : ''}${x.dz.toFixed(1)}σ)` : ''}</span>`; }
@@ -288,5 +298,5 @@ function regionLines(id, m) { const r = m.run, H = m.hpo;
   if (id === 'compute') { const f = m.fleet; return [['Pending pods', String(f.alloc ? f.alloc.pending : 0), f.alloc && f.alloc.pending ? 'st-warn' : ''], ['Train spot share', pc(f.pools['train-a100'].spot, 0)], ['Pools', Object.keys(f.pools).join(', ')]]; }
   return []; }
 
-export function mount(container, deck) { const first = !W; if (!W) build(); W.mount(container, deck); W.sync = 0; if (first) { W.ui = container; relayout(layoutOf()); let l = 0; try { l = +localStorage.getItem('area16-sun-lambda') || 0; } catch (e) { } setLambda(l); } }
+export function mount(container, deck) { const first = !W; if (!W) build(); W.mount(container, deck); W.sync = 0; if (first) { W.ui = container; relayout(layoutOf()); let l = 0; try { l = +localStorage.getItem('area16-sun-lambda') || 0; } catch (e) { } setLambda(l); setLens(W.lensOn); } }
 window.MLWorld = { mount, get state() { return W && { arcs: W.arcs.filter(a => a.on).length, flares: W.arcs.filter(a => a.on && a.tx).length, trials: W.trialArc.size, ranks: W.rankArc.size, sel: W.sel && W.sel.ref, bad: W.regs.filter(r => r.bad).map(r => r.ref.id) }; }, select: (k, id) => W && W.select({ kind: k, id }, true), W: () => W };
