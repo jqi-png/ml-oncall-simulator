@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
+import { rpg } from './rpg.js';
 export { THREE };
 export const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 export const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
@@ -24,6 +25,7 @@ export function createWorld(o) {
   camera.position.copy(o.home.p); controls.target.copy(o.home.q);
   const labels = document.createElement('div'); labels.className = 'dwl';
   const W = { THREE, renderer, scene, camera, controls, labels, tex: glowTex(), objs: [], hits: [], labs: [], frames: [], hover: null, sel: null, fly: null, tour: null, keys: {}, showLabels: true, mouse: null, t0: performance.now(), last: 0, home: o.home, opts: o, deck: {} };
+  if (o.rpg) W.game = rpg(Object.assign(Object.defineProperty(o.rpg, 'container', { get: () => W.container }), { scene, camera, controls, inspect: x => W.select(x, true), selected: () => W.sel, focusPos: () => W.sel && W.sel.focus ? W.sel.focus().q : null }));
   W.add = obj => { W.objs.push(obj); if (obj.hit) { obj.hit.userData.obj = obj; W.hits.push(obj.hit); } return obj; };
   W.remove = pred => { W.objs = W.objs.filter(x => { if (!pred(x)) return true; if (x.hit) W.hits.splice(W.hits.indexOf(x.hit), 1); if (x.lab) dropLab(x.lab); if (x.root) x.root.removeFromParent(); if (W.sel === x) W.select(null); if (W.hover === x) W.hover = null; return false; }); };
   W.find = (kind, id) => W.objs.find(x => x.ref.kind === kind && x.ref.id === id);
@@ -62,7 +64,7 @@ export function createWorld(o) {
       if (W.keys.w || W.keys.arrowup) m.add(f); if (W.keys.s || W.keys.arrowdown) m.sub(f); if (W.keys.d || W.keys.arrowright) m.add(r); if (W.keys.a || W.keys.arrowleft) m.sub(r); m.multiplyScalar(s); camera.position.add(m); controls.target.add(m); }
     if (W.tour) tourStep(now);
     if (W.fly) { const F = W.fly, k = Math.min(1, (now - F.t0) / F.dur), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; camera.position.lerpVectors(F.p0, F.p1, e); controls.target.lerpVectors(F.q0, F.q1, e); if (k >= 1) W.fly = null; }
-    controls.update(); if (W.mouse && W.mouse.dirty) { W.mouse.dirty = false; setHover(hitAt()); }
+    controls.update(); if (W.game) W.game.frame(dt); if (W.mouse && W.mouse.dirty) { W.mouse.dirty = false; setHover(hitAt()); }
     renderer.render(scene, camera);
     const w = W.container.clientWidth, h = W.container.clientHeight;
     for (const L of W.labs) { const hot = L.hot(), force = L.obj && (L.obj === W.hover || L.obj === W.sel), on = force || L.when() || hot;
@@ -75,7 +77,7 @@ export function createWorld(o) {
   W.mount = (container, deck = {}) => {
     W.container = container; W.deck = deck; container.replaceChildren();
     const ui = document.createElement('div'); ui.className = 'dwui';
-    ui.innerHTML = `<div class="dwhud"><div class="dwt"><b>${esc(o.title)}</b><span class="dwst"></span></div><div class="dwb">${o.buttons || ''}<button type="button" class="sm" data-wui="home">Overview</button>${o.tour ? '<button type="button" class="sm" data-wui="tour">Tour</button>' : ''}<button type="button" class="sm mtog" data-wui="labels" aria-pressed="${W.showLabels}"><i></i>Labels</button>${o.find ? `<input type="search" class="dwq" list="${o.id}-list" placeholder="${esc(o.find)}" aria-label="${esc(o.find)}"><datalist id="${o.id}-list"></datalist>` : ''}</div><p class="dwh">${esc(o.help || 'Drag to orbit · scroll or pinch to zoom · right-drag or W A S D to move · click anything to inspect')}</p></div>
+    ui.innerHTML = `<div class="dwhud"><div class="dwt"><b>${esc(o.title)}</b><span class="dwst"></span></div><div class="dwb">${o.buttons || ''}<button type="button" class="sm" data-wui="home">Overview</button>${o.tour ? '<button type="button" class="sm" data-wui="tour">Tour</button>' : ''}<button type="button" class="sm mtog" data-wui="labels" aria-pressed="${W.showLabels}"><i></i>Labels</button>${o.find ? `<input type="search" class="dwq" list="${o.id}-list" placeholder="${esc(o.find)}" aria-label="${esc(o.find)}"><datalist id="${o.id}-list"></datalist>` : ''}</div><p class="dwh">${esc(o.help || 'Drag to orbit · scroll or pinch to zoom · W A S D to fly your ship · E inspect · F scan · click anything')}</p></div>
       ${o.panel ? '<div class="dwpanel"></div>' : ''}<div class="dwtour" hidden></div><aside class="dwcard" hidden></aside><div class="dwtip" hidden></div>${o.legend ? `<div class="dwleg">${o.legend}</div>` : ''}`;
     container.append(renderer.domElement, labels, ui);
     Object.assign(W, { ui, cardEl: ui.querySelector('.dwcard'), tipEl: ui.querySelector('.dwtip'), stEl: ui.querySelector('.dwst'), tourEl: ui.querySelector('.dwtour'), panelEl: ui.querySelector('.dwpanel') });
@@ -90,7 +92,7 @@ export function createWorld(o) {
       if (a === 'labels') { W.showLabels = !W.showLabels; b.setAttribute('aria-pressed', W.showLabels); } });
     const rs = () => { const w = container.clientWidth, h = container.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); el.style.width = w + 'px'; el.style.height = h + 'px'; camera.aspect = w / h; camera.updateProjectionMatrix(); };
     if (W.ro) W.ro.disconnect(); W.ro = new ResizeObserver(rs); W.ro.observe(container); rs();
-    W.last = performance.now(); if (o.onMount) o.onMount(); W.card(); if (!W.raf) W.raf = requestAnimationFrame(frame);
+    if (W.game) W.game.mount(ui); W.last = performance.now(); if (o.onMount) o.onMount(); W.card(); if (!W.raf) W.raf = requestAnimationFrame(frame);
   };
   return W;
 }

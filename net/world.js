@@ -21,8 +21,11 @@ function build() {
   W = createWorld({ id: 'nw', title: 'Network universes', bg: '#02030a', exposure: 1.25, far: 9000, home: { p: new THREE.Vector3(560, 900, 900), q: new THREE.Vector3(520, 0, -420) }, minD: 10, maxD: 2600, spin: .15, freeFly: true, moveSpeed: 60,
     find: 'Find a subnet, host, POP, customer or tunnel', card, tip, fn,
     buttons: Object.entries(UNI).map(([k, u]) => `<button type="button" class="sm" data-wfn="uni" data-arg="${k}">${esc(u.name)}</button>`).join(''),
-    legend: `<span><i style="background:${OK}"></i>up / healthy</span><span><i style="background:${WARN}"></i>degraded</span><span><i style="background:${BAD}"></i>down</span><span><i style="background:${OFF}"></i>standby / shut</span><span>tubes between systems are tunnels</span>`,
-    help: 'Drag to orbit · scroll to zoom · W A S D to fly · pick a universe above · click a star, planet or tunnel to inspect it',
+    legend: `<span><i class="p" style="background:#d8fff6"></i>cache hit returning</span><span><i class="p" style="background:${ATK}"></i>attack</span><span><i style="background:${OK}"></i>up / healthy</span><span><i style="background:${WARN}"></i>degraded</span><span><i style="background:${BAD}"></i>down</span><span><i style="background:${OFF}"></i>standby / shut</span><span>tubes between systems are tunnels</span>`,
+    help: 'Drag to orbit · scroll to zoom · W A S D to fly your ship · E inspect · F scan (runs the real console tool) · pick a universe above',
+    rpg: { deck: 'net', noun: 'Netrunner', hue: '#7fe8ff', size: 2.2, reach: 26, scaleRef: 90, sim: () => ({ M: M(), SC: Net().SC, hint: () => Net().hint() }),
+      objects: () => W.objs.filter(x => x.name && x.ref.kind !== 'host' || (x.ref.kind === 'host' && x.st !== 'ok')).map(x => ({ key: x.ref.kind + ':' + x.ref.id, name: x.name, pos: x.focus().q, hot: isHot(x), o: x })),
+      scan: o => scanNet(o) },
     tour: [['Three universes', 'The office network, the edge with its origins, and the customers each live in their own universe. Tunnels are the wormholes between them.', () => ({ p: new THREE.Vector3(560, 900, 900), q: new THREE.Vector3(520, 0, -420) })],
       ['Subnets are solar systems', 'In the office network every subnet is a system: the gateway is the star, every address in use is a planet, and its orbit is its host number.', () => uniView('lan')],
       ['Tunnels', 'WireGuard, IPsec, GRE and VXLAN tunnels are wormholes. A down tunnel flickers red; the scrubbing tunnel waits grey until traffic is diverted.', () => ({ p: new THREE.Vector3(700, 260, 260), q: new THREE.Vector3(600, 20, -300) })],
@@ -34,9 +37,12 @@ function build() {
     const L = W.label('grp', u.name, u.c.clone().add(new THREE.Vector3(0, 150, 0)), { far: 2600 }); }
   stars(scene, tex, 2600, 3600, '#9fb4ff');
   Object.assign(W, { sys: new Map(), tubes: new Map(), key: '', sync: 0, st: {} });
+  const PN = 1400, pp = new Float32Array(PN * 3).fill(-1e5), pc = new Float32Array(PN * 3), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pp, 3)); g.setAttribute('color', new THREE.BufferAttribute(pc, 3));
+  W.pk = new THREE.Points(g, new THREE.PointsMaterial({ size: 11, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); W.pk.frustumCulled = false; scene.add(W.pk);
+  W.pkt = Array.from({ length: PN }, () => ({ on: false })); W.spawn = 0; W.flash = [];
   W.onFrame(frame);
 }
-const uniView = k => { const c = UNI[k].c; return { p: c.clone().add(new THREE.Vector3(0, 240, 330)), q: c.clone() }; };
+const uniView = k => { const c = UNI[k].c; return { p: c.clone().add(k === 'edge' ? new THREE.Vector3(0, 430, 560) : new THREE.Vector3(0, 240, 330)), q: c.clone() }; };
 
 // ------------------------------------------------------------ systems
 function mkSystem(key, uni, pos, o) { const root = new THREE.Group(); root.position.copy(pos); W.scene.add(root);
@@ -70,6 +76,12 @@ function layout() {
     const S = mkSystem('reg:' + rg, 'edge', pos, { name: REGN[rg], sub: 'anycast 198.51.100.0/24', col: UNI.edge.star, r: 8, data: { rg } });
     m.pops.filter(p => p.reg === rg).forEach((p, j) => mkPlanet(S, 'pop:' + p.id, { name: `${p.id.toUpperCase()} · ${p.city}`, orbit: 18 + j * 9, size: 1.2 + p.cap / 6000, data: { pop: p.id }, kind: 'pop' }));
     m.origins.filter(o => (o.id.startsWith('eu') ? 'eu' : o.id.startsWith('ap') ? 'ap' : 'na') === rg).forEach((o, j) => mkPlanet(S, 'origin:' + o.id, { name: `origin ${o.id} · ${o.ip}`, orbit: 52 + j * 10, size: 3.2, data: { origin: o.id }, kind: 'origin', geo: new THREE.IcosahedronGeometry(3.2, 1) })); });
+  // users: one swarm per region, outside its system
+  Object.values(W.clients || {}).forEach(c => { c.pts.removeFromParent(); W.dropLab(c.lab); }); W.clients = {};
+  regs.forEach(rg => { const S = W.sys.get('reg:' + rg), dir = S.root.position.clone().sub(EC).setY(0).normalize(), pos = EC.clone().addScaledVector(dir, 330).add(new THREE.Vector3(0, 40, 0)), n = 260, a = new Float32Array(n * 3), seeds = [];
+    for (let i = 0; i < n; i++) { const r = 8 + Math.random() * 26, t = Math.random() * Math.PI * 2, y = (Math.random() - .5) * 18; seeds.push([r, t, y, .2 + Math.random() * .5]); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); const pts = new THREE.Points(g, new THREE.PointsMaterial({ size: 2, map: W.tex, color: '#cfe6ff', transparent: true, opacity: .8, depthWrite: false, blending: THREE.AdditiveBlending })); pts.position.copy(pos); pts.frustumCulled = false; W.scene.add(pts);
+    W.clients[rg] = { pos, pts, seeds }; const L = W.label('zone', 'Users · ' + REGN[rg], pos.clone().add(new THREE.Vector3(0, 30, 0)), { far: 900 }); W.clients[rg].lab = L; });
   // the scrubbing centre, a small rogue system at the edge of the edge universe
   mkSystem('scrub', 'edge', EC.clone().add(new THREE.Vector3(0, 90, 260)), { name: 'DDoS scrubbing centre', sub: '192.0.2.200', col: '#c9b8ff', r: 3.5, data: {} });
   mkSystem('laptops', 'lan', LC.clone().add(new THREE.Vector3(-40, 120, -250)), { name: 'On-call laptops', sub: 'WireGuard remote access', col: '#b8ffd9', r: 3, data: {} });
@@ -130,7 +142,7 @@ function syncData() { const m = M(); if (!m) return; const key = (D() ? D().ipam
   W.st.rpBad = m.rp && m.rp.routes.some(r => (r.path === '/ws' && !r.ws) || !r.xff || r.host_ !== 'preserve');
   for (const b of W.beams) b.line.material.color.set(b.P.st === 'down' ? BAD : b.P.st === 'warn' ? WARN : b.col);
   let n = 0; for (const S of W.sys.values()) if (S.st !== 'ok') n++; n += [...W.tubes.values()].filter(T => T.st === 'down').length + (W.st.rpBad ? 1 : 0);
-  const sc = m.scen && Net().SC[m.scen]; W.status(sc && !m.resolved ? `<b class="tr">PAGE · ${esc(sc.name)}</b> ${n} thing${n === 1 ? '' : 's'} glowing` : `${W.objs.filter(x => x.ref.kind === 'sys').length} systems · ${W.tubes.size} tunnels · ${n ? n + ' need attention' : 'all healthy'}`);
+  const sc = m.scen && Net().SC[m.scen]; W.status(sc && !m.resolved ? `<b class="tr">PAGE · ${esc(sc.name)}</b> ${n} thing${n === 1 ? '' : 's'} glowing` : `${Math.round(m.cust.reduce((a, c) => a + c.live.rps, 0)).toLocaleString('en-US')} req/s · hit ${(m.cust.reduce((a, c) => a + c.live.hit * c.live.rps, 0) / Math.max(1, m.cust.reduce((a, c) => a + c.live.rps, 0)) * 100).toFixed(0)}% · ${W.tubes.size} tunnels · ${n ? n + ' need attention' : 'all healthy'}`);
   if (W.sel) W.card(); }
 function frame(dt, t, now) { if (now - W.sync > 600) { W.sync = now; try { syncData(); } catch (e) { console.error(e); } }
   const run = M() && M().running ? 1 : .4;
@@ -140,8 +152,33 @@ function frame(dt, t, now) { if (now - W.sync > 600) { W.sync = now; try { syncD
       P.body.getWorldPosition(P.lab.pos); P.lab.pos.y += P.body.geometry.boundingSphere ? P.body.geometry.boundingSphere.radius + 2 : 3; } }
   for (const T of W.tubes.values()) { const down = T.st === 'down', sb = T.st === 'standby'; T.mat.opacity = down ? .15 + .25 * Math.abs(Math.sin(t * 7)) : sb ? .12 : .3; T.core.material.opacity = down || sb ? .08 : .5;
     const pa = T.pkts.geometry.attributes.position, v = new THREE.Vector3(), sp = down || sb ? 0 : .12 * run; T.ph.forEach((p, i) => { T.ph[i] = (p + dt * sp * (i % 2 ? 1 : -1) + 1) % 1; T.curve.getPoint(T.ph[i], v); if (down || sb) v.set(0, -1e5, 0); pa.setXYZ(i, v.x, v.y, v.z); }); pa.needsUpdate = true; T.pkts.material.color.set(T.st === 'warn' ? WARN : '#ffffff'); }
+  edgeFlow(dt, t, run);
   if (W.rpo) { W.rpo.torus.rotation.z += dt * .3; W.rpo.torus.material.emissive.set(W.st.rpBad ? BAD : '#6cf0ff'); W.rpo.torus.material.emissiveIntensity = W.st.rpBad ? .5 + .4 * Math.sin(t * 5) : .4; }
   for (const b of W.beams) { const pa = b.line.geometry.attributes.position; const p = b.P.body.getWorldPosition(new THREE.Vector3()); pa.setXYZ(1, p.x, p.y, p.z); pa.needsUpdate = true; b.line.material.opacity = b.P.st === 'down' ? .25 + .3 * Math.abs(Math.sin(t * 6)) : .18; } }
+
+// ------------------------------------------------------------ edge traffic
+const ORIG = { na: [['us-east', .6], ['us-west', .4]], eu: [['eu-west', 1]], ap: [['us-west', 1]] }, ATK = '#ff3b5c';
+const pick = ws => { let r = Math.random() * ws.reduce((a, w) => a + w[1], 0); for (const w of ws) { r -= w[1]; if (r <= 0) return w[0]; } return ws[ws.length - 1][0]; };
+const arcPt = (a, b, k, lift, out) => out.copy(a).lerp(b, k).add(new THREE.Vector3(0, Math.sin(Math.PI * k) * lift, 0));
+const wpos = o => o.body ? o.body.getWorldPosition(new THREE.Vector3()) : o.root.position.clone();
+function spawnPkt(c, reg, attack) { const m = M(), sh = Net().popShares(reg); if (!sh || !sh.length || !W.clients || !W.clients[reg]) return; const pid = pick(sh.map(x => [x.p, x.w])), P = W.find('pop', 'pop:' + pid); if (!P) return;
+  const p = W.pkt.find(x => !x.on); if (!p) return; const pop = m.pops.find(x => x.id === pid), oid = pick(ORIG[pop.reg].map(([id, f]) => [id, f * Math.max(.01, m.origins.find(o => o.id === id).w)])), O = W.find('origin', 'origin:' + oid), o = m.origins.find(x => x.id === oid);
+  const blocked = attack && Math.random() < (c.atk ? 1 - c.live.pass / Math.max(1, c.atk) : 0), hit = !attack && Math.random() < c.live.hit, fail = !hit && !blocked && (Math.random() < o.err || Math.random() < pop.err);
+  Object.assign(p, { on: true, st: 0, k: 0, sp: .55 + Math.random() * .25, P, O, reg, hit, blocked, fail, attack, col: new THREE.Color(attack ? ATK : CUSTC[c.id] || '#fff'), cust: c.id, jit: new THREE.Vector3((Math.random() - .5) * 30, (Math.random() - .5) * 14, (Math.random() - .5) * 30) }); }
+function edgeFlow(dt, t, run) { const m = M(); if (!m || !W.clients || !W.pk) return;
+  for (const [rg, C] of Object.entries(W.clients)) { const a = C.pts.geometry.attributes.position; C.seeds.forEach(([r, th, y, w], i) => a.setXYZ(i, Math.cos(th + t * w * .3) * r, y + Math.sin(t * w + i) * 2, Math.sin(th + t * w * .3) * r)); a.needsUpdate = true; }
+  W.spawn += dt * run; const tot = m.cust.reduce((a, c) => a + c.live.rps, 0), atk = m.cust.reduce((a, c) => a + c.atk, 0), rate = Math.min(140, tot / 110) + Math.min(160, atk / 180);
+  while (W.spawn * rate > 1) { W.spawn -= 1 / Math.max(1, rate); const isA = Math.random() < (Math.min(160, atk / 180)) / Math.max(1e-6, rate), c = isA ? m.cust.filter(x => x.atk > 0).sort((x, y) => y.atk - x.atk)[0] : pick(m.cust.map(x => [x, x.live.rps])); if (!c) continue;
+    const reg = isA ? pick(c.id === 'quanta' ? [['na', .15], ['eu', .35], ['ap', .5]] : [['na', 1]]) : pick(Object.entries(c.geo).filter(([, g]) => g > 0)); spawnPkt(c, reg, isA); }
+  const P = W.pk.geometry.attributes.position, Cc = W.pk.geometry.attributes.color, v = new THREE.Vector3(), prox = W.rpo ? W.rpo.root.position : UNI.edge.c, OKC = new THREE.Color('#d8fff6'), BADC = new THREE.Color(BAD);
+  W.pkt.forEach((p, i) => { if (!p.on) { P.setXYZ(i, 0, -1e5, 0); return; } p.k += dt * p.sp * run * (p.st === 0 ? .9 : 1.3);
+    if (p.k >= 1) { p.k = 0; p.st++; if (p.st === 1 && p.blocked) { W.flash.push({ pos: wpos(p.P), c: '#ffb347', t: 0 }); p.on = false; } else if (p.st === 1 && p.hit) p.st = 10; else if (p.st === 11) p.on = false; else if (p.st === 3) { if (p.fail) { W.flash.push({ pos: wpos(p.O), c: BAD, t: 0 }); p.on = false; } else p.st = 10; } }
+    if (!p.on) { P.setXYZ(i, 0, -1e5, 0); return; } const cl = W.clients[p.reg].pos.clone().add(p.jit);
+    if (p.st === 0) arcPt(cl, wpos(p.P), p.k, 40, v); else if (p.st === 1) arcPt(wpos(p.P), prox, p.k, 18, v); else if (p.st === 2) { if (!p.O) { p.on = false; return; } arcPt(prox, wpos(p.O), p.k, 18, v); } else if (p.st === 10) arcPt(wpos(p.hit ? p.P : p.O), cl, p.k, p.hit ? 30 : 50, v);
+    P.setXYZ(i, v.x, v.y, v.z); const c = p.st === 10 ? (p.hit ? OKC : p.col) : p.fail && p.st === 2 ? BADC.clone().lerp(p.col, .3) : p.col; Cc.setXYZ(i, c.r, c.g, c.b); });
+  P.needsUpdate = Cc.needsUpdate = true;
+  W.flash = W.flash.filter(f => { if (!f.s) { f.s = glow(W.tex, f.c, 6, .9); f.s.position.copy(f.pos); W.scene.add(f.s); } f.t += dt; f.s.scale.setScalar(6 + f.t * 30); f.s.material.opacity = Math.max(0, .9 - f.t * 1.8); if (f.t > .5) { f.s.removeFromParent(); return false; } return true; });
+  for (const Pp of W.objs.filter(x => x.ref.kind === 'pop' && x.live)) { const u = Pp.live.util || 0; Pp.body.scale.setScalar(1 + Math.min(1.2, u) * .6 + (u > .85 ? .08 * Math.sin(t * 9) : 0)); Pp.g.material.opacity = .25 + Math.min(1, u) * .5; } }
 
 // ------------------------------------------------------------ inspector
 const pc = v => (v * 100).toFixed(1) + '%';
@@ -172,6 +209,21 @@ function card(o) { const m = M(), k = o.ref.kind;
   if (k === 'feed') { const f = o.live; if (!f) return ''; return head(col(o.st), `${f.kind} feed · ${f.id}`, f.ep) + dl([['Status', esc(f.st), stc(f.st === 'ok' ? 'ok' : f.st === 'failing' ? 'down' : 'warn')], f.why && ['Why', esc(f.why), 'st-bad'], ['Auth', esc(f.auth)], ['Backlog', Math.round(f.backlog).toLocaleString('en-US')], ['Lands in', `<code>${esc(f.land)}</code>`]]) + `<div class="dwca">${go('ingest', 'Open Customer data')}</div>`; }
   if (k === 'sys') return head(o.col, o.name, o.sub || '') + `<div class="dwca">${go('tun', 'Open Tunnels & proxy')}</div>`;
   return ''; }
+const isHot = x => x.ref.kind === 'sys' ? x.st === 'bad' || x.st === 'warn' : x.ref.kind === 'proxy' ? !!W.st.rpBad : ['down', 'bad', 'warn'].includes(x.st);
+function run(line) { const m = M(), n = m.out.length; Net().cmd(line); return m.out.slice(n).slice(0, 14); }
+function scanNet(o) { const m = M(), k = o.ref.kind, d = o.data || {};
+  const FEEDCMD = { SFTP: 'sftp-log northwind', Webhook: 'webhook-log helios', 'IPsec VPN': 'ike-log marlow', 'S3 drop': 's3 status area16-ingest-kestrel', PrivateLink: 'ping -M do -s 1472 uploads.ingest.area16.net' };
+  let line = null;
+  if (k === 'tube') line = { 'wg-eu': 'wg show', 'ops-vpn': 'wg show', 'mh-ipsec': 'ike-log marlow' }[o.ref.id] || 'tunnels';
+  if (k === 'proxy') line = 'proxy routes'; if (k === 'route') { const r = o.live; line = r.path === '/ws' ? 'curl -i --http1.1 -H "Upgrade: websocket" https://play.quanta-games.example/ws' : 'proxy-log ' + r.cust; }
+  if (k === 'pop') line = 'show router ' + d.pop; if (k === 'sys' && d.cust) line = 'curl -sv https://' + m.cust.find(c => c.id === d.cust).domain + '/';
+  if (k === 'cpart') { const c = m.cust.find(x => x.id === d.cust); line = d.part === 'cert' ? 'openssl s_client -connect ' + c.domain + ':443' : d.part === 'waf' ? 'waf top ' + c.id : 'curl -sv https://' + c.domain + '/'; }
+  if (k === 'feed') line = FEEDCMD[o.live.kind] || null; if (k === 'sys' && d.rg) line = 'bgp show 198.51.100.0/24';
+  if (line) { const out = run(line); return { title: '$ ' + line, clue: `${o.name}: ${o.st}`, lines: out }; }
+  if (k === 'origin') { const x = o.live; return { title: 'origin ' + x.id, clue: `origin ${x.id} ${x.up ? 'up' : 'DOWN'}${x.hc ? '' : ', health check paused'}`, lines: [`up: ${x.up}   health check: ${x.hc ? 'on' : 'PAUSED'}   weight ${x.w}`, `load ${Math.round(x.load)} / ${x.cap} req/s   errors ${(x.err * 100).toFixed(1)}%   +${Math.round(x.lat)} ms`] }; }
+  if (k === 'sys' && d.net) { const n = d.net; return { title: `subnet ${n.net}/${n.len}`, clue: `subnet ${n.net}/${n.len}`, lines: [`gateway ${o.gwName} ${o.gwIp}   vlan ${n.vlan ?? '—'}`, ...o.planets.map(P => `  ${P.data.ip.padEnd(14)} ${P.data.nm.padEnd(22)} ${P.st}${P.why && P.why.length ? '   ✗ ' + P.why[0] : ''}`)] }; }
+  if (k === 'host') return { title: o.name, clue: o.name + ' ' + o.st, lines: [`state ${o.st}`, ...(o.why || []).map(w => '✗ probe failing: ' + w)] };
+  return { title: o.name, lines: [o.sub || ''] }; }
 function fn(f, arg) { if (f === 'uni') { W.stopTour(); const v = uniView(arg); W.flyTo(v.p, v.q, 1800); } }
 
 export function mount(container, deck) { if (!W) build(); W.mount(container, deck); W.sync = 0; }
