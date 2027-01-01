@@ -1,0 +1,185 @@
+/* Area XVI · ML deck: the fraud model as a sun (three.js via ui/world3d.js).
+ * Every flare is one probabilistic outcome: a transaction the production model just scored (MLSim.M.live.last).
+ * Flare height follows the predicted fraud probability, its class (B/C/M/X) is read off the same scale, and its
+ * colour says how the outcome turned out against the alert threshold: caught fraud, false alarm, missed fraud or
+ * a correct pass. Click one to investigate it: its probability, the features that made it unusual, and how often
+ * transactions scored like it really were fraud (calibration). The spectrum panel counts all 3,000 live scores.
+ * Active regions (sunspots) are the subsystems; they flare up with the deck's alerts. HPO trials rise as magnetic
+ * loops over their region (their outcome is probabilistic too: finish, prune or diverge), training ranks hold
+ * loops over theirs, and feature drift blows a solar wind. window.MLWorld = { mount }
+ */
+import { THREE, createWorld, esc, hash, glow, stars } from '../ui/world3d.js';
+
+const R = 24, PTS = 36, MAXA = 190;
+const OUT = { tp: { c: '#fff1c2', n: 'Caught fraud', d: 'scored over the threshold, and it was fraud' }, fp: { c: '#ff9a3c', n: 'False alarm', d: 'scored over the threshold, but it was legitimate' },
+  fn: { c: '#d46bff', n: 'Missed fraud', d: 'scored under the threshold, but it was fraud' }, tn: { c: '#ff5a2a', n: 'Correct pass', d: 'scored under the threshold, and it was legitimate' } };
+const cls = p => p >= .5 ? 'X' : p >= .1 ? 'M' : p >= .01 ? 'C' : 'B';
+const REG = [['models', 'Serving model', 'Models', 14, 0, 'The production fraud model scoring live traffic. Its flares are the transactions.'],
+  ['train', 'Training run', 'Training', -22, 58, 'The risk-encoder run. Each loop is one data-parallel rank.'],
+  ['hpo', 'HPO study', 'HPO', 30, -52, 'Each loop is a trial; its height is progress, its colour the outcome.'],
+  ['feat', 'Feature store', 'Feature store', -12, -26, 'Online features. Drift here blows the solar wind.'],
+  ['ingest', 'Ingestion & ETL', 'Ingestion & ETL', -38, -72, 'Streams and ETL jobs feeding the lake and the features.'],
+  ['lake', 'Data lake', 'Data lake', -46, 22, 'Raw, curated and gold tables, checkpoints.'],
+  ['llm', 'LLM serving', 'LLM', 42, 48, 'The MoE assistant model and its serving pool.'],
+  ['compute', 'Compute & fleets', 'Compute & fleets', -4, 112, 'GPU pools, quotas and the scheduler.']];
+const TAB = { models: 'models', train: 'train', hpo: 'hpo', feat: 'feat', ingest: 'ingest', lake: 'lake', llm: 'llm', compute: 'compute' };
+const dirOf = (lat, lon) => { const a = lat * Math.PI / 180, b = lon * Math.PI / 180; return new THREE.Vector3(Math.cos(a) * Math.sin(b), Math.sin(a), Math.cos(a) * Math.cos(b)); };
+const radial = (n, h, d) => { const u = n.clone().normalize(), side = new THREE.Vector3(0, 1, 0).cross(u); if (side.lengthSq() < .01) side.set(1, 0, 0); side.normalize(); return { q: u.clone().multiplyScalar(h), p: u.clone().multiplyScalar(h + d).addScaledVector(side, d * .35).addScaledVector(new THREE.Vector3(0, 1, 0), d * .2) }; };
+const S = () => window.MLSim, M = () => window.MLSim.M;
+let W = null;
+
+const SUN_V = `varying vec3 vP; varying vec3 vN; varying vec3 vV; void main(){ vP = position; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`;
+const SUN_F = `uniform float t; uniform float heat; varying vec3 vP; varying vec3 vN; varying vec3 vV;
+  vec3 h3(vec3 p){ p = vec3(dot(p,vec3(127.1,311.7,74.7)), dot(p,vec3(269.5,183.3,246.1)), dot(p,vec3(113.5,271.9,124.6))); return -1.+2.*fract(sin(p)*43758.5453); }
+  float n3(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(mix(dot(h3(i),f),dot(h3(i+vec3(1,0,0)),f-vec3(1,0,0)),u.x),mix(dot(h3(i+vec3(0,1,0)),f-vec3(0,1,0)),dot(h3(i+vec3(1,1,0)),f-vec3(1,1,0)),u.x),u.y),
+    mix(mix(dot(h3(i+vec3(0,0,1)),f-vec3(0,0,1)),dot(h3(i+vec3(1,0,1)),f-vec3(1,0,1)),u.x),mix(dot(h3(i+vec3(0,1,1)),f-vec3(0,1,1)),dot(h3(i+vec3(1,1,1)),f-vec3(1,1,1)),u.x),u.y),u.z); }
+  float fbm(vec3 p){ float s=0., a=.5; for(int i=0;i<5;i++){ s+=a*n3(p); p*=2.03; a*=.5; } return s; }
+  void main(){ vec3 p = normalize(vP); float g = fbm(p*3.2 + vec3(0., t*.05, t*.03)); float c = fbm(p*11. + g*2. - vec3(t*.12)); float v = .55 + .9*g + .45*c;
+    vec3 col = mix(vec3(.55,.08,.01), vec3(1.,.42,.06), smoothstep(.15,.75,v)); col = mix(col, vec3(1.,.9,.6), smoothstep(.8,1.25,v)); col *= .85 + heat*.35;
+    float mu = max(dot(vN, vV), 0.); col *= .35 + .65*pow(mu,.45); col += vec3(1.,.35,.05)*pow(1.-mu,3.)*.6; gl_FragColor = vec4(col,1.); }`;
+
+function build() {
+  W = createWorld({ id: 'mlw', title: 'Fraud model · live sun', bg: '#030208', exposure: 1.2, home: { p: new THREE.Vector3(0, 22, 92), q: new THREE.Vector3(0, 2, 0) }, minD: 30, maxD: 420, spin: .25, freeFly: true, moveSpeed: 35,
+    find: 'Find a region', panel: true, card, tip, fn: panelFn,
+    legend: Object.entries(OUT).map(([k, o]) => `<span><i class="p" style="background:${o.c}"></i>${o.n}</span>`).join('') + '<span>height = fraud probability</span>',
+    help: 'Drag to orbit · scroll to zoom · W A S D to move · click a flare to investigate the outcome, a sunspot for its subsystem',
+    tour: [['The sun', 'This is the production fraud model. Every flare is one live transaction it scored: the higher the flare, the higher the predicted probability of fraud.', () => ({ p: new THREE.Vector3(0, 22, 92), q: new THREE.Vector3(0, 0, 0) })],
+      ['Outcomes', 'Colour is what actually happened: pale gold caught fraud, orange false alarm, violet missed fraud, low red flares are correct passes. Each flare is one draw; the spectrum panel shows the distribution.', () => ({ p: new THREE.Vector3(18, 30, 62), q: dirOf(14, 0).multiplyScalar(R) })],
+      ['Investigate', 'Click a flare to see its probability, its unusual features, and how often transactions scored like it really were fraud. The filters in the panel isolate one outcome.', () => ({ p: new THREE.Vector3(-10, 14, 56), q: dirOf(14, 0).multiplyScalar(R) })],
+      ['Active regions', 'Sunspots are the subsystems: training, HPO, features, ingestion, the lake, LLM serving and compute. A region that needs attention flares red. HPO trials and training ranks rise as loops over their regions.', () => ({ p: new THREE.Vector3(70, 55, -20), q: new THREE.Vector3(0, 0, 0) })],
+      ['Solar wind', 'Feature drift blows a wind off the sun: the stronger the drift (PSI), the denser and more amber it gets.', () => ({ p: new THREE.Vector3(-60, 20, 110), q: new THREE.Vector3(0, 0, 0) })]] });
+  const { scene, tex } = W;
+  stars(scene, tex, 2400, 1400, '#ffd9b8');
+  const sunMat = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, heat: { value: 0 } }, vertexShader: SUN_V, fragmentShader: SUN_F });
+  const sun = new THREE.Mesh(new THREE.SphereGeometry(R, 96, 64), sunMat); scene.add(sun);
+  const corona = [glow(tex, '#ff8a2a', R * 5.2, .55), glow(tex, '#ffd28a', R * 3, .5), glow(tex, '#ff5a1a', R * 9, .22)]; corona.forEach(c => scene.add(c));
+  scene.add(new THREE.AmbientLight('#ffffff', .4)); const pl = new THREE.PointLight('#ffb070', 900, 0, 1.4); scene.add(pl);
+  // arcs: flares, trial loops, rank loops share one points cloud
+  const pos = new Float32Array(MAXA * PTS * 3), col = new Float32Array(MAXA * PTS * 3), g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const cloud = new THREE.Points(g, new THREE.PointsMaterial({ size: 1.35, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); cloud.frustumCulled = false; scene.add(cloud);
+  const hitGeo = new THREE.SphereGeometry(1.6, 8, 6), hitMat = new THREE.MeshBasicMaterial({ visible: false });
+  const arcs = Array.from({ length: MAXA }, (_, i) => { const hit = new THREE.Mesh(hitGeo, hitMat); hit.visible = false; scene.add(hit); return { i, on: false, hit, A: new THREE.Vector3(), B: new THREE.Vector3(), up: new THREE.Vector3(), H: 0, age: 0, life: 1, c: new THREE.Color(), dead: true }; });
+  // solar wind
+  const WN = 700, wp = new Float32Array(WN * 3), wv = []; for (let i = 0; i < WN; i++) { const d = new THREE.Vector3().randomDirection(); wv.push({ d, r: R + Math.random() * 120, s: .6 + Math.random() }); }
+  const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(wp, 3)); const wind = new THREE.Points(wg, new THREE.PointsMaterial({ size: 1.1, map: tex, color: '#ffc46b', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })); wind.frustumCulled = false; scene.add(wind);
+  // active regions
+  const regs = REG.map(([id, name, tabName, lat, lon, does]) => { const d = dirOf(lat, lon), root = new THREE.Group(); root.position.copy(d.clone().multiplyScalar(R + .05)); root.lookAt(d.clone().multiplyScalar(R * 2)); scene.add(root);
+    const umbra = new THREE.Mesh(new THREE.CircleGeometry(2.2, 32), new THREE.MeshBasicMaterial({ color: '#1a0500', transparent: true, opacity: .85 })); const pen = new THREE.Mesh(new THREE.RingGeometry(2.2, 3.6, 40), new THREE.MeshBasicMaterial({ color: '#5a1a02', transparent: true, opacity: .55 }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(3.9, 4.35, 48), new THREE.MeshBasicMaterial({ color: '#ffd28a', transparent: true, opacity: .5 })); const halo = glow(tex, '#ff3b3b', 16, 0); halo.position.z = 1.5; root.add(umbra, pen, ring, halo);
+    const hit = new THREE.Mesh(new THREE.SphereGeometry(4.6, 10, 8), hitMat); root.add(hit);
+    const o = W.add({ ref: { kind: 'reg', id }, name, tabName, does, d, root, hit, ring, halo, bad: false, focus: () => radial(d, R, 48) });
+    o.lab = W.label('src', name, d.clone().multiplyScalar(R + 5.5), { far: 220, hot: () => o.bad }); o.lab.obj = o; return o; });
+  Object.assign(W, { sun, sunMat, corona, arcs, cloud, wind, wv, regs, filt: { tp: true, fp: true, fn: true, tn: true }, spawnAcc: 0, trialArc: new Map(), rankArc: new Map(), sync: 0 });
+  W.onFrame(frame);
+}
+
+// ---------------------------------------------------------------- data
+function live() { const L = M().live.last; if (!L || !L.p) return null; const F = L.sv || L.f; return { p: L.p, y: F.y, X: F.X, cols: F.cols, thr: M().thr }; }
+const outOf = (p, y, thr) => p >= thr ? (y ? 'tp' : 'fp') : (y ? 'fn' : 'tn');
+function stats() { const L = live(); if (!L) return null; if (W.statsFor === L.p) return W.st;
+  const n = L.p.length, bins = 14, lo = -4, hist = Array.from({ length: bins }, () => ({ tp: 0, fp: 0, fn: 0, tn: 0 })), cnt = { tp: 0, fp: 0, fn: 0, tn: 0 }, rel = Array.from({ length: bins }, () => [0, 0, 0]);
+  for (let i = 0; i < n; i++) { const p = L.p[i], k = outOf(p, L.y[i], L.thr), b = Math.max(0, Math.min(bins - 1, Math.floor((Math.log10(Math.max(p, 1e-6)) - lo) / -lo * bins))); hist[b][k]++; cnt[k]++; rel[b][0] += p; rel[b][1] += L.y[i]; rel[b][2]++; }
+  const mu = L.cols.map((_, j) => L.X.reduce((a, r) => a + (+r[j] || 0), 0) / n), sd = L.cols.map((_, j) => Math.sqrt(L.X.reduce((a, r) => a + ((+r[j] || 0) - mu[j]) ** 2, 0) / n) || 1);
+  const idx = { tp: [], fp: [], fn: [], tn: [] }; for (let i = 0; i < n; i++) idx[outOf(L.p[i], L.y[i], L.thr)].push(i);
+  W.statsFor = L.p; W.st = { n, bins, lo, hist, cnt, rel, mu, sd, idx, thr: L.thr }; return W.st; }
+
+// ---------------------------------------------------------------- arcs
+function setArc(a, foot, spread, H, c, life, ref, name) { if (a.ref) { W.remove(x => x.arc === a); if (a.ref.kind === 'trial') W.trialArc.delete('trial:' + a.ref.id); if (a.ref.kind === 'rank') W.rankArc.delete('rank:' + a.ref.id); } a.tx = a.tr = a.rk = null; const t = new THREE.Vector3().randomDirection().cross(foot).normalize();
+  a.A.copy(foot).addScaledVector(t, spread).normalize().multiplyScalar(R); a.B.copy(foot).addScaledVector(t, -spread).normalize().multiplyScalar(R); a.up.copy(foot).normalize();
+  a.H = H; a.c.set(c); a.age = 0; a.life = life; a.on = true; a.dead = false; a.ref = ref; a.name = name; a.hit.visible = true; return a; }
+const freeArc = () => W.arcs.find(a => !a.on) || W.arcs.filter(a => a.ref.kind === 'flare').sort((x, y) => (y.age / y.life) - (x.age / x.life))[0];
+function spawnFlare(st, L) { const pick = Math.random(), pool = pick < .12 ? st.idx.fn : pick < .3 ? st.idx.tp : pick < .5 ? st.idx.fp : st.idx.tn, live = Object.keys(W.filt).filter(k => W.filt[k]);
+  let arr = pool; const k0 = pool === st.idx.fn ? 'fn' : pool === st.idx.tp ? 'tp' : pool === st.idx.fp ? 'fp' : 'tn'; if (!W.filt[k0]) { if (!live.length) return; arr = st.idx[live[Math.floor(Math.random() * live.length)]]; }
+  if (W.band) arr = arr.filter(i => L.p[i] >= W.band[0] && L.p[i] < W.band[1]); if (!arr.length) return; const i = arr[Math.floor(Math.random() * arr.length)], p = L.p[i], k = outOf(p, L.y[i], L.thr);
+  const reg = W.regs[0].d, foot = reg.clone().multiplyScalar(.55).add(new THREE.Vector3().randomDirection().multiplyScalar(.9)).normalize();
+  const a = freeArc(); if (!a) return; setArc(a, foot, .04 + Math.sqrt(p) * .16, 1.2 + 26 * Math.sqrt(p), OUT[k].c, 4 + Math.sqrt(p) * 6, { kind: 'flare', id: String(i) }, `Transaction ${i}`);
+  a.tx = { i, p, y: L.y[i], k, row: L.X[i], cols: L.cols, thr: L.thr }; W.add({ ref: a.ref, arc: a, hit: a.hit, get dead() { return a.dead; }, focus: () => radial(a.up, R + a.H * .5, 34 + a.H * 1.2) }); }
+function syncLoops() { const m = M(), H = m.hpo, reg = W.regs.find(r => r.ref.id === 'hpo').d, trials = (H.trials || []).slice(-24);
+  const keep = new Set(); trials.forEach(tr => { const key = 'trial:' + tr.id; keep.add(key); let a = W.trialArc.get(key); const c = tr.st === 'diverged' || tr.div ? '#ff3b5c' : tr.st === 'pruned' ? '#8a8fa6' : tr.st === 'done' ? '#ffe08a' : '#7fe8ff';
+    if (!a) { a = freeArc(); if (!a) return; const foot = reg.clone().add(new THREE.Vector3((hash(key) - .5) * .5, (hash(key + 'y') - .5) * .5, (hash(key + 'z') - .5) * .5)).normalize(); setArc(a, foot, .07, 3, c, 1e9, { kind: 'trial', id: String(tr.id) }, `Trial ${tr.id}`); a.grow = 1; W.trialArc.set(key, a);
+      W.add({ ref: a.ref, arc: a, hit: a.hit, get dead() { return a.dead; }, focus: () => radial(a.up, R + a.H * .5, 40) }); }
+    a.c.set(c); a.tr = tr; a.H = 2 + 14 * Math.min(1, tr.prog || 0) * (tr.st === 'pruned' ? .5 : 1); });
+  for (const [k, a] of W.trialArc) if (!keep.has(k)) { a.on = false; a.dead = true; a.hit.visible = false; W.trialArc.delete(k); W.remove(x => x.arc === a); }
+  const rg = W.regs.find(r => r.ref.id === 'train').d; (m.run.ranks || []).forEach((rk, j) => { const key = 'rank:' + j; let a = W.rankArc.get(key); const bad = rk.st !== 'ok' || rk.out, c = bad ? '#ff3b5c' : m.run.status === 'running' ? '#ffd28a' : '#8a8fa6';
+    if (!a) { a = freeArc(); if (!a) return; const ang = j / m.run.ranks.length * Math.PI * 2, t1 = new THREE.Vector3(0, 1, 0).cross(rg).normalize(), t2 = rg.clone().cross(t1); const foot = rg.clone().addScaledVector(t1, Math.cos(ang) * .12).addScaledVector(t2, Math.sin(ang) * .12).normalize();
+      setArc(a, foot, .05, 5, c, 1e9, { kind: 'rank', id: String(j) }, `Rank ${j} · ${rk.node}`); W.rankArc.set(key, a); W.add({ ref: a.ref, arc: a, hit: a.hit, get dead() { return a.dead; }, focus: () => radial(a.up, R + 4, 40) }); }
+    a.c.set(c); a.rk = rk; a.H = bad ? 9 + Math.sin(performance.now() / 300) : 4 + rk.util / 40; });
+  for (const [k, a] of W.rankArc) if (+k.split(':')[1] >= (m.run.ranks || []).length) { a.on = false; a.dead = true; W.rankArc.delete(k); W.remove(x => x.arc === a); } }
+
+function frame(dt, t, now) {
+  const m = M(); if (!m) return; const run = m.running ? Math.min(3, m.speed || 1) : .35;
+  if (now - W.sync > 500) { W.sync = now; try { syncSlow(); } catch (e) { console.error(e); } }
+  W.sunMat.uniforms.t.value = t; const cd = W.camera.position.length(); W.corona[2].material.opacity = .22 * Math.min(1, Math.max(0, (cd - 70) / 80)); W.corona[0].scale.setScalar(R * Math.min(5.2, Math.max(2.4, cd / 22))); W.sun.rotation.y += dt * .01; W.corona[0].material.opacity = (.5 + .06 * Math.sin(t * .8)) * Math.min(1, Math.max(.25, (cd - 40) / 60));
+  const st = stats(), L = live(); if (st && L) { W.spawnAcc += dt * 7 * run; while (W.spawnAcc > 1) { W.spawnAcc--; spawnFlare(st, L); } }
+  const P = W.cloud.geometry.attributes.position, C = W.cloud.geometry.attributes.color, v = new THREE.Vector3();
+  for (const a of W.arcs) { const base = a.i * PTS; if (!a.on) { for (let j = 0; j < PTS; j++) P.setXYZ(base + j, 0, 0, -9999); continue; }
+    a.age += dt * (a.ref.kind === 'flare' ? run : 1); const k = a.age / a.life; if (a.ref.kind === 'flare' && k >= 1) { a.on = false; a.dead = true; a.hit.visible = false; W.remove(x => x.arc === a); continue; }
+    const grow = a.ref.kind === 'flare' ? Math.min(1, a.age / .9) : 1, fade = a.ref.kind === 'flare' ? (k > .7 ? 1 - (k - .7) / .3 : 1) : 1, sel = W.sel && W.sel.arc === a, hov = W.hover && W.hover.arc === a, boost = sel || hov ? 2.2 : 1;
+    for (let j = 0; j < PTS; j++) { const s = j / (PTS - 1) * grow; v.copy(a.A).lerp(a.B, s).normalize().multiplyScalar(R + a.H * Math.sin(Math.PI * s) * (a.ref.kind === 'flare' ? 1 : 1) + .2); P.setXYZ(base + j, v.x, v.y, v.z);
+      const f = fade * boost * (.55 + .45 * Math.sin(Math.PI * s)) * (a.ref.kind === 'flare' && a.tx && a.tx.k === 'tn' ? .7 : 1); C.setXYZ(base + j, a.c.r * f, a.c.g * f, a.c.b * f); }
+    v.copy(a.A).lerp(a.B, .5 * grow).normalize().multiplyScalar(R + a.H * Math.sin(Math.PI * .5 * grow)); a.hit.position.copy(v); a.hit.scale.setScalar(a.ref.kind === 'flare' ? .7 + a.H / 14 : 1); }
+  P.needsUpdate = C.needsUpdate = true;
+  const wp = W.wind.geometry.attributes.position, drift = Math.max(0, ...(m.drift || []).map(d => d.psi)); W.wind.material.opacity = Math.min(.9, drift * 3.2); W.wind.material.color.set(drift > .25 ? '#ffb347' : drift > .1 ? '#ffd28a' : '#fff2d8');
+  W.wv.forEach((q, i) => { q.r += dt * q.s * (8 + drift * 90); if (q.r > R + 140) { q.r = R + 1; q.d.randomDirection(); } wp.setXYZ(i, q.d.x * q.r, q.d.y * q.r, q.d.z * q.r); }); wp.needsUpdate = true;
+  for (const r of W.regs) { r.halo.material.opacity = r.bad ? .35 + .35 * Math.sin(t * 5) : 0; r.ring.material.color.set(r.bad ? '#ff4b4b' : W.sel === r || W.hover === r ? '#ffffff' : '#ffd28a'); r.ring.material.opacity = r.bad ? .9 : .5; }
+}
+function syncSlow() { const m = M(), b = W.deck.badge || (() => false); let bad = 0; for (const r of W.regs) { r.bad = !!b(TAB[r.ref.id]); bad += r.bad; }
+  W.sunMat.uniforms.heat.value = W.regs[0].bad ? 1 : 0; syncLoops(); panel(); if (W.sel) W.card();
+  const sc = m.scen && S().SC[m.scen], st = stats(); W.status(sc && !m.resolved ? `<b class="tr">PAGE · ${esc(sc.name)}</b> ${bad} region${bad === 1 ? '' : 's'} flaring` : `${m.prod} serving · ${st ? st.n.toLocaleString('en-US') : 0} live outcomes · ${bad ? bad + ' region' + (bad === 1 ? '' : 's') + ' flaring' : 'quiet sun'}`); }
+
+// ---------------------------------------------------------------- panel, tip, card
+const last = a => a && a.length ? a[a.length - 1][1] : NaN, pc = (v, d = 1) => isFinite(v) ? (v * 100).toFixed(d) + '%' : '—';
+function panel() { const E = W.panelEl, st = stats(); if (!E || !st) return; const m = M(), w = 300, h = 96, bw = w / st.bins, mx = Math.max(1, ...st.hist.map(b => b.tp + b.fp + b.fn + b.tn));
+  const yv = c => h - Math.log10(1 + c) / Math.log10(1 + mx) * (h - 4); let bars = '';
+  st.hist.forEach((b, i) => { let acc = 0; for (const k of ['tn', 'fp', 'fn', 'tp']) { if (!b[k]) continue; const y0 = yv(acc), y1 = yv(acc + b[k]); acc += b[k]; bars += `<rect x="${(i * bw + 1).toFixed(1)}" y="${y1.toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${Math.max(.8, y0 - y1).toFixed(1)}" fill="${OUT[k].c}" opacity="${W.filt[k] ? .9 : .18}"/>`; } });
+  const tx = (Math.log10(st.thr) - st.lo) / -st.lo * w, inB = W.band ? [((Math.log10(W.band[0]) - st.lo) / -st.lo * w), ((Math.log10(W.band[1]) - st.lo) / -st.lo * w)] : null;
+  const hits = st.hist.map((b, i) => `<rect x="${i * bw}" y="0" width="${bw}" height="${h}" fill="transparent" data-wfn="band" data-arg="${i}" style="cursor:pointer"><title>${(10 ** (st.lo + i * -st.lo / st.bins)).toExponential(0)}–${(10 ** (st.lo + (i + 1) * -st.lo / st.bins)).toExponential(0)}: ${b.tp + b.fp + b.fn + b.tn} transactions</title></rect>`).join('');
+  const rel = st.rel.filter(r => r[2] >= 20).map(r => [r[0] / r[2], r[1] / r[2]]), relSvg = rel.map(([x, y]) => `<circle cx="${(x * 90).toFixed(1)}" cy="${(90 - y * 90).toFixed(1)}" r="2.6" fill="#fff1c2"/>`).join('');
+  const prec = st.cnt.tp / Math.max(1, st.cnt.tp + st.cnt.fp), rec = st.cnt.tp / Math.max(1, st.cnt.tp + st.cnt.fn);
+  const h2 = `<div class="dwph"><b>Flare spectrum</b><span>${st.n.toLocaleString('en-US')} live scores, log scale</span></div>
+    <svg viewBox="0 -2 ${w} ${h + 16}" class="dwspec" role="img" aria-label="Histogram of predicted fraud probability by outcome">${inB ? `<rect x="${inB[0]}" y="0" width="${inB[1] - inB[0]}" height="${h}" fill="#7fe8ff" opacity=".12"/>` : ''}${bars}<line x1="${tx}" x2="${tx}" y1="0" y2="${h}" stroke="#fff" stroke-dasharray="3 3"/><text x="${Math.min(w - 60, tx + 4)}" y="10" fill="#fff" font-size="10">alert ≥ ${st.thr.toFixed(3)}</text>
+      <text x="0" y="${h + 12}" fill="#9aa8bb" font-size="10">0.0001</text><text x="${w / 2 - 10}" y="${h + 12}" fill="#9aa8bb" font-size="10">0.01</text><text x="${w - 8}" y="${h + 12}" fill="#9aa8bb" font-size="10" text-anchor="end">1</text>${hits}</svg>
+    <div class="dwchips">${Object.entries(OUT).map(([k, o]) => `<button type="button" class="dwchip" data-wfn="filt" data-arg="${k}" aria-pressed="${W.filt[k]}"><i style="background:${o.c}"></i>${o.n} <b>${st.cnt[k].toLocaleString('en-US')}</b></button>`).join('')}${W.band ? `<button type="button" class="dwchip" data-wfn="band" data-arg="-1">Clear band ×</button>` : ''}</div>
+    <div class="dwrow"><svg viewBox="-4 -4 98 98" class="dwrel" role="img" aria-label="Calibration: predicted against observed fraud rate"><rect x="0" y="0" width="90" height="90" fill="none" stroke="#33405a"/><line x1="0" y1="90" x2="90" y2="0" stroke="#5a6a88" stroke-dasharray="2 3"/>${relSvg}</svg>
+      <dl><dt>Precision</dt><dd>${pc(prec)}</dd><dt>Recall</dt><dd>${pc(rec)}</dd><dt>AUC</dt><dd>${isFinite(last(m.live.auc)) ? last(m.live.auc).toFixed(3) : '—'}</dd><dt>ECE</dt><dd>${pc(last(m.live.ece), 2)}</dd><dd class="dwsub" style="grid-column:1/-1">Dots on the diagonal mean a flare's height is an honest probability.</dd></dl></div>`;
+  if (E.dataset.h !== h2) { E.innerHTML = h2; E.dataset.h = h2; } }
+function panelFn(fn, arg) { const st = stats(); if (fn === 'filt1') { for (const k in W.filt) W.filt[k] = k === arg; } if (fn === 'filt') { W.filt[arg] = !W.filt[arg]; if (!Object.values(W.filt).some(Boolean)) W.filt[arg] = true; }
+  if (fn === 'band') { const i = +arg; W.band = i < 0 || !st || (W.band && W.band.i === i) ? null : Object.assign([10 ** (st.lo + i * -st.lo / st.bins), 10 ** (st.lo + (i + 1) * -st.lo / st.bins)], { i }); }
+  W.arcs.forEach(a => { if (a.on && a.tx && (!W.filt[a.tx.k] || (W.band && (a.tx.p < W.band[0] || a.tx.p >= W.band[1])))) a.age = Math.max(a.age, a.life * .7); }); panel(); }
+function tip(o) { if (o.arc && o.arc.tx) { const x = o.arc.tx; return `<b>${cls(x.p)}-class flare · p = ${x.p < .001 ? x.p.toExponential(1) : x.p.toFixed(3)}</b><span>${OUT[x.k].n} · transaction ${x.i}</span>`; }
+  if (o.arc && o.arc.tr) { const r = o.arc.tr; return `<b>Trial ${r.id} · ${esc(r.st)}</b><span>${esc(r.opt || '')} · lr ${r.lr ? r.lr.toExponential(1) : '—'} · ${Math.round((r.prog || 0) * 100)}% done</span>`; }
+  if (o.arc && o.arc.rk) { const r = o.arc.rk; return `<b>${esc(o.arc.name)}</b><span>${esc(r.st)} · util ${r.util}% · ${r.temp}°C</span>`; }
+  return `<b>${esc(o.name)}</b><span>${o.bad ? 'needs attention' : 'quiet'} · click to inspect</span>`; }
+function card(o) { const m = M();
+  if (o.arc && o.arc.tx) { const x = o.arc.tx, st = stats(), L = live(), lo = x.p / 1.6, hi = x.p * 1.6; let n = 0, f = 0; if (L) for (let i = 0; i < L.p.length; i++) if (L.p[i] >= lo && L.p[i] <= hi) { n++; f += L.y[i]; }
+    const z = x.cols.map((c, j) => ({ c, v: x.row[j], z: st ? ((+x.row[j] || 0) - st.mu[j]) / st.sd[j] : 0 })).sort((a, b) => Math.abs(b.z) - Math.abs(a.z)).slice(0, 5);
+    const fmt = v => typeof v === 'number' ? (Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toFixed(3)) : esc(v);
+    return `<div class="dwch"><i style="background:${OUT[x.k].c}"></i><div><b>${cls(x.p)}-class flare · transaction ${x.i}</b><span>${OUT[x.k].n}: ${OUT[x.k].d}</span></div></div>
+      <dl><dt>Predicted</dt><dd><b>${(x.p * 100).toFixed(x.p < .01 ? 3 : 1)}%</b> chance of fraud</dd><dt>Decision</dt><dd>${x.p >= x.thr ? 'alert' : 'pass'} (threshold ${(x.thr * 100).toFixed(1)}%)</dd><dt>Actually</dt><dd class="${x.y ? 'st-bad' : 'st-ok'}">${x.y ? 'fraud' : 'legitimate'}</dd>
+      <dt>Like it</dt><dd>${n ? `${f} of ${n} transactions scored ${(lo * 100).toFixed(lo < .01 ? 3 : 1)}–${(hi * 100).toFixed(hi < .01 ? 3 : 1)}% were fraud (<b>${pc(f / n)}</b>)` : '—'}</dd></dl>
+      <p class="dwsub">${n >= 20 ? (Math.abs(f / n - x.p) < Math.max(.02, x.p * .5) ? 'The probability is honest here: observed fraud matches the prediction.' : f / n > x.p ? 'Under-confident here: more transactions like this are fraud than the model says.' : 'Over-confident here: fewer transactions like this are fraud than the model says.') : 'Too few transactions score like this to judge calibration.'}</p>
+      <b class="dwsub">Most unusual features</b><table class="dwtbl">${z.map(r => `<tr><td>${esc(r.c)}</td><td>${fmt(r.v)}</td><td class="${Math.abs(r.z) > 2 ? 'st-warn' : ''}">${r.z >= 0 ? '+' : ''}${r.z.toFixed(1)}σ</td></tr>`).join('')}</table>
+      <div class="dwca"><button type="button" class="sm" data-wfn="filt1" data-arg="${x.k}">Show only ${OUT[x.k].n.toLowerCase()}</button><button type="button" class="sm" data-wgo="models">Open in Models</button><button type="button" class="sm" data-wgo="feat">Feature store</button></div>`; }
+  if (o.arc && o.arc.tr) { const r = o.arc.tr, H = m.hpo; return `<div class="dwch"><i style="background:#7fe8ff"></i><div><b>HPO trial ${r.id}</b><span>${esc(H.method)} search · ${esc(r.st)}</span></div></div>
+      <dl><dt>Optimizer</dt><dd>${esc(r.opt)}</dd><dt>Learning rate</dt><dd>${r.lr ? r.lr.toExponential(2) : '—'}</dd>${r.wd != null ? `<dt>Weight decay</dt><dd>${(+r.wd).toExponential(1)}</dd>` : ''}<dt>Progress</dt><dd>${Math.round((r.prog || 0) * 100)}%</dd><dt>Objective</dt><dd>${isFinite(r.obj) ? r.obj.toFixed(4) : '—'}</dd><dt>Best so far</dt><dd>${H.best != null && isFinite(H.best) ? (+H.best).toFixed(4) : '—'}</dd></dl>
+      <p class="dwsub">Each trial is a draw from the search: it can finish, be pruned early or diverge. Loop height is progress.</p><div class="dwca"><button type="button" class="sm" data-wgo="hpo">Open HPO</button></div>`; }
+  if (o.arc && o.arc.rk) { const r = o.arc.rk, run = m.run; return `<div class="dwch"><i style="background:${r.st === 'ok' ? '#ffd28a' : '#ff3b5c'}"></i><div><b>${esc(o.arc.name)}</b><span>${esc(run.id)} · ${esc(run.status)}</span></div></div>
+      <dl><dt>State</dt><dd class="${r.st === 'ok' ? 'st-ok' : 'st-bad'}">${esc(r.st)}</dd><dt>GPU util</dt><dd>${r.util}%</dd><dt>Memory</dt><dd>${r.mem}%</dd><dt>Temp</dt><dd>${r.temp}°C</dd><dt>ECC errors</dt><dd>${r.ecc}</dd><dt>Step</dt><dd>${run.step.toLocaleString('en-US')} / ${run.total.toLocaleString('en-US')}</dd><dt>Throughput</dt><dd>${run.tput.toFixed(2)} of ${run.ideal.toFixed(2)} ideal</dd></dl>
+      <div class="dwca"><button type="button" class="sm" data-wgo="train">Open Training</button><button type="button" class="sm" data-wgo="compute">Compute & fleets</button></div>`; }
+  const id = o.ref.id, lines = regionLines(id, m);
+  return `<div class="dwch"><i style="background:${o.bad ? '#ff4b4b' : '#ffd28a'}"></i><div><b>${esc(o.name)}</b><span>${o.bad ? 'needs attention' : 'quiet'}</span></div></div><p>${esc(o.does)}</p><dl>${lines.map(([k, v, c]) => `<dt>${esc(k)}</dt><dd${c ? ` class="${c}"` : ''}>${v}</dd>`).join('')}</dl>
+    <div class="dwca"><button type="button" class="sm" data-wgo="${TAB[id]}">Open ${esc(o.tabName)}</button></div>`; }
+function regionLines(id, m) { const r = m.run, H = m.hpo;
+  if (id === 'models') return [['Production', esc(m.prod)], ['Canary', m.canary ? esc(m.canary.v || m.canary.ver || 'yes') : 'none'], ['AUC', last(m.live.auc).toFixed(3)], ['Recall', pc(last(m.live.recall))], ['ECE', pc(last(m.live.ece), 2)], ['Threshold', m.thr.toFixed(3)]];
+  if (id === 'train') return [['Run', esc(r.id)], ['Status', esc(r.status), r.nan || r.status === 'crashed' ? 'st-bad' : ''], ['Step', `${r.step.toLocaleString('en-US')} / ${r.total.toLocaleString('en-US')}`], ['Throughput', `${r.tput.toFixed(2)} of ${r.ideal.toFixed(2)}`, r.tput < r.ideal * .6 ? 'st-warn' : ''], ['Ranks', `${r.ranks.filter(x => x.st !== 'ok' || x.out).length} unhealthy of ${r.ranks.length}`]];
+  if (id === 'hpo') return [['Status', esc(H.status)], ['Method', esc(H.method)], ['Trials', String(H.trials.length)], ['GPU-hours', (H.gpuh || 0).toFixed(1)], ['Best', H.best != null && isFinite(H.best) ? (+H.best).toFixed(4) : '—']];
+  if (id === 'feat') { const d = [...m.drift].sort((a, b) => b.psi - a.psi)[0], stale = m.feats.filter(f => f.stage === 'production' && f.sla && f.fresh > f.sla).length; return [['Most drifted', d ? `${esc(d.feature)} · PSI ${d.psi.toFixed(3)}` : '—', d && d.psi > .25 ? 'st-bad' : d && d.psi > .1 ? 'st-warn' : ''], ['Stale features', String(stale), stale ? 'st-warn' : ''], ['Features', String(m.feats.length)]]; }
+  if (id === 'ingest') { const bad = m.data.etl.filter(e => e.status !== 'ok' && e.status !== 'succeeded'); return [['Sources', String(m.data.sources.length)], ['Source errors', String(m.data.sources.filter(s => s.err).length)], ['ETL jobs', `${m.data.etl.length} · ${bad.length} not ok`, bad.length ? 'st-warn' : '']]; }
+  if (id === 'lake') return [['Tables', String(m.lake.length)], ['Small-file tables', String(m.lake.filter(x => x.small > .5).length)], ['Size', `${Math.round(m.lake.reduce((a, x) => a + (x.tb || 0), 0))} TB`]];
+  if (id === 'llm') { const e = S().llmEst(); return [['Arch', esc(m.llm.arch)], ['Utilisation', pc(e.util, 0), e.util > 1 ? 'st-bad' : ''], ['Cost / 1k', '$' + (+e.cost).toFixed(2)], ['Dropped', pc(e.drop), e.drop > .05 ? 'st-bad' : ''], ['Out of memory', e.oom ? 'yes' : 'no', e.oom ? 'st-bad' : '']]; }
+  if (id === 'compute') { const f = m.fleet; return [['Pending pods', String(f.alloc ? f.alloc.pending : 0), f.alloc && f.alloc.pending ? 'st-warn' : ''], ['Train spot share', pc(f.pools['train-a100'].spot, 0)], ['Pools', Object.keys(f.pools).join(', ')]]; }
+  return []; }
+
+export function mount(container, deck) { if (!W) build(); W.mount(container, deck); W.sync = 0; }
+window.MLWorld = { mount, get state() { return W && { arcs: W.arcs.filter(a => a.on).length, flares: W.arcs.filter(a => a.on && a.tx).length, trials: W.trialArc.size, ranks: W.rankArc.size, sel: W.sel && W.sel.ref, bad: W.regs.filter(r => r.bad).map(r => r.ref.id) }; }, select: (k, id) => W && W.select({ kind: k, id }, true), W: () => W };

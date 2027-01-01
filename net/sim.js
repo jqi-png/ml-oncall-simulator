@@ -126,12 +126,13 @@
     }
     M.pops.forEach(p => { const u = p.load / p.cap; p.err = u > 1 ? (u - 1) / u : 0; p.delay = u > .85 ? Math.min(400, (u - .85) * 600) : 0; p.util = u; });
     M.origins.forEach(o => { const u = o.load / o.cap; o.err = !o.up ? 1 : u > 1 ? (u - 1) / u : 0; o.lat = u > .8 ? Math.min(500, (u - .8) * 900) : 0; o.util = u; push(o.hist, u); });
+    if (window.NetTun) NetTun.origins(M);
     const fra = M.dnssec.broken ? .3 : 0;
     for (const c of M.cust) {
       const hit = c.live.hit, w = c.waf, glob = M.edge.ua, prof = PROFILES[effTls(c)];
       const dnsFail = c.dnsWrong * (c.badTarget === 'helios-legacy.lb.area16.net' && M.legacy === 'proxy' ? 0 : 1);
       const tlsOk = c.cert.st === 'valid' ? 1 : c.cert.st === 'http' ? .45 : .03;
-      let fp = 0; if (w.rl === 300 && c.api) fp += .02; if (w.bot === 'challenge') fp += c.api ? .55 : .04; if (w.ua || glob) fp += c.api ? .55 : .08;
+      let fp = window.NetTun ? NetTun.fail(c) : 0; if (w.rl === 300 && c.api) fp += .02; if (w.bot === 'challenge') fp += c.api ? .55 : .04; if (w.ua || glob) fp += c.api ? .55 : .08;
       if (c.id === 'orbital' && !prof.kiosk) fp += .04; if (w.nullroute) fp = 1;
       let ok = 0, lat = 0;
       for (const q of c._parts) { const oOk = q.mix.reduce((a, [o, f]) => a + f * (1 - o.err), 0), oLat = q.mix.reduce((a, [o, f]) => a + f * (o.lat + (o.id.startsWith('eu') === (q.reg === 'eu') ? 25 : 70)), 0);
@@ -296,6 +297,7 @@
   const dnsHealth = () => M.cust.filter(c => c.hosted && dnsTarget(c).good).length * 10 + (caaAllows('kestrel-retail.example', 'letsencrypt.org') ? 1 : 0);
   function act(id, arg) {
     if (/^(dev|cfg|host|lab):/.test(id) && window.NetDev) { const r = NetDev.act(id, arg); emit(); return r; }
+    if (/^(tun|rp):/.test(id) && window.NetTun) { const r = NetTun.act(id, arg); emit(); return r; }
     if (/^dns:(add|edit|del|revert)/.test(id)) { const h0 = dnsHealth(); act2(id, arg, gid => { const h1 = dnsHealth(); return h1 > h0 ? (id.startsWith('dns:revert') ? id : 'dns:good') : h1 < h0 ? 'dns:bad' : id.startsWith('dns:revert') ? id : 'dns:other'; }); return; }
     act2(id, arg);
   }
@@ -367,7 +369,8 @@
     switch (c0) {
       case '': return;
       case 'clear': M.out = []; return;
-      case 'help': out(['tools (read-only unless noted):', '  dig <name> [A|CNAME|CAA|TXT|DNSKEY|DS] [@na|@eu|@ap] [+dnssec]', '  curl -sv https://<domain>/<path> [-H "Cookie: session=bob"]', '  openssl s_client -connect <domain>:443 [-tls1|-tls1_2|-tls1_3]', '  traceroute <domain> --from na|eu|ap', '  bgp show ' + ANYCAST + '            looking glass: who announces the anycast prefix', '  show router <pop>                  config history of a POP edge router', '  waf top <customer>                 top request signatures on a distribution', '  acme-log <customer> · sftp-log northwind · webhook-log helios · ike-log marlow', '  s3 status area16-ingest-kestrel · ping -M do -s <size> uploads.ingest.area16.net · tcpdump -i link-kestrel icmp', '  clear']); return;
+      case 'help': out(['tools (read-only unless noted):', '  dig <name> [A|CNAME|CAA|TXT|DNSKEY|DS] [@na|@eu|@ap] [+dnssec]', '  curl -sv https://<domain>/<path> [-H "Cookie: session=bob"]', '  openssl s_client -connect <domain>:443 [-tls1|-tls1_2|-tls1_3]', '  traceroute <domain> --from na|eu|ap', '  bgp show ' + ANYCAST + '            looking glass: who announces the anycast prefix', '  show router <pop>                  config history of a POP edge router', '  waf top <customer>                 top request signatures on a distribution', '  acme-log <customer> · sftp-log northwind · webhook-log helios · ike-log marlow',
+        '  wg show · tunnels · proxy routes · proxy-log <customer> · curl -i --http1.1 -H "Upgrade: websocket" https://play.quanta-games.example/ws', '  s3 status area16-ingest-kestrel · ping -M do -s <size> uploads.ingest.area16.net · tcpdump -i link-kestrel icmp', '  clear']); return;
       case 'dig': { if (!host) { out(['usage: dig <name> [type] [@na|@eu|@ap]']); return; } const type = (a.find(x => /^(A|AAAA|CNAME|CAA|TXT|DNSKEY|DS|NS|MX)$/i.test(x)) || 'A').toUpperCase(), from = reg2(a), sec = a.includes('+dnssec');
         record('con:dig', `dig ${host} ${type}`);
         if (type === 'DNSKEY' && host === 'area16.net') { out([`;; ANSWER SECTION:`, ...M.dnssec.ksk.map(k => `area16.net.   3600 IN DNSKEY 257 3 13 (KSK; key id = ${k})`), 'area16.net.   3600 IN DNSKEY 256 3 13 (ZSK; key id = 60912)']); return; }
@@ -380,7 +383,7 @@
         out([`; <<>> DiG 9.18.28 <<>> ${host} ${type} @resolver-${from}${validating ? ' (validating)' : ''}`, `;; ->>HEADER<<- opcode: QUERY, status: ${r.status}`, `;; flags: qr rd ra${r.secure && r.ok && validating ? ' ad' : ''}`, ...(r.why && r.status === 'SERVFAIL' ? [`;; EDE: 9 (DNSKEY Missing): ${r.why}`] : []), ';; ANSWER SECTION:',
           ...(cached ? [`${host}.  ${Math.round(cu2.badTTL * (.2 + rnd() * .7))} IN CNAME ${cached}.   ;; cached by this resolver`, `${cached}.  300 IN A ${cached.startsWith('helios-legacy') ? '192.0.2.14' : '198.51.100.10'}`] : r.chain.map(x => `${x.name}.  ${x.ttl} IN ${x.type} ${x.value}${x.type === 'CNAME' ? '.' : ''}${x.ext ? '   ;; (customer-hosted zone)' : ''}`)),
           ...(sec ? [`;; RRSIG ${r.secure ? (M.dnssec.broken ? 'present, chain of trust BROKEN' : 'valid') : 'none (unsigned zone)'}`] : [])]); return; }
-      case 'curl': { if (!cu) { out([`curl: (6) Could not resolve host: ${host || '?'}`]); return; } record('con:curl', `curl ${cu.domain}`); const path = (a.find(x => x.startsWith('https://')) || '').replace(/^https:\/\/[^/]+/, '') || '/', cookie = (line.match(/session=(\w+)/) || [])[1];
+      case 'curl': { if (window.NetTun && /websocket/i.test(line) && NetTun.cmd(a, out, line)) return; if (!cu) { out([`curl: (6) Could not resolve host: ${host || '?'}`]); return; } record('con:curl', `curl ${cu.domain}`); const path = (a.find(x => x.startsWith('https://')) || '').replace(/^https:\/\/[^/]+/, '') || '/', cookie = (line.match(/session=(\w+)/) || [])[1];
         const P = popShares(Object.entries(cu.geo).sort((x, y) => y[1] - x[1])[0][0])[0], T = dnsTarget(cu);
         if (M.dnssec.broken && rnd() < .3) { out([`curl: (6) Could not resolve host: ${cu.domain} (resolver returned SERVFAIL)`]); return; }
         if (cu.dnsWrong > .5 && M.legacy !== 'proxy') { out([`*   Trying 192.0.2.14:443...`, `* connect to 192.0.2.14 port 443 failed: Connection timed out`, `curl: (28) Failed to connect to ${cu.domain} port 443 after 30001 ms`]); return; }
@@ -407,7 +410,7 @@
       case 's3': { const f = M.feeds.find(x => x.id === 'kr-s3'); record('con:s3', 's3 status'); out([`s3://area16-ingest-kestrel  Block Public Access: ${f.bpa ? 'ON' : 'OFF'}  encryption: ${f.sse}  PII: ${f.pii}`, `last change: ${M.scen === 'pii' ? 'TF-2231 (block_public_access = false) by ci-terraform 07:58' : 'none in 30 days'}`, `anonymous GETs today: ${f.pub}`]); return; }
       case 'ping': { const s = +(a[a.indexOf('-s') + 1] || 56), lost = M.mtuBlackhole && s + 28 > 1400 && !M.net.icmpFrag; record('con:ping', `ping -s ${s}`); out([`PING uploads.ingest.area16.net: ${s} data bytes, DF set`, lost ? 'Request timeout (no "fragmentation needed" received)' : s + 28 > 1400 ? `ping: local error: message too long, mtu=1400` : `${s + 8} bytes from 10.40.1.20: icmp_seq=0 ttl=62 time=2.1 ms`]); return; }
       case 'tcpdump': record('con:tcpdump', 'tcpdump'); out(['tcpdump: listening on link-kestrel', ...(M.mtuBlackhole ? ['10.40.1.1 > 10.90.3.7: ICMP 10.40.1.20 unreachable - need to frag (mtu 1400)  ← dropped by sg-ingest-link', '10.90.3.7.51522 > 10.40.1.20.443: Flags [.], length 1448 (DF)   retransmission'] : ['10.90.3.7.51522 > 10.40.1.20.443: Flags [.], length 1348'])]); return;
-      default: out([`${c0}: command not found (type help)`]);
+      default: if (window.NetTun && NetTun.cmd(a, out, line)) return; out([`${c0}: command not found (type help)`]);
     }
   }
 
@@ -430,7 +433,7 @@
   function summary() { const s = SC[M.scen], acts = M.acts, harm = acts.filter(a => a.v === 'harm').length, mins = M.t - M.started;
     let g = harm === 0 && mins <= 30 ? 'A' : harm <= 1 && mins <= 60 ? 'B' : harm <= 2 ? 'C' : 'D'; if (M.hintN >= 2 && g === 'A') g = 'B';
     return { name: s.name, root: s.root, ideal: s.ideal, acts, harm, mins, grade: g }; }
-  function start(id) { const sp = M ? M.speed : 1, run = M ? M.running : false; fresh(); M.speed = sp; M.running = run; M.scen = id || null; M.started = M.t;
+  function start(id) { const sp = M ? M.speed : 1, run = M ? M.running : false; fresh(); if (window.NetTun) NetTun.init(M); M.speed = sp; M.running = run; M.scen = id || null; M.started = M.t;
     if (id) { const s = SC[id]; if (s.chg) log('change', 'info', s.chg); s.setup(); log('pager', 'err', `PAGE: ${s.page}`); } else log('deck', 'info', 'quiet day: every customer is healthy. Change anything.');
     traffic(); out(['Area XVI network console. Type help.']); emit(); }
   function setSpeed(x) { M.speed = x; M.running = x > 0; clearInterval(timer); if (x > 0) timer = setInterval(tick, 1000 / x); emit(); }

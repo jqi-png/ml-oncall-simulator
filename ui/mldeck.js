@@ -46,6 +46,7 @@
 
   // ------------------------------------------------------------ tabs
   const TABS = [
+    ['world', 'Sun', 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'],
     ['overview', 'Overview', 'M3 12h4l3-8 4 16 3-8h4'],
     ['compute', 'Compute & fleets', 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7'],
     ['dev', 'My cluster', 'M4 5h16v10H4zM8 19h8M12 15v4M7 9l2 2-2 2M11 13h4'],
@@ -63,7 +64,7 @@
     ['sim', 'Simulate', 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6'],
     ['debug', 'Debug', 'M9 7V5a3 3 0 0 1 6 0v2M7 9h10v5a5 5 0 0 1-10 0zM4 11h3M17 11h3M4 17h3M17 17h3M12 9v10'],
     ['nb', 'Notebook', 'M6 3h10l3 3v15H6zM9 9h6M9 13h6M9 17h3M3 7h3M3 12h3M3 17h3']];
-  let root, pane, tab = 'overview', down = false, lastT = 0, fadeNext = true, view = {}, lastHtml = '';
+  let root, pane, tab = 'world', down = false, lastT = 0, fadeNext = true, view = {}, lastHtml = '';
   const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 
   function overview(M) {
@@ -387,7 +388,10 @@ replicas  = ${e.replicas} → utilisation ${M.fleet.demand.toFixed(1)} / (${e.rp
   }
   function simTab() { const A = window.MLAgents; if (!A) return '<p class="msub">Loading…</p>'; return `<div class="mlh"><h2>Simulate</h2><p>Your own scenarios: inject faults and traffic changes now or later, stack them, run scripted game days, and watch how you and the agents cope. Nothing here is graded.</p></div>${A.sim.render(kitK())}`; }
   const snapTab = M => window.MLSnapUI ? MLSnapUI.render(window.MLDeck.kit, M) : '<p class="msub">Loading…</p>';
-  const R = { overview, compute, dev: devTab, train: training, snap: snapTab, ingest, lake, feat: feats, models, hpo, llm, weights: weightsTab, agents: agentsTab, exp: expTab, sim: simTab, debug };
+  let worldP = null; const worldTab = () => '<div class="dworld" id="mworld"><p class="dwload">Loading the sun…</p></div>';
+  function mountWorld() { const host = pane.querySelector('#mworld'); if (!host || host.dataset.on) return; host.dataset.on = 1; worldP = worldP || import('../ml/world.js');
+    worldP.then(m => { if (host.isConnected) m.mount(host, { go, act: (a, arg) => { MLSim.act(a, arg); lastHtml = ''; }, badge: t => badge(MLSim.M, t) }); }).catch(e => { host.innerHTML = `<p class="dwload">The 3D sun could not start here (${String(e.message || e).replace(/</g, '&lt;')}). The other tabs work without it.</p>`; }); }
+  const R = { world: worldTab, overview, compute, dev: devTab, train: training, snap: snapTab, ingest, lake, feat: feats, models, hpo, llm, weights: weightsTab, agents: agentsTab, exp: expTab, sim: simTab, debug };
   function render(force) {
     const M = MLSim.M; if (!root || root.hidden) return;
     topbar(M);
@@ -396,7 +400,7 @@ replicas  = ${e.replicas} → utilisation ${M.fleet.demand.toFixed(1)} / (${e.rp
     if (!force && (down || (a && pane.contains(a) && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName)))) return;
     const t = performance.now(); if (!force && t - lastT < (tab === 'snap' || tab === 'hpo' ? 700 : 250)) return; lastT = t;
     const html = R[tab](M); if (html === lastHtml) return; lastHtml = html;
-    const st = pane.scrollTop, keep = window.Loops.keep(pane); pane.innerHTML = `<div class="mpi${fadeNext ? ' fade' : ''}">${html}</div>`; fadeNext = false; keep(); pane.scrollTop = st; const con = pane.querySelector('#mcon'); if (con) con.scrollTop = con.scrollHeight;
+    const st = pane.scrollTop, keep = window.Loops.keep(pane); pane.innerHTML = `<div class="mpi${fadeNext ? ' fade' : ''}">${html}</div>`; fadeNext = false; keep(); pane.scrollTop = st; pane.classList.toggle('isworld', tab === 'world'); if (tab === 'world') mountWorld(); const con = pane.querySelector('#mcon'); if (con) con.scrollTop = con.scrollHeight;
   }
   function topbar(M) {
     root.querySelector('#mlclock').textContent = MLSim.now();
