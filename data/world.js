@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
 import { rpg } from '../ui/rpg.js';
-import { NOISE, PLASMA, coronaPlane, lensFlare } from '../ui/sunfx.js';
+import { NOISE, PLASMA, coronaPlane } from '../ui/sunfx.js';
 import { texSet } from '../ui/texgen.js';
 // a procedural texture set with its own tiling
 const TSC = {}, TS = (kind, rx, ry = rx) => { const key = kind + rx + ':' + ry; if (TSC[key]) return TSC[key]; const s = texSet(kind), o = TSC[key] = {}; for (const k in s) { const t = s[k].clone(); t.repeat.set(rx, ry); t.needsUpdate = true; o[k] = t; } return o; };
@@ -137,13 +137,13 @@ function environment(scene, renderer, tex) {
       float n = fbm(vD*2.6 + vec3(0., t*.003, 0.)), n2 = fbm(vD*6. - n*1.5); c += vec3(.03,.18,.24)*pow(max(0., n2+.25), 2.)*smoothstep(-.05,.5,h)*(1.-smoothstep(.55,1.,h));
       c += vec3(.28,.08,.36)*pow(max(0., n-.02), 2.6)*1.8*smoothstep(.08,.8,h); c += vec3(.08,.42,.48)*exp(-abs(h-.03)*16.)*.4; gl_FragColor = vec4(c,1.); }` }));
   sky.renderOrder = -2; scene.add(sky); E.sky = sky;
-  // the system's star: the shared plasma photosphere with a filament corona and a lens flare (occluded by terrain)
+  // the system's star: the shared plasma photosphere with a filament corona
   const sunP = new THREE.Vector3(-120, 130, -160).normalize().multiplyScalar(1250), star = new THREE.Mesh(new THREE.SphereGeometry(42, 96, 64), new THREE.ShaderMaterial({ uniforms: { t: { value: 0 } }, fog: false,
     vertexShader: 'varying vec3 vP; varying vec3 vN; varying vec3 vV; void main(){ vP = position; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }',
     fragmentShader: `uniform float t; varying vec3 vP; varying vec3 vN; varying vec3 vV; ${NOISE} ${PLASMA} void main(){ gl_FragColor = vec4(plasma(normalize(vP), t, max(dot(vN, vV), 0.), 3.)*1.2, 1.); }` }));
   star.position.copy(sunP); scene.add(star); const scor = coronaPlane(42, { size: 3.4, amp: 1.1 }); scor.position.copy(sunP); scene.add(scor);
   const shalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: '#ff9a40', transparent: true, opacity: .45, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); shalo.scale.setScalar(42 * 9); shalo.position.copy(sunP); scene.add(shalo);
-  const lens = lensFlare(scene, { core: 420 }); lens.lf.position.copy(sunP); lens.set(.16, .4); Object.assign(E, { star, scor, lens });
+  Object.assign(E, { star, scor });
   // a ringed gas giant on the horizon
   const planet = new THREE.Mesh(new THREE.SphereGeometry(150, 96, 64), new THREE.ShaderMaterial({ uniforms: { t: { value: 0 } }, fog: false,
     vertexShader: 'varying vec3 vN; varying vec3 vP; varying vec3 vV; void main(){ vP = position; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }',
@@ -207,7 +207,7 @@ function environment(scene, renderer, tex) {
     vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'uniform float t; varying vec2 vU; void main(){ float a = pow(1.-vU.y, 2.)*(.5+.5*sin(vU.y*160.-t*6.))*.5 + pow(1.-vU.y,6.)*.6; gl_FragColor = vec4(vec3(1.,.85,.5)*a, a); }' }));
   beam.position.y = 31 + 130; scene.add(beam); E.beam = beam;
   return E; }
-function envFrame(E, dt, t, cam) { if (!E) return; E.sky.material.uniforms.t.value = t; E.star.material.uniforms.t.value = t; E.scor.material.uniforms.t.value = t; if (cam) { E.scor.quaternion.copy(cam.quaternion); E.lens.frame(cam, W.renderer.domElement.clientHeight || 900); } E.beam.material.uniforms.t.value = t; for (const r of E.rings) r.g.rotation.z += dt * r.s;
+function envFrame(E, dt, t, cam) { if (!E) return; E.sky.material.uniforms.t.value = t; E.star.material.uniforms.t.value = t; E.scor.material.uniforms.t.value = t; if (cam) { E.scor.quaternion.copy(cam.quaternion); } E.beam.material.uniforms.t.value = t; for (const r of E.rings) r.g.rotation.z += dt * r.s;
   const mp = E.mist.geometry.attributes.position; E.mist.userData.s.forEach((m, i) => { m.a += m.s * dt; mp.setXYZ(i, Math.cos(m.a) * m.r, m.y + Math.sin(t * .3 + i) * .4, Math.sin(m.a) * m.r); }); mp.needsUpdate = true;
   const fp = E.fall.geometry.attributes.position; E.fallP.forEach((p, i) => { p.k += dt * p.v; if (p.k > 1) p.k -= 1; const f = p.f, y = f.top - (f.top - f.bot) * p.k * p.k, r = f.r + .35 + p.k * .9; fp.setXYZ(i, Math.cos(f.a + p.da) * r, y, Math.sin(f.a + p.da) * r); }); fp.needsUpdate = true; }
 

@@ -12,8 +12,14 @@ import { texSet, nebulaSky } from './texgen.js';
 const BAD = '#ff3b30', WARN = '#ffb020', OFF = '#5a6270';
 const TIER = { edge: 0, path: 1, gpu: 1, live: 1, train: 2, lake: 3, model: 4, sec: 5, obs: 5, agents: 6, pm: 6 };
 let W = null, G = null, S = () => null;
+// soft additive star points with per-point size and colour (brightness is baked into the colour)
+const STAR_V = `attribute float size; attribute vec3 color; varying vec3 vC; uniform float px; void main(){ vC = color; vec4 mv = modelViewMatrix*vec4(position,1.); gl_PointSize = size*px*(320./max(1., -mv.z)); gl_Position = projectionMatrix*mv; }`;
+const STAR_F = `varying vec3 vC; void main(){ vec2 d = gl_PointCoord - .5; float r2 = dot(d, d)*4.; float a = exp(-r2*9.)*1.3 + exp(-r2*2.2)*.25; vec2 ax = abs(d); float spike = exp(-ax.x*60.)*exp(-ax.y*5.) + exp(-ax.y*60.)*exp(-ax.x*5.); a += spike*.35; if (a < .01) discard; gl_FragColor = vec4(vC*a, 1.); }`;
+function starCloud(scene, n) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3).fill(-1e5), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('size', new THREE.BufferAttribute(new Float32Array(n), 1));
+  const m = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: { px: { value: Math.min(devicePixelRatio || 1, 2) } }, vertexShader: STAR_V, fragmentShader: STAR_F, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); m.frustumCulled = false; scene.add(m); return m; }
+const TRAIL = 7;
 const isl = new Map(), nodes = new Map();
-const tmpC = new THREE.Color();
+const tmpC = new THREE.Color(), _p = new THREE.Vector3();
 
 // node meshes by cluster: shared geometry, a material per node
 const GEO = {};
@@ -41,7 +47,7 @@ function layout(CL) { const ks = Object.keys(CL), byT = {}; ks.forEach(k => (byT
 function build() {
   const CL = SysGraph.clusters, P = layout(CL);
   W = createWorld({ id: 'sworld', title: 'System world', home: { p: new THREE.Vector3(0, 260, 360), q: new THREE.Vector3(0, -10, 0) }, bg: '#04060c', fog: .0011, maxD: 900, minD: 10, spin: .25, exposure: 1.15,
-    bloom: { strength: .55, radius: .5, threshold: .62 }, find: 'Find a service, pod, GPU or rule',
+    bloom: { strength: .85, radius: .6, threshold: .55 }, find: 'Find a service, pod, GPU or rule',
     help: 'Drag to orbit · scroll to zoom · W A S D to fly · click anything to inspect it (the inspector on the right follows)',
     legend: '<span><i style="background:#ffd166"></i>healthy (cluster colour)</span><span><i style="background:#ffb020"></i>warning</span><span><i style="background:#ff3b30"></i>failing</span><span><i style="background:#fff3d6"></i>request</span><span><i style="background:#ff3b30"></i>failed request</span><span>ring = error budget left</span>',
     tip: o => `<b>${esc(o.name)}</b>${o.info ? '<br>' + esc(o.info) : ''}`, card: o => `<h4>${esc(o.name)}</h4>`,
@@ -50,14 +56,14 @@ function build() {
       ['Guards', 'Security layers (domes) and alert rules (beacons). A firing rule glows.', () => focusOf('obs')], ['Control plane', 'Agent loops and incidents.', () => focusOf('agents')]],
     onPick: h => { if (window.SysGraph) SysGraph.select(h ? h.ref.id : null); } });
   const { scene, tex } = W; scene.background = nebulaSky({ seed: 9, tintA: [120, 170, 255], tintB: [255, 120, 90] }); scene.backgroundIntensity = .5; stars(scene, tex, 1800, 800, '#cfe0ff');
-  scene.add(new THREE.HemisphereLight('#bcd8ff', '#1a1410', .9)); const key = new THREE.DirectionalLight('#ffe4c0', 2.2); key.position.set(-200, 260, 120); scene.add(key); scene.add(new THREE.AmbientLight('#ffffff', .25));
+  scene.add(new THREE.HemisphereLight('#8fb0ff', '#0a0810', .45)); const key = new THREE.DirectionalLight('#ffe4c0', 1.4); key.position.set(-200, 260, 120); scene.add(key); scene.add(new THREE.AmbientLight('#ffffff', .25));
   const rock = texSet('rock');
   const cnt = {}; try { for (const n of SysGraph.graph.N) cnt[n.cl] = (cnt[n.cl] || 0) + 1; } catch (e) { }
   for (const [k, c] of Object.entries(CL)) { const r = Math.min(46, 20 + Math.sqrt(cnt[k] || 10) * .8), g = islandGeo(r, hash(k) * 30), col = new THREE.Color(c.c);
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#6f6a66', roughness: 1, metalness: .05, map: rock.map, normalMap: rock.normalMap, roughnessMap: rock.roughnessMap, normalScale: new THREE.Vector2(1.5, 1.5) }));
+    const m = new THREE.Mesh(g, ditherMat(new THREE.MeshStandardMaterial({ color: '#2c2a2e', roughness: 1, metalness: .05, map: rock.map, normalMap: rock.normalMap, normalScale: new THREE.Vector2(1, 1) })));
     const root = new THREE.Group(); root.position.copy(P[k]); root.add(m); scene.add(root);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(r * .99, .22, 8, 160), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .8 })); rim.rotation.x = Math.PI / 2; rim.position.y = .3; root.add(rim);
-    const deck = new THREE.Mesh(new THREE.CircleGeometry(r * .93, 96), new THREE.MeshStandardMaterial({ color: '#151b24', metalness: .6, roughness: 1, normalMap: texSet('hull').normalMap, roughnessMap: texSet('hull').roughnessMap, normalScale: new THREE.Vector2(.6, .6), emissive: col, emissiveIntensity: .04 })); deck.rotation.x = -Math.PI / 2; deck.position.y = .12; root.add(deck);
+    const deck = new THREE.Mesh(new THREE.CircleGeometry(r * .93, 96), ditherMat(new THREE.MeshStandardMaterial({ color: '#151b24', metalness: .6, roughness: 1, normalMap: texSet('hull').normalMap, roughnessMap: texSet('hull').roughnessMap, normalScale: new THREE.Vector2(.6, .6), emissive: col, emissiveIntensity: .04 }), .8)); deck.rotation.x = -Math.PI / 2; deck.position.y = .12; root.add(deck);
     const gl = glow(tex, c.c, r * 3.2, .12); gl.position.y = -8; root.add(gl);
     const lab = W.label('grp', c.name, root.position.clone().add(new THREE.Vector3(0, 14, 0)), { far: 900, when: () => true });
     isl.set(k, { root, rim, col, r, lab, ph: hash(k) * 6, n: 0 }); }
@@ -65,12 +71,20 @@ function build() {
   const track = new THREE.Mesh(new THREE.TorusGeometry(250, .6, 8, 256), new THREE.MeshBasicMaterial({ color: '#27313d', transparent: true, opacity: .6 })); track.rotation.x = Math.PI / 2; track.position.y = -34; scene.add(track);
   const arcM = new THREE.MeshBasicMaterial({ color: '#58e0a0' }); W.budget = { arcM, arc: null, v: -1, y: -34 }; W.budgetLab = W.label('zone', 'error budget', new THREE.Vector3(250, -30, 0), { far: 900, when: () => true });
   // edges: one line-segments object for structure, arcs + packets for traffic
-  W.struct = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#8fb4ff', transparent: true, opacity: .07, blending: THREE.AdditiveBlending, depthWrite: false })); scene.add(W.struct);
+  W.struct = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#8fb4ff', transparent: true, opacity: .1, blending: THREE.AdditiveBlending, depthWrite: false })); scene.add(W.struct);
   W.flowL = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#ffd9a0', transparent: true, opacity: .35, blending: THREE.AdditiveBlending, depthWrite: false })); scene.add(W.flowL);
-  const PK = 2400, pp = new Float32Array(PK * 3).fill(-1e5), pc = new Float32Array(PK * 3), pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pp, 3)); pg.setAttribute('color', new THREE.BufferAttribute(pc, 3));
-  W.pk = new THREE.Points(pg, new THREE.PointsMaterial({ size: 2.4, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); W.pk.frustumCulled = false; scene.add(W.pk); W.PK = PK; W.pkt = [];
+  const PK = 2000; W.pk = starCloud(scene, PK * TRAIL); W.PK = PK; W.pkt = [];
+  W.nstar = starCloud(scene, 4000);
+  W.met = starCloud(scene, 6 * 24); W.meteors = Array.from({ length: 6 }, () => ({ on: false, next: Math.random() * 4 }));
   W.onFrame(frame);
 }
+// islands stay in the background: an ordered (Bayer) dither dissolves them with distance and toward their underside,
+// so the stars and traffic above read first and the rock is only a hint
+function ditherMat(m, k = 1) { m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
+    { vec2 q = mod(floor(gl_FragCoord.xy), 4.); int i = int(q.x) + int(q.y)*4; float b = 0.;
+      for (int j = 0; j < 16; j++) if (j == i) b = float(int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5)[j])/16.;
+      float dist = length(vViewPosition), keep = clamp(1.15 - dist/520., .18, .62)*${k.toFixed(2)};
+      if (b > keep) discard; gl_FragColor.rgb *= .75; }`); }; m.customProgramCacheKey = () => 'dither' + k; return m; }
 function focusOf(cl) { const I = isl.get(cl) || isl.values().next().value; const q = I.root.position.clone(); return { q, p: q.clone().add(new THREE.Vector3(0, 46, 70)) }; }
 
 // keep meshes in step with the graph
@@ -110,10 +124,24 @@ function frame(dt, t, now) { insets(); if (!W.sync || now - W.sync > 700) { W.sy
     o.mesh.getWorldPosition(o.lab.pos); o.lab.pos.y += 4.5 * o.mesh.scale.y;
     if (bad) o.I.worst = 'bad'; else if (warn && o.I.worst !== 'bad') o.I.worst = 'warn'; }
   for (const I of isl.values()) { I.rim.material.color.set(I.worst === 'bad' ? BAD : I.worst === 'warn' ? WARN : I.col); I.rim.material.opacity = I.worst === 'ok' ? .6 : .6 + .4 * Math.sin(t * 5); }
-  const P = W.pk.geometry.attributes.position, C = W.pk.geometry.attributes.color, v = new THREE.Vector3();
-  for (let i = 0; i < W.PK; i++) { const k = W.pkt[i]; if (!k) { P.setXYZ(i, 0, -1e5, 0); continue; } k.t += dt * k.v * speed; if (k.t >= 1) { k.t -= 1; k.bad = k.f.path && Math.random() < err * 3; }
-    k.f.curve.getPoint(k.t, v); P.setXYZ(i, v.x, v.y, v.z); if (k.bad) C.setXYZ(i, 1, .23, .19); else C.setXYZ(i, 1, .95, .84); }
-  P.needsUpdate = C.needsUpdate = true;
+  // requests as shooting stars: a bright head with a fading tail along its arc (red ones failed)
+  { const A = W.pk.geometry.attributes, P = A.position, C = A.color, Z = A.size, v = new THREE.Vector3();
+    for (let i = 0; i < W.PK; i++) { const k = W.pkt[i], b = i * TRAIL; if (!k) { for (let j = 0; j < TRAIL; j++) P.setXYZ(b + j, 0, -1e5, 0); continue; } k.t += dt * k.v * speed; if (k.t >= 1) { k.t -= 1; k.bad = k.f.path && Math.random() < err * 3; }
+      const cr = k.bad ? [1, .22, .16] : [1, .93, .8];
+      for (let j = 0; j < TRAIL; j++) { const tt = k.t - j * .012; if (tt < 0) { P.setXYZ(b + j, 0, -1e5, 0); continue; } k.f.curve.getPoint(tt, v); P.setXYZ(b + j, v.x, v.y, v.z); const f = Math.pow(1 - j / TRAIL, 1.6) * (k.bad ? 1.3 : 1); C.setXYZ(b + j, cr[0] * f, cr[1] * f, cr[2] * f); Z.setX(b + j, (j ? 1.3 : 2.4) * (1 - j / TRAIL * .6) * (k.bad ? 1.3 : 1)); } }
+    P.needsUpdate = C.needsUpdate = Z.needsUpdate = true; }
+  // every node is also a star above its mesh, twinkling; failing ones flare
+  { const A = W.nstar.geometry.attributes, P = A.position, C = A.color, Z = A.size; let i = 0;
+    for (const o of nodes.values()) { if (i >= 4000) break; o.mesh.getWorldPosition(_p); _p.y += 2.6 * o.mesh.scale.y + .6; P.setXYZ(i, _p.x, _p.y, _p.z); const c = o.mat.color, bad = o.st === 'bad', warn = o.st === 'warn', tw = .75 + .25 * Math.sin(t * (1.3 + (o.i % 7) * .37) + o.i),
+        k = (bad ? 1.6 + .8 * Math.sin(t * 6) : warn ? 1.1 : o.dense === 2 ? .45 : .8) * tw * (W.sel === o || W.hover === o ? 1.8 : 1); C.setXYZ(i, c.r * k, c.g * k, c.b * k); Z.setX(i, (o.dense === 2 ? 1.4 : 2.6) * (bad ? 1.8 : 1) * Math.max(.6, o.mesh.scale.y)); i++; }
+    for (; i < 4000; i++) P.setXYZ(i, 0, -1e5, 0); P.needsUpdate = C.needsUpdate = Z.needsUpdate = true; }
+  // meteors: real shooting stars crossing the sky now and then, more of them while something is failing
+  { const A = W.met.geometry.attributes, P = A.position, C = A.color, Z = A.size, anyBad = [...nodes.values()].some(o => o.st === 'bad');
+    W.meteors.forEach((m, k) => { const b = k * 24; if (!m.on) { m.next -= dt * (anyBad ? 2 : 1); if (m.next <= 0) { const a = Math.random() * Math.PI * 2, el = .25 + Math.random() * .5, R = 520 + Math.random() * 200;
+          m.p = new THREE.Vector3(Math.cos(a) * Math.cos(el) * R, Math.sin(el) * R, Math.sin(a) * Math.cos(el) * R); m.v = new THREE.Vector3(-Math.sin(a), -.35 - Math.random() * .3, Math.cos(a)).normalize().multiplyScalar(260 + Math.random() * 200); m.age = 0; m.life = .9 + Math.random() * .8; m.on = true; } }
+      if (!m.on) { for (let j = 0; j < 24; j++) P.setXYZ(b + j, 0, -1e5, 0); return; } m.age += dt; if (m.age > m.life) { m.on = false; m.next = 1.5 + Math.random() * 5; return; } const fade = Math.sin(m.age / m.life * Math.PI);
+      for (let j = 0; j < 24; j++) { _p.copy(m.p).addScaledVector(m.v, m.age - j * .006); P.setXYZ(b + j, _p.x, _p.y, _p.z); const f = fade * Math.pow(1 - j / 24, 1.4); C.setXYZ(b + j, .85 * f, .92 * f, f); Z.setX(b + j, 3.2 * (1 - j / 30)); } });
+    P.needsUpdate = C.needsUpdate = Z.needsUpdate = true; }
   // follow the page inspector's selection
   const f = window.SysGraph && SysGraph.focus; if (f !== W.lastF) { W.lastF = f; const o = f && nodes.get(f); if (o && W.sel !== o) W.select(o, true); else if (!f && W.sel) W.select(null); }
   const bad = [...nodes.values()].filter(o => o.st === 'bad').length, warn = [...nodes.values()].filter(o => o.st === 'warn').length;

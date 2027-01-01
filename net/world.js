@@ -8,7 +8,7 @@
  * Everything is read from NetSim.M, NetDev and NetTun on every sync. window.NetWorld = { mount }
  */
 import { THREE, createWorld, esc, hash, glow, stars } from '../ui/world3d.js';
-import { NOISE, PLASMA, coronaPlane, lensFlare } from '../ui/sunfx.js';
+import { NOISE, PLASMA, coronaPlane } from '../ui/sunfx.js';
 
 const UNI = { lan: { name: 'Office network', c: new THREE.Vector3(0, 0, 0), neb: '#2a6cff', star: '#8fd8ff' }, edge: { name: 'Edge & origins', c: new THREE.Vector3(1100, 80, -200), neb: '#ff5aa0', star: '#ffc46b' }, cust: { name: 'Customers', c: new THREE.Vector3(480, -60, -1050), neb: '#3ce0a0', star: '#c9f5ff' } };
 const OK = '#58d6c9', WARN = '#ffc46b', BAD = '#ff5a6e', OFF = '#7d8ba0';
@@ -76,11 +76,7 @@ function laneFrame(dt, run) { const v = new THREE.Vector3(), red = new THREE.Col
 
 const uniView = k => { const c = UNI[k].c; return { p: c.clone().add(k === 'edge' ? new THREE.Vector3(0, 430, 560) : new THREE.Vector3(0, 240, 330)), q: c.clone() }; };
 
-// the lens flare follows the star nearest the camera, fading with distance and when it leaves the view
-const WHITE = new THREE.Color('#ffffff'), _v = new THREE.Vector3();
-function lensNear() { if (!W.lens) W.lens = lensFlare(W.scene, { core: 300 }); let best = null, bd = 1e9; for (const S of W.sys.values()) { const d = S.root.position.distanceTo(W.camera.position); if (d < bd) { bd = d; best = S; } }
-  if (!best) { W.lens.set(0, 0); return W.lens.frame(W.camera); } _v.copy(W.camera.position).sub(best.root.position).normalize().multiplyScalar(best.sr * 1.15).add(best.root.position); W.lens.lf.position.copy(_v);
-  const k = Math.max(0, 1 - bd / 700); W.lens.set(.3 * k, .25 * k); W.lens.frame(W.camera, W.renderer ? W.renderer.domElement.clientHeight || 900 : 900); }
+const WHITE = new THREE.Color('#ffffff');
 // ------------------------------------------------------------ systems
 function mkSystem(key, uni, pos, o) { const root = new THREE.Group(); root.position.copy(pos); W.scene.add(root);
   const sr = o.r || 6, mat = new THREE.ShaderMaterial({ uniforms: { col: { value: new THREE.Color(o.col) }, t: W.tU, seed: { value: hash(key) * 50 } }, vertexShader: STAR_V, fragmentShader: STAR_F }); mat.color = mat.uniforms.col.value; const star = new THREE.Mesh(new THREE.SphereGeometry(sr, 64, 48), mat), halo = glow(W.tex, o.col, sr * 7, .6), halo2 = glow(W.tex, o.col, sr * 18, .12);
@@ -197,7 +193,6 @@ function frame(dt, t, now) { if (now - W.sync > 600) { W.sync = now; try { syncD
       P.body.getWorldPosition(P.lab.pos); P.lab.pos.y += P.body.geometry.boundingSphere ? P.body.geometry.boundingSphere.radius + 2 : 3; } }
   for (const T of W.tubes.values()) { const down = T.st === 'down', sb = T.st === 'standby'; T.mat.opacity = down ? .15 + .25 * Math.abs(Math.sin(t * 7)) : sb ? .12 : .3; T.core.material.opacity = down || sb ? .08 : .5;
     const pa = T.pkts.geometry.attributes.position, v = new THREE.Vector3(), sp = down || sb ? 0 : .12 * run; T.ph.forEach((p, i) => { T.ph[i] = (p + dt * sp * (i % 2 ? 1 : -1) + 1) % 1; T.curve.getPoint(T.ph[i], v); if (down || sb) v.set(0, -1e5, 0); pa.setXYZ(i, v.x, v.y, v.z); }); pa.needsUpdate = true; T.pkts.material.color.set(T.st === 'warn' ? WARN : '#ffffff'); }
-  lensNear();
   edgeFlow(dt, t, run); laneFrame(dt, run); W.tU.value = t; for (const gx of W.gal) gx.rotation.y += dt * .004;
   for (const S of W.sys.values()) if (S.bub) { S.bub.material.uniforms.col.value.set(S.st === 'bad' ? BAD : S.st === 'warn' ? WARN : S.col); S.bub.material.uniforms.a.value = (S.st === 'bad' ? .9 + .5 * Math.sin(t * 5) : S.st === 'warn' ? .75 : .42) * (W.sel === S || W.hover === S ? 1.6 : 1); S.belt.rotation.y += dt * .02 * run; }
   if (W.rpo) { W.rpo.torus.rotation.z += dt * .3; W.rpo.torus.material.emissive.set(W.st.rpBad ? BAD : '#6cf0ff'); W.rpo.torus.material.emissiveIntensity = W.st.rpBad ? .5 + .4 * Math.sin(t * 5) : .4; }

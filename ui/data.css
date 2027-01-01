@@ -265,4 +265,4 @@
 :is(#mldeck,#netdeck,#datadeck) .dwfi{all:unset;display:flex;gap:6px;align-items:center;font-size:11.5px;color:#cdd8e6;padding:2px 4px;border-radius:4px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 :is(#mldeck,#netdeck,#datadeck) .dwfi:hover,:is(#mldeck,#netdeck,#datadeck) .dwfi:focus-visible{background:rgba(255,255,255,.07)}
 .dwfi i{width:8px;height:8px;border-radius:50%;flex:none}.dwfi b{color:#fff;font-weight:600}
-:is(#mldeck,#netdeck,#datadeck) :is([data-wfn=layout],[data-wfn=lambda],[data-wfn=lens])[aria-pressed=true]{background:rgba(255,210,138,.2);border-color:#ffd28a;color:#fff}
+:is(#mldeck,#netdeck,#datadeck) :is([data-wfn=layout],[data-wfn=lambda])[aria-pressed=true]{background:rgba(255,210,138,.2);border-color:#ffd28a;color:#fff}
