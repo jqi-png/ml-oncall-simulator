@@ -381,6 +381,7 @@
 
   function draw(ts) {
     requestAnimationFrame(draw);
+    if (view === 'world') return;
     if (!W || !G.N.length || X.length !== G.N.length) return;
     const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts;
     if (!worker) { core.step(); ({ X, Y, Z } = core.get()); }
@@ -669,6 +670,7 @@
   }
   function setFocus(i) { focus = i; if (i >= 0) moved = 'fly'; status(); if (onSel) onSel(i >= 0 ? G.N[i].id : null); }
   function setView(v) {
+    const gx = root.closest('.gx') || root; gx.classList.toggle('wmode', v === 'world'); if (v === 'world') { for (const b of root.querySelectorAll('#gview button')) b.setAttribute('aria-pressed', b.dataset.v === v); view = v; const host = root.querySelector('#gworld'); if (host && !host.dataset.on) { host.dataset.on = 1; import('./sreworld.js').then(m => m.mount(host, () => window.__S && window.__S())); } return; }
     view = v; send({ t: 'view', v }); moved = false;
     if (v === '2d') { cam.yaw = 0; cam.pitch = 0; } else if (v === 'layers') { cam.yaw = -.6; cam.pitch = .3; } else { cam.yaw = -.5; cam.pitch = .32; }
     for (const b of root.querySelectorAll('#gview button')) b.setAttribute('aria-pressed', b.dataset.v === v);
@@ -762,5 +764,5 @@
   function select(id) { const i = id == null ? -1 : G.ix[id]; if (i == null) return false; setFocus(i); if (i >= 0) cam.k = Math.max(cam.k, 1.6); return true; }
   function setInset(px) { IR = px; }
   let LL = 0; function setInsets(o) { IL = o.l || 0; IR = o.r || 0; IT = o.t || 0; IB = o.b || 0; LL = o.ll ?? IL; RR = o.rr || 0; RB = o.rb || 0; }
-  window.SysGraph = { get cam() { return { ...cam }; }, mount, setInset, setInsets, update, build, layoutCore, clusters: CL, info, select, set onSelect(f) { onSel = f; }, get focus() { return focus >= 0 ? G.N[focus].id : null; } };
+  window.SysGraph = { get graph() { return G; }, get insets() { return { l: LL, t: IT, r: RR || IR, b: IB }; }, get cam() { return { ...cam }; }, mount, setInset, setInsets, update, build, layoutCore, clusters: CL, info, select, set onSelect(f) { onSel = f; }, get focus() { return focus >= 0 ? G.N[focus].id : null; } };
 })();

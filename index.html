@@ -292,6 +292,8 @@ header button:hover{background:#2a1d18}
 #gq{width:min(330px,100%);border-radius:6px}
 .gxc{position:relative;height:clamp(440px,60vh,700px);border-top:1px solid #2e221e;overflow:hidden}
 .gxc canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.gworld{position:absolute;inset:0;display:none}.gx.wmode .gworld{display:block}.gx.wmode .gxc>canvas,.gx.wmode .gtip,.gx.wmode #gdepth,.gx.wmode #gspin,.gx.wmode #glab,.gx.wmode #gfit,.gx.wmode #gq,.gx.wmode #gst{display:none}
+.gworld canvas{cursor:default}.gworld .dwcard{display:none}
 .gtip{position:absolute;z-index:2;max-width:320px;background:rgba(22,14,12,.95);border:1px solid #4a3a33;border-radius:8px;padding:9px 11px;font-size:13px;line-height:1.4;display:grid;gap:2px;pointer-events:none;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .gtip[hidden]{display:none}.gtip b{font-size:14px;color:#fff}.gtip .gk{color:#c9b8af}
 .gst{position:absolute;left:var(--gut);right:16px;bottom:10px;font-size:13px;color:#a8968c;pointer-events:none}
@@ -1080,13 +1082,13 @@ setTimeout(done,2600);addEventListener('pointerdown',done,{once:true});addEventL
     <div class="gxt" title="Every service, pod, GPU, rule, layer, agent and lesson. Particles are requests; red ones failed. Click anything to inspect it."><h2>System graph</h2><span class="gxsub">Every service, pod, GPU, rule, layer, agent and lesson. Particles are requests; red ones failed. Click anything to inspect it.</span></div>
     <div class="gxctl">
       <input id="gq" type="search" placeholder="Search: pod, status:bad, cluster:security" aria-label="Search the graph" autocomplete="off">
-      <div class="seg" id="gview" role="group" aria-label="Graph view"><button data-v="2d">2D</button><button data-v="3d">3D</button><button data-v="layers" aria-pressed="true" title="One floor per tier: edge traffic, serving and inference, training, data and features, security and alerting, control plane">Layers</button></div>
+      <div class="seg" id="gview" role="group" aria-label="Graph view"><button data-v="world" title="The system as a 3D world: one island per cluster, live traffic and the error budget">World</button><button data-v="2d">2D</button><button data-v="3d">3D</button><button data-v="layers" aria-pressed="true" title="One floor per tier: edge traffic, serving and inference, training, data and features, security and alerting, control plane">Layers</button></div>
       <button id="gspin" aria-pressed="true" title="Rotate slowly">Spin</button>
       <div class="seg" id="gdepth" role="group" aria-label="Focus depth in hops" title="How many hops around a selected node stay lit"><button data-d="1">1 hop</button><button data-d="2" aria-pressed="true">2</button><button data-d="3">3</button><button data-d="4">4</button></div>
       <button id="glab" aria-pressed="true" title="Labels: nearest nodes only, all, or none">Labels: near</button><button id="gfit">Fit</button>
     </div>
   </div>
-  <div class="gxc"><canvas role="img" aria-label="Force-directed graph of the simulated ML serving system"></canvas><div class="gtip" hidden></div><div class="gst" id="gst"></div><aside class="insp" id="insp" aria-label="Inspector" aria-live="polite"></aside></div>
+  <div class="gxc"><div class="gworld" id="gworld"></div><canvas role="img" aria-label="Force-directed graph of the simulated ML serving system"></canvas><div class="gtip" hidden></div><div class="gst" id="gst"></div><aside class="insp" id="insp" aria-label="Inspector" aria-live="polite"></aside></div>
 </section>
   <section class="dock" id="dock" aria-label="Console">
     <div class="dtabs" role="tablist" aria-label="Console">
@@ -1167,7 +1169,7 @@ let SIZE='small';const maxN=S=>8*S.K;
 const cap=b=>16*b**0.7, baseL=b=>35+2.2*b, memOf=p=>22+0.35*p.b+p.leak;
 const rnd=(a,b)=>a+Math.random()*(b-a);
 const clock=t=>{const m=540+t,d=Math.floor(m/1440);return (d?`+${d}d `:'')+String(Math.floor(m%1440/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
-let S;
+let S;window.__S=()=>S;
 
 function log(S,src,lvl,msg){if(S.K>1&&S.dom&&/gpu-node-\d/.test(msg))msg=msg.replace(/gpu-node-(\d)/g,(a,d)=>{const D=S.dom[d-1];return D&&D.length?S.nodes[D[Math.floor(Math.random()*D.length)]].id:a;});S.log.push({t:S.t,src,lvl,msg});if(S.log.length>400)S.log.shift();}
 function pname(S){S.seq++;return 'score-'+((S.seq*2654435761)>>>0).toString(36).slice(-5);}

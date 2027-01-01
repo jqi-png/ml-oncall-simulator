@@ -48,7 +48,7 @@ export function coronaPlane(radius, { size = 3.2, c1 = '#ffb347', c2 = '#ff4a0a'
 
 // ---------------------------------------------------------------- optical lens flare
 const texCache = {};
-function flareTex(kind) { if (texCache[kind]) return texCache[kind]; const n = 256, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), h = n / 2;
+function flareTex(kind) { if (texCache[kind]) return texCache[kind]; const n = 128, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), h = n / 2;
   if (kind === 'core') { const r = g.createRadialGradient(h, h, 0, h, h, h); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.06, 'rgba(255,244,220,.85)'); r.addColorStop(.25, 'rgba(255,190,110,.22)'); r.addColorStop(1, 'rgba(255,140,60,0)'); g.fillStyle = r; g.fillRect(0, 0, n, n);
     g.globalCompositeOperation = 'lighter'; for (let i = 0; i < 12; i++) { const L = i % 3 ? h * .5 : h; g.save(); g.translate(h, h); g.rotate(i / 12 * Math.PI); const l = g.createLinearGradient(-L, 0, L, 0); l.addColorStop(0, 'rgba(255,230,190,0)'); l.addColorStop(.5, `rgba(255,240,210,${i % 3 ? .3 : .65})`); l.addColorStop(1, 'rgba(255,230,190,0)'); g.fillStyle = l; g.fillRect(-L, -1.1, 2 * L, 2.2); g.restore(); } }
   if (kind === 'hex') { g.translate(h, h); g.beginPath(); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + Math.PI / 6; g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * h * .9, Math.sin(a) * h * .9); } g.closePath(); const r = g.createRadialGradient(0, 0, 0, 0, 0, h); r.addColorStop(0, 'rgba(255,255,255,.25)'); r.addColorStop(.8, 'rgba(255,255,255,.5)'); r.addColorStop(1, 'rgba(255,255,255,.1)'); g.fillStyle = r; g.fill(); }
@@ -59,15 +59,17 @@ function flareTex(kind) { if (texCache[kind]) return texCache[kind]; const n = 2
 // A lens flare made of screen-space sprites (starburst core, halo, hexagonal aperture ghosts, a rainbow ring) laid
 // along the line from the source through the screen centre. Own implementation: three's Lensflare occlusion readback
 // misbehaves under the bloom composer. lf.position is the source; call frame(camera) every frame; set(ghosts, core).
-export function lensFlare(scene, { color = '#ffe2b0', core = 520 } = {}) {
+export function lensFlare(scene, { color = '#ffe2b0', core = 520, gain = .45 } = {}) {
   const lf = new THREE.Object3D(), grp = new THREE.Group(), els = []; scene.add(lf, grp); grp.renderOrder = 999; let gs = 1, cs = 1;
   const add = (k, size, dist, col) => { const m = new THREE.SpriteMaterial({ map: flareTex(k), color: col, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false, fog: false });
     const sp = new THREE.Sprite(m); sp.renderOrder = 999; sp.frustumCulled = false; grp.add(sp); els.push({ sp, size, dist, base: new THREE.Color(col) }); };
-  add('core', core, 0, color); add('soft', core * .25, 0, '#a09080'); add('hex', 60, .22, '#4f7fd0'); add('hex', 110, .38, '#d08a4a'); add('soft', 50, .5, '#5fd0a0'); add('ring', 420, .62, '#5a5a5a'); add('hex', 160, .74, '#9a6ad0'); add('hex', 80, .88, '#5fc0d8'); add('soft', 120, 1, '#d0a060');
-  const v = new THREE.Vector3(), q = new THREE.Vector3();
+  // kept subtle and cheap: a soft starburst and two faint ghosts
+  add('core', core * .6, 0, color); add('hex', 70, .4, '#3a5a90'); add('soft', 90, .85, '#806040');
+  // placement happens at render time (onBeforeRender), against the camera actually used, so it never lags a frame
+  const v = new THREE.Vector3(), q = new THREE.Vector3(); let hp = 900, edge = 1;
+  els.forEach((e, i) => { e.sp.onBeforeRender = (r, sc, cam) => { v.copy(lf.position).project(cam); const k = 1 - 2 * e.dist; q.set(v.x * k, v.y * k, -.5).unproject(cam); e.sp.position.copy(q); e.sp.scale.setScalar(e.size / hp * 2); e.sp.updateMatrixWorld(); }; });
   return { lf, set(g, c = 1) { gs = g; cs = c; },
-    frame(camera, hpx = 900, occluded = false) { v.copy(lf.position).project(camera); const off = v.z > 1 || Math.abs(v.x) > 1.3 || Math.abs(v.y) > 1.3 || occluded;
-      grp.visible = !off && (gs > .01 || cs > .01); if (!grp.visible) return; const edge = Math.max(0, 1 - Math.max(Math.abs(v.x), Math.abs(v.y)) / 1.3);
-      els.forEach((e, i) => { const k = 1 - 2 * e.dist; q.set(v.x * k, v.y * k, -.5).unproject(camera); e.sp.position.copy(q); e.sp.scale.setScalar(e.size / hpx * 2);
-        e.sp.material.color.copy(e.base).multiplyScalar((i < 2 ? cs : gs) * edge); }); } };
+    frame(camera, hpx = 900, occluded = false) { hp = hpx; if (gs <= .01 && cs <= .01) { grp.visible = false; return; } v.copy(lf.position).project(camera); const off = v.z > 1 || Math.abs(v.x) > 1.3 || Math.abs(v.y) > 1.3 || occluded;
+      grp.visible = !off; if (off) return; edge = Math.max(0, 1 - Math.max(Math.abs(v.x), Math.abs(v.y)) / 1.3);
+      els.forEach((e, i) => e.sp.material.color.copy(e.base).multiplyScalar((i < 1 ? cs : gs) * edge * gain)); } };
 }
