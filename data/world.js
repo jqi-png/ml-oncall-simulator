@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
+import { rpg } from '../ui/rpg.js';
 
 const COL = { ok: '#58d6c9', degraded: '#ffc46b', drift: '#ffc46b', paused: '#7d8ba0', failing: '#ff6b7f', quota: '#ff6b7f', warn: '#ffc46b', bad: '#ff6b7f' };
 const ZONE = { bronze: { r: 30, y: 1.5, col: '#c98a54', label: 'Bronze · raw, per source' }, silver: { r: 18.5, y: 4.5, col: '#b9cbe0', label: 'Silver · one model per kind' }, gold: { r: 7.5, y: 7.5, col: '#f2c75c', label: 'Gold · business tables' } };
@@ -53,6 +54,13 @@ function build() {
     const rim = new THREE.Mesh(new THREE.TorusGeometry(r + .05, .12, 8, 160), new THREE.MeshBasicMaterial({ color: ZONE[z].col, transparent: true, opacity: .85 })); rim.rotation.x = Math.PI / 2; rim.position.y = y0 + h + .02; scene.add(rim); terr[z] = { m, rim }; });
   const pickable = [], labels = document.createElement('div'); labels.className = 'dwl';
   W = { renderer, scene, camera, controls, tex, water, core, pickable, labels, src: new Map(), tab: new Map(), drones: new Map(), streams: [], links: [], key: '', t0: performance.now(), last: 0, sync: 0, fly: null, tour: null, hover: null, sel: null, showLabels: true, keys: {}, gl: {} };
+  W.game = rpg({ deck: 'data', noun: 'Lakewalker', hue: '#8fd8ff', size: 1.1, reach: 10, scaleRef: 60, scene, camera, controls, get container() { return W.container; },
+    sim: () => ({ M: G().M, SC: G().SC, hint: () => window.DataSim.hint && window.DataSim.hint() }), clamp: p => { p.y = Math.max(p.y, 3); return p; },
+    inspect: o => select({ kind: o.kind, id: o.id }, true), selected: () => W.sel, focusPos: () => W.sel ? (W.sel.kind === 'src' ? W.sel.pos.clone().setY(W.sel.top) : W.sel.kind === 'tab' ? W.sel.pos.clone().setY(W.sel.pos.y + W.sel.h) : W.sel.g.position.clone()) : null,
+    objects: () => [...[...W.src.values()].map(o => ({ key: 'src:' + o.id, name: o.s.name.split(' · ')[0], pos: o.pos.clone().setY(o.top), hot: !!(o.bad || o.warn), o })), ...[...W.tab.values()].map(o => ({ key: 'tab:' + o.id, name: o.id, pos: o.pos.clone().setY(o.pos.y + o.h), hot: o.st !== 'ok', o })), ...[...W.drones.values()].map(d => ({ key: 'agent:' + d.id, name: d.a.name, pos: d.g.position.clone(), hot: false, o: d }))],
+    scan: o => { if (o.kind === 'src') { const s = o.s, last = s.last || {}; return { title: s.name, clue: `${s.name.split(' · ')[0]}: ${o.st}${last.missing && last.missing.length ? ', missing ' + last.missing.join(', ') : ''}`, lines: [`status ${o.st}   conformance ${Math.round((s.conf ?? 1) * 1000) / 10}%   quarantined ${s.quarantine || 0}`, `${s.mode} · ${s.fmt} · ${s.rate.toLocaleString('en-US')} rec/min`, ...(last.missing && last.missing.length ? ['✗ mapped fields missing from payloads: ' + last.missing.join(', ')] : []), ...(last.errs || last.errors || []).slice(0, 4).map(e => '✗ ' + (e.msg || e)), ...Object.entries(s.cfg || {}).filter(([, v]) => v != null).map(([k, v]) => `  cfg.${k} = ${Array.isArray(v) ? v.join('/') : v}`)].slice(0, 14) }; }
+      if (o.kind === 'tab') { const t = o.t, is = issuesOf(t); return { title: t.id, clue: `${t.id}: ${is.join(', ') || 'healthy'}`, lines: [`${t.zone}   ${big(t.rows)} rows   ${big(t.files)} files${t.small ? ` (${Math.round(t.small * 100)}% small)` : ''}`, `duplicates ${big(t.dupes || 0)}   PII rows ${big(t.pii || 0)}   freshness ${Math.round(t.fresh || 0)} min`, is.length ? '✗ ' + is.join(', ') : '✓ healthy', 'sources: ' + (t.src || []).join(', ')] }; }
+      return { title: o.a.name, lines: [o.a.does || '', 'now: ' + (o.a.now || 'watching'), `${o.a.n.prop} proposed · ${o.a.n.applied} applied · ${o.a.n.ok} verified`] }; } });
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(); let down = null;
   const el = renderer.domElement; el.tabIndex = 0; el.setAttribute('aria-label', 'Data world: drag to orbit, scroll to zoom, click an object to inspect it');
   el.addEventListener('pointermove', e => { const r = el.getBoundingClientRect(); mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); W.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, dirty: true }; });
@@ -60,7 +68,7 @@ function build() {
   el.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; stopTour(); W.fly = null; });
   el.addEventListener('pointerup', e => { if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return; ray.setFromCamera(mouse, camera); const h = ray.intersectObjects(pickable, false)[0]; select(h ? h.object.userData.ref : null, true); });
   controls.addEventListener('start', () => { controls.autoRotate = false; });
-  addEventListener('keydown', e => { if (!W.container || !W.container.isConnected || /INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return; const k = e.key.toLowerCase(); if ('wasdqe'.includes(k) || k.startsWith('arrow')) { W.keys[k] = true; controls.autoRotate = false; stopTour(); e.preventDefault(); } if (k === 'escape') select(null); });
+  addEventListener('keydown', e => { if (!W.container || !W.container.isConnected || !W.container.offsetParent || /INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return; const k = e.key.toLowerCase(); if ('wasd'.includes(k) || k.startsWith('arrow')) { W.keys[k] = true; controls.autoRotate = false; stopTour(); e.preventDefault(); } if (k === 'escape') select(null); });
   addEventListener('keyup', e => { W.keys[e.key.toLowerCase()] = false; });
   W.pick = () => { if (!W.mouse || !W.mouse.dirty) return; W.mouse.dirty = false; ray.setFromCamera(mouse, camera); const h = ray.intersectObjects(pickable, false)[0]; setHover(h ? h.object.userData.ref : null); };
 }
@@ -190,7 +198,7 @@ function frame() {
     if (W.keys.q) c.rotateLeft?.(dt); if (W.keys.e) c.rotateLeft?.(-dt); }
   if (W.tour) tourStep(now);
   if (W.fly) { const f = W.fly, k = Math.min(1, (now - f.t0) / f.dur), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; cam.position.lerpVectors(f.p0, f.p1, e); c.target.lerpVectors(f.q0, f.q1, e); if (k >= 1) W.fly = null; }
-  c.update(); W.pick(); W.renderer.render(W.scene, cam); placeLabels();
+  c.update(); if (W.game) W.game.frame(dt); W.pick(); W.renderer.render(W.scene, cam); placeLabels();
 }
 function placeLabels() {
   const w = W.container.clientWidth, h = W.container.clientHeight, v = new THREE.Vector3(), cam = W.camera, dist = cam.position.distanceTo(W.controls.target);
@@ -248,7 +256,7 @@ export function mount(container) {
   if (!W) build();
   W.container = container; container.replaceChildren();
   const ui = document.createElement('div'); ui.className = 'dwui';
-  ui.innerHTML = `<div class="dwhud"><div class="dwt"><b>Data world</b><span class="dwst"></span></div><div class="dwb"><button type="button" class="sm" data-wui="overview">Overview</button><button type="button" class="sm" data-wui="tour">Tour</button><button type="button" class="sm mtog" data-wui="labels" aria-pressed="true"><i></i>Labels</button><input type="search" class="dwq" list="dwlist" placeholder="Find a source or table" aria-label="Find a source or table"><datalist id="dwlist"></datalist></div><p class="dwh">Drag to orbit · scroll or pinch to zoom · right-drag or W A S D to move · click anything to inspect</p></div>
+  ui.innerHTML = `<div class="dwhud"><div class="dwt"><b>Data world</b><span class="dwst"></span></div><div class="dwb"><button type="button" class="sm" data-wui="overview">Overview</button><button type="button" class="sm" data-wui="tour">Tour</button><button type="button" class="sm mtog" data-wui="labels" aria-pressed="true"><i></i>Labels</button><input type="search" class="dwq" list="dwlist" placeholder="Find a source or table" aria-label="Find a source or table"><datalist id="dwlist"></datalist></div><p class="dwh">Drag to orbit · scroll or pinch to zoom · W A S D to fly your ship · E inspect · F scan · click anything to inspect</p></div>
     <div class="dwtour" hidden></div><aside class="dwcard" hidden></aside><div class="dwtip" hidden></div>
     <div class="dwleg"><span><i style="background:${COL.ok}"></i>healthy</span><span><i style="background:${COL.warn}"></i>degraded</span><span><i style="background:${COL.bad}"></i>failing</span><span><i style="background:${COL.paused}"></i>paused</span><span class="dwlp"><i class="p" style="background:${COL.ok}"></i>conforming record <i class="p" style="background:${COL.bad}"></i>failing record</span></div>`;
   container.append(W.renderer.domElement, W.labels, ui);
@@ -260,7 +268,7 @@ export function mount(container) {
     const a = b.dataset.wui; if (a === 'close') select(null); if (a === 'overview') overview(); if (a === 'tour') startTour(); if (a === 'tourstop') stopTour(); if (a === 'labels') { W.showLabels = !W.showLabels; b.setAttribute('aria-pressed', W.showLabels); } });
   const rs = () => { const w = container.clientWidth, h = container.clientHeight; if (!w || !h) return; W.renderer.setSize(w, h, false); W.renderer.domElement.style.width = w + 'px'; W.renderer.domElement.style.height = h + 'px'; W.camera.aspect = w / h; W.camera.updateProjectionMatrix(); };
   if (W.ro) W.ro.disconnect(); W.ro = new ResizeObserver(rs); W.ro.observe(container); rs();
-  W.key = ''; W.sync = 0; W.last = performance.now(); if (W.sel) card(); if (!W.raf) W.raf = requestAnimationFrame(frame);
+  if (W.game) W.game.mount(ui); W.key = ''; W.sync = 0; W.last = performance.now(); if (W.sel) card(); if (!W.raf) W.raf = requestAnimationFrame(frame);
 }
 export const api = { select: (kind, id) => W && select({ kind, id }, true), overview: () => W && overview(), get state() { return W && { src: W.src.size, tab: W.tab.size, drones: W.drones.size, sel: W.sel && W.sel.id, hover: W.hover && W.hover.id, cam: W.camera.position.toArray().map(v => +v.toFixed(1)) }; } };
 window.DataWorld = { mount, ...api };

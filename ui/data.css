@@ -229,3 +229,35 @@
 .dwrow dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:12px}.dwrow dt{color:#a99a8e}.dwrow dd{margin:0}
 .dwtbl{width:100%;border-collapse:collapse;margin:4px 0 10px;font-size:12px}.dwtbl td{padding:2px 4px;border-bottom:1px solid rgba(255,255,255,.06)}.dwtbl td:nth-child(n+2){text-align:right;font-variant-numeric:tabular-nums}
 @media (max-width:640px){.dwpanel{bottom:auto;top:92px;width:auto;right:12px;padding:8px}.dwrow{display:none}}
+/* RPG layer (ui/rpg.js) */
+.rpg{position:absolute;inset:0;pointer-events:none;font-family:"Instrument Sans",system-ui,sans-serif}
+.rpg>*{pointer-events:auto}
+.rq{position:absolute;left:12px;top:100px;width:min(290px,calc(100% - 24px));background:linear-gradient(180deg,rgba(28,20,6,.86),rgba(10,8,4,.86));border:1px solid rgba(255,210,138,.4);border-radius:10px;padding:9px 12px;color:#f3e6cf;font-size:13px;box-shadow:0 8px 30px rgba(0,0,0,.4)}
+.rqh{display:flex;align-items:center;gap:8px}.rqh b{flex:1;font-size:12.5px;letter-spacing:.06em;color:#ffd28a;text-transform:uppercase}
+:is(#mldeck,#netdeck,#datadeck) .rq .rqf{all:unset;cursor:pointer;width:22px;height:22px;display:grid;place-items:center;border-radius:5px;color:#ffd28a;font-weight:700}
+.rq ul{list-style:none;margin:7px 0 4px;padding:0;display:grid;gap:3px}.rq li.done{color:#9fe8b5;text-decoration:line-through;text-decoration-color:rgba(159,232,181,.5)}
+.rq p{margin:6px 0;font-size:12.5px;color:#d9ccb4}.rq .rbad{color:#ff9aa6}.rq .sm{margin-top:4px}
+.rxp{position:absolute;right:12px;bottom:12px;width:250px;background:rgba(6,10,20,.82);border:1px solid rgba(143,216,255,.25);border-radius:9px;padding:7px 10px;display:grid;grid-template-columns:auto 1fr;gap:2px 8px;align-items:center;color:#d9e6f5;font-size:12px;pointer-events:none}
+.rxp b{font-size:15px;color:#ffd28a}.rxp span{color:#cfe6ff}.rxp i{grid-column:1/-1;height:6px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}.rxp u{display:block;height:100%;background:linear-gradient(90deg,#ffb347,#ffe08a);transition:width .6s}
+.rxp em{grid-column:1/-1;font-style:normal;color:#8fa6c4;font-size:11px}
+.rprompt{position:absolute;left:0;top:0;background:rgba(5,12,24,.9);border:1px solid rgba(255,210,138,.5);border-radius:8px;padding:6px 9px;font-size:12.5px;color:#fff;display:flex;flex-direction:column;gap:4px;white-space:nowrap}
+:is(#mldeck,#netdeck,#datadeck) .rprompt button{all:unset;cursor:pointer;margin-right:10px;color:#ffe08a;font-size:12px}
+.rprompt kbd{display:inline-block;min-width:16px;text-align:center;border:1px solid #ffe08a;border-radius:4px;padding:0 4px;margin-right:4px;font:700 11px/16px ui-monospace,monospace}
+.rmarks{position:absolute;inset:0;pointer-events:none}
+:is(#mldeck,#netdeck,#datadeck) .rmk{all:unset;position:absolute;left:0;top:0;pointer-events:auto;cursor:pointer;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle,#ffe08a,#ff9a3c);color:#2a1400;font:900 15px/1 system-ui;box-shadow:0 0 14px #ffb347;animation:rbob 1.2s ease-in-out infinite}
+:is(#mldeck,#netdeck,#datadeck) .rmk.off{width:22px;height:22px;border-radius:4px;clip-path:polygon(0 0,100% 50%,0 100%,25% 50%);animation:none;background:#ffb347}
+.rmk.off i{display:none}
+@keyframes rbob{50%{margin-top:-5px}}
+.rfloats{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.rfl{position:absolute;transform:translate(-50%,-50%);font:800 14px/1 "Instrument Sans",system-ui;color:#fff;text-shadow:0 0 6px #000,0 1px 2px #000;white-space:nowrap;animation:rup 1.9s ease-out forwards}
+.rfl.good{color:#9fffc2}.rfl.bad{color:#ff8d9b}
+@keyframes rup{0%{opacity:0;margin-top:0}12%{opacity:1}100%{opacity:0;margin-top:-70px}}
+.rscan{position:absolute;left:50%;bottom:60px;transform:translateX(-50%);width:min(560px,calc(100% - 24px));background:rgba(2,10,8,.92);border:1px solid rgba(120,255,190,.35);border-radius:9px;padding:8px 12px;color:#aef5cf;box-shadow:0 0 30px rgba(60,255,160,.12)}
+.rsh{display:flex;justify-content:space-between;align-items:center}.rsh b{font-size:11.5px;letter-spacing:.1em;color:#6dffb0}
+:is(#mldeck,#netdeck,#datadeck) .rscan .dwx{all:unset;cursor:pointer;width:24px;height:24px;display:grid;place-items:center;color:#6dffb0;font-size:18px;border-radius:5px}
+.rscan pre{margin:6px 0 0;max-height:190px;overflow:auto;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;color:#c9ffe2}
+.rtoast{position:absolute;left:50%;top:86px;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
+.rt{background:rgba(10,8,4,.9);border:1px solid rgba(255,210,138,.5);color:#ffe8c2;padding:7px 14px;border-radius:999px;font-size:13px;font-weight:600;max-width:min(560px,90vw);text-align:center;transition:opacity .5s,transform .5s}
+.rt.lvl{border-color:#ffe08a;color:#fff;font-size:15px;box-shadow:0 0 24px rgba(255,200,100,.4)}.rt.clue{border-color:rgba(120,255,190,.5);color:#c9ffe2}.rt.out{opacity:0;transform:translateY(-8px)}
+@media (prefers-reduced-motion:reduce){.rmk{animation:none}.rfl{animation-duration:.01s}}
+@media (max-width:640px){.rq{top:auto;bottom:62px;width:auto;right:12px}.rxp{width:170px;bottom:10px}.rscan{bottom:auto;top:96px}}
