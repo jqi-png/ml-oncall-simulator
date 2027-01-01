@@ -3,14 +3,16 @@
  * Built on the ML deck's kit (charts, cards, controls); state lives in window.NetSim.
  */
 (() => {
-  let K, root, pane, tab = 'overview', view = { cust: 'northwind', zone: 'helios-pay.example', feed: 'nw-sftp' }, lastHtml = '', lastT = 0, fadeNext = true, down = false, started = false, prevSpeed = 1;
+  let K, root, pane, tab = 'world', view = { cust: 'northwind', zone: 'helios-pay.example', feed: 'nw-sftp' }, lastHtml = '', lastT = 0, fadeNext = true, down = false, started = false, prevSpeed = 1;
   const S = () => window.NetSim, CUSTC = { northwind: '#6cf0ff', helios: '#9b8cff', kestrel: '#7ee0a1', orbital: '#ffc46b', marlow: '#ff9bd2', quanta: '#58d6c9' };
   const TABS = [
+    ['world', 'Universe', 'M12 12m-2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0M12 12m-6 0a6 3 0 1 0 12 0 6 3 0 1 0-12 0M19 5h.01M5 19h.01M20 17h.01'],
     ['overview', 'Overview', 'M3 12h4l3-8 4 16 3-8h4'],
     ['cust', 'Customers & CDNs', 'M4 20v-2a5 5 0 0 1 5-5h0a5 5 0 0 1 5 5v2M9 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 11a2.5 2.5 0 1 0 0-5M20 20v-1.5a4 4 0 0 0-3-3.9'],
     ['edge', 'Edge & BGP', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18'],
     ['dns', 'DNS', 'M4 6h16M4 12h16M4 18h10M18 16l2 2-2 2'],
     ['sec', 'Security', 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4'],
+    ['tun', 'Tunnels & proxy', 'M3 12c3-5 15-5 18 0M3 12c3 5 15 5 18 0M7 12h10M17 9l3 3-3 3'],
     ['ingest', 'Customer data', 'M4 6h10M4 12h16M4 18h7m9-12-3 3 3 3'],
     ['net', 'Network', 'M5 5h4v4H5zM15 5h4v4h-4zM10 15h4v4h-4zM7 9v3h10V9M12 12v3'],
     ['deploy', 'Deploy', 'M12 3v12M7 10l5 5 5-5M4 15v4h16v-4'],
@@ -147,7 +149,20 @@
   const deployTab = () => window.NetDeploy ? NetDeploy.render(K) : '<p class="msub">Loading…</p>';
   const agentsTab = () => window.NetAgents ? `<div class="mlh"><h2>Agent loops</h2><p>Eight agents watch the edge, DNS, certificates, customer feeds and, on the routers and switches, the configs (config steward) and reachability (network doctor). <b>advise</b> proposes a change and waits for you; <b>auto</b> applies it, verifies it a few minutes later and undoes it if it did not help. Edge-wide moves (global under-attack mode, the global TLS default, purge-all, null routes) are never automated.</p></div>${NetAgents.loops.render(K)}` : '<p class="msub">Loading…</p>';
   const simTab = () => window.NetAgents ? `<div class="mlh"><h2>Simulate</h2><p>Your own scenarios: floods, surges, POP and origin failures, certificate and TLS drift, plus every known fault. Inject them now or later, stack them, or run a game day. Nothing here is graded.</p></div>${NetAgents.sim.render(K)}` : '<p class="msub">Loading…</p>';
-  const R = { overview, cust: customers, edge, dns, sec: security, ingest, net: network, deploy: deployTab, agents: agentsTab, sim: simTab, con: consoleTab };
+  function tunTab(M) { if (!window.NetTun || !M.tun) return '<p class="msub">Loading…</p>';
+    const tun = K.tbl(['Tunnel', 'Protocol', 'State', 'Endpoints', 'Inner network', 'Overhead → MTU', 'Carries', ''], M.tun.map(t => `<tr class="${t.st === 'down' ? 'hot' : ''}"><td><b>${K.esc(t.id)}</b><div class="msub">${K.esc(t.peer)}</div></td><td>${K.esc(t.proto)}<div class="msub">${K.esc(t.mode)}</div></td><td>${st(t.st)}${t.bypass ? ' ' + K.chip('bypassed', 'r') : ''}${t.why ? `<div class="msub tr">${K.esc(t.why)}</div>` : t.proto === 'WireGuard' && t.hs != null && t.st === 'up' ? `<div class="msub">handshake ${t.hs}s ago</div>` : ''}</td>
+      <td><code>${K.esc(t.a)}</code><br><code>${K.esc(t.b)}</code></td><td><code>${K.esc(t.inner)}</code><div class="msub">${K.esc(t.cipher)}</div></td><td>${t.overhead} B → ${NetTun.mtu(t)}</td><td class="msub">${K.esc(t.use)}</td>
+      <td><div class="mrow">${t.feed ? K.sel('vpn:proposal', M.feeds.find(f => f.id === t.feed).proposal, [['g14', 'accept AES-CBC / DH14'], ['g20', 'accept AES-GCM / DH20'], ['both', 'offer both']], 'IKE proposal') : ''}${t.id === 'gre-scrub' ? K.btn('tun:scrub', M.scrub ? 'Stop diverting' : 'Divert to scrubbing', { cls: 'sm' + (M.scrub ? ' pri' : '') }) : K.btn('tun:restart:' + t.id, 'Restart', { cls: 'sm' })}${t.key ? K.btn('tun:pushkey:' + t.id, 'Push our key to peer', { cls: 'sm', dis: t.peerHas === t.key }) + K.btn('tun:rollback:' + t.id, 'Roll back key', { cls: 'sm', dis: !t.prevKey }) : ''}${t.keepalive ? K.sel('tun:keepalive:' + t.id, String(t.keepalive), [['10', '10 s'], ['25', '25 s'], ['60', '60 s']], 'Keepalive') : ''}${t.id === 'wg-eu' || t.feed ? K.btn('tun:bypass:' + t.id, t.bypass ? 'Remove bypass' : 'Bypass over internet', { cls: 'sm', title: 'Send the traffic unencrypted over the public internet' }) : ''}</div></td></tr>`), { cls: 'tight' });
+    const P = M.rp, rt = K.tbl(['Host', 'Path', 'Upstream', 'Host header', 'Client IP', 'WebSocket', 'Read timeout', ''], P.routes.map(r => { const bad = (r.path === '/ws' && !r.ws) || !r.xff || r.host_ !== 'preserve'; return `<tr class="${bad ? 'hot' : ''}"><td><code>${K.esc(r.host)}</code></td><td><code>${K.esc(r.path)}</code></td><td>${K.esc(r.up)}</td>
+      <td>${K.sel('rp:host:' + r.id, r.host_, [['preserve', 'client host'], ['upstream', 'upstream name']], 'Host header')}</td><td>${K.tog('rp:xff:' + r.id, r.xff, 'X-Forwarded-For')}</td><td>${K.tog('rp:ws:' + r.id, r.ws, 'Upgrade')}</td><td>${K.sel('rp:timeout:' + r.id, String(r.timeout), [['5', '5 s'], ['30', '30 s'], ['60', '60 s'], ['3600', '1 h']], 'Timeout')}</td>
+      <td>${K.btn('rp:bypass:' + r.id, P.bypass[r.id] ? 'Back behind proxy' : 'Bypass proxy', { cls: 'sm', title: 'Point DNS straight at the origin, skipping the proxy and the WAF' })}</td></tr>`; }), { cls: 'tight' });
+    return `<div class="mlh"><h2>Tunnels & reverse proxy</h2><p>Encrypted tunnels join our sites, origins, the scrubbing centre and the on-call laptops; ${K.esc(P.name)} (${P.nodes} nodes, ${K.esc(P.ver)}) ${K.esc(P.tls)} and routes every customer's requests to an upstream pool.</p></div>
+      ${K.card('Tunnels', tun, { sub: 'Encapsulation costs bytes: the MTU inside a tunnel is 1,500 minus the overhead, which is why MSS clamping and ICMP "fragmentation needed" matter. Console: wg show, tunnels, ike-log marlow.' })}
+      ${K.card('Reverse proxy routes', rt + `<div class="mrow">${K.btn('rp:reload', 'Reload config', { cls: 'sm' })}${uib('go:con', 'Console: proxy routes · proxy-log <customer>', { cls: 'sm' })}</div>`, { sub: 'A reverse proxy terminates the client connection and opens its own to the upstream. Hop-by-hop headers (Upgrade, Connection) are dropped unless a route forwards them, and the upstream only sees the client\'s IP if the proxy passes it on in X-Forwarded-For.' })}`; }
+  let worldP = null; const worldTab = () => '<div class="dworld" id="nworld"><p class="dwload">Loading the universes…</p></div>';
+  function mountWorld() { const host = pane.querySelector('#nworld'); if (!host || host.dataset.on) return; host.dataset.on = 1; worldP = worldP || import('./world.js');
+    worldP.then(m => { if (host.isConnected) m.mount(host, { go, act: (a, arg) => { S().act(a, arg); lastHtml = ''; } }); }).catch(e => { host.innerHTML = `<p class="dwload">The 3D universes could not start here (${K.esc(e.message || String(e))}). The other tabs work without it.</p>`; }); }
+  const R = { world: worldTab, tun: tunTab, overview, cust: customers, edge, dns, sec: security, ingest, net: network, deploy: deployTab, agents: agentsTab, sim: simTab, con: consoleTab };
   function badge(M, t) {
     if (t === 'cust') return M.cust.some(c => c.live.ok < .97);
     if (t === 'edge') return M.pops.some(p => !p.announce || p.util > 1) || M.origins.some(o => !o.up || o.util > 1);
@@ -156,6 +171,7 @@
     if (t === 'ingest') return M.feeds.some(f => f.st === 'failing');
     if (t === 'net') return M.feeds.find(f => f.id === 'kr-link').st === 'failing' || !!(window.NetUI && NetUI.badge());
     if (t === 'agents') return !!(window.NetAgents && NetAgents.loops.waiting());
+    if (t === 'tun') return !!(M.tun && (M.tun.some(x => x.st === 'down') || M.rp.routes.some(r => (r.path === '/ws' && !r.ws) || !r.xff || r.host_ !== 'preserve')));
     if (t === 'deploy') return !!(window.NetDeploy && NetDeploy.D.rollouts.some(r => r.st === 'halted' || r.st === 'paused'));
     return false;
   }
@@ -174,7 +190,7 @@
     const a = document.activeElement; if (!force && (down || (a && pane.contains(a) && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName)))) return;
     const t = performance.now(); if (!force && t - lastT < 250) return; lastT = t;
     const html = R[tab](M); if (html === lastHtml) return; lastHtml = html;
-    const sc = pane.scrollTop, keep = window.Loops ? Loops.keep(pane) : () => {}; pane.innerHTML = `<div class="mpi${fadeNext ? ' fade' : ''}">${html}</div>`; fadeNext = false; keep(); pane.scrollTop = sc;
+    const sc = pane.scrollTop, keep = window.Loops ? Loops.keep(pane) : () => {}; pane.innerHTML = `<div class="mpi${fadeNext ? ' fade' : ''}">${html}</div>`; fadeNext = false; keep(); pane.scrollTop = sc; pane.classList.toggle('isworld', tab === 'world'); if (tab === 'world') mountWorld();
     const con = pane.querySelector('#ncon'); if (con) con.scrollTop = con.scrollHeight; const cl = pane.querySelector('#ncli'); if (cl) cl.scrollTop = cl.scrollHeight;
   }
   function go(t) { tab = t; fadeNext = true; lastHtml = ''; pane.scrollTop = 0; root.querySelectorAll('.mlnav [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t))); render(true); }

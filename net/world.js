@@ -1,0 +1,178 @@
+/* Area XVI · NET deck: three universes of solar systems (three.js via ui/world3d.js).
+ * Office network: every subnet in IPAM is a solar system; its gateway is the star, each address in use a planet
+ * on an orbit set by its host number, coloured by interface state and by whether the reachability probes to it pass.
+ * Edge: one system per anycast region (198.51.100.0/24 is announced from every POP); the region is the star, its
+ * POPs and origins are planets; the edge reverse proxy is a ring station between the POPs and the origins, one beam
+ * per route. Customers: one system per customer; its distribution, certificate, WAF, proxy routes and data feeds orbit it.
+ * Tunnels are wormholes between systems, in the same universe or across them: IPsec, WireGuard, GRE, VXLAN.
+ * Everything is read from NetSim.M, NetDev and NetTun on every sync. window.NetWorld = { mount }
+ */
+import { THREE, createWorld, esc, hash, glow, stars } from '../ui/world3d.js';
+
+const UNI = { lan: { name: 'Office network', c: new THREE.Vector3(0, 0, 0), neb: '#2a6cff', star: '#8fd8ff' }, edge: { name: 'Edge & origins', c: new THREE.Vector3(1100, 80, -200), neb: '#ff5aa0', star: '#ffc46b' }, cust: { name: 'Customers', c: new THREE.Vector3(480, -60, -1050), neb: '#3ce0a0', star: '#c9f5ff' } };
+const OK = '#58d6c9', WARN = '#ffc46b', BAD = '#ff5a6e', OFF = '#7d8ba0';
+const CUSTC = { northwind: '#6cf0ff', helios: '#9b8cff', kestrel: '#7ee0a1', orbital: '#ffc46b', marlow: '#ff8ab4', quanta: '#ff9a5c' };
+const REGN = { na: 'North America', eu: 'Europe', ap: 'Asia-Pacific' };
+const Net = () => window.NetSim, M = () => window.NetSim.M, D = () => window.NetDev, Tn = () => window.NetTun;
+const abbr = n => n.replace(/^([A-Z][a-z])[A-Za-z-]*/, '$1');
+let W = null;
+
+function build() {
+  W = createWorld({ id: 'nw', title: 'Network universes', bg: '#02030a', exposure: 1.25, far: 9000, home: { p: new THREE.Vector3(560, 900, 900), q: new THREE.Vector3(520, 0, -420) }, minD: 10, maxD: 2600, spin: .15, freeFly: true, moveSpeed: 60,
+    find: 'Find a subnet, host, POP, customer or tunnel', card, tip, fn,
+    buttons: Object.entries(UNI).map(([k, u]) => `<button type="button" class="sm" data-wfn="uni" data-arg="${k}">${esc(u.name)}</button>`).join(''),
+    legend: `<span><i style="background:${OK}"></i>up / healthy</span><span><i style="background:${WARN}"></i>degraded</span><span><i style="background:${BAD}"></i>down</span><span><i style="background:${OFF}"></i>standby / shut</span><span>tubes between systems are tunnels</span>`,
+    help: 'Drag to orbit · scroll to zoom · W A S D to fly · pick a universe above · click a star, planet or tunnel to inspect it',
+    tour: [['Three universes', 'The office network, the edge with its origins, and the customers each live in their own universe. Tunnels are the wormholes between them.', () => ({ p: new THREE.Vector3(560, 900, 900), q: new THREE.Vector3(520, 0, -420) })],
+      ['Subnets are solar systems', 'In the office network every subnet is a system: the gateway is the star, every address in use is a planet, and its orbit is its host number.', () => uniView('lan')],
+      ['Tunnels', 'WireGuard, IPsec, GRE and VXLAN tunnels are wormholes. A down tunnel flickers red; the scrubbing tunnel waits grey until traffic is diverted.', () => ({ p: new THREE.Vector3(700, 260, 260), q: new THREE.Vector3(600, 20, -300) })],
+      ['The edge', 'Each anycast region is a system with its POPs and origins as planets. The ring station is the reverse proxy: every beam is a route from a customer\'s host to an upstream pool.', () => uniView('edge')],
+      ['Customers', 'Each customer is a star with its distribution, certificate, WAF, proxy routes and data feeds in orbit.', () => uniView('cust')]] });
+  const { scene, tex } = W;
+  scene.add(new THREE.AmbientLight('#ffffff', .55));
+  for (const [k, u] of Object.entries(UNI)) { stars(scene, tex, 700, 420, u.star, u.c); const n1 = glow(tex, u.neb, 900, .16), n2 = glow(tex, u.neb, 420, .12); n1.position.copy(u.c).add(new THREE.Vector3(-60, -40, -120)); n2.position.copy(u.c).add(new THREE.Vector3(120, 30, 60)); scene.add(n1, n2);
+    const L = W.label('grp', u.name, u.c.clone().add(new THREE.Vector3(0, 150, 0)), { far: 2600 }); }
+  stars(scene, tex, 2600, 3600, '#9fb4ff');
+  Object.assign(W, { sys: new Map(), tubes: new Map(), key: '', sync: 0, st: {} });
+  W.onFrame(frame);
+}
+const uniView = k => { const c = UNI[k].c; return { p: c.clone().add(new THREE.Vector3(0, 240, 330)), q: c.clone() }; };
+
+// ------------------------------------------------------------ systems
+function mkSystem(key, uni, pos, o) { const root = new THREE.Group(); root.position.copy(pos); W.scene.add(root);
+  const sr = o.r || 6, mat = new THREE.MeshBasicMaterial({ color: o.col }), star = new THREE.Mesh(new THREE.SphereGeometry(sr, 32, 24), mat), halo = glow(W.tex, o.col, sr * 7, .6), halo2 = glow(W.tex, o.col, sr * 18, .12);
+  root.add(star, halo, halo2);
+  const S = W.add({ ref: { kind: 'sys', id: key }, name: o.name, uni, root, star, halo, mat, hit: star, data: o.data, planets: [], col: o.col, st: 'ok', sub: o.sub,
+    focus: () => ({ q: root.position.clone(), p: root.position.clone().add(new THREE.Vector3(0, 40 + sr * 4, 70 + sr * 6)) }) });
+  S.lab = W.label('src', o.name, root.position.clone().add(new THREE.Vector3(0, sr + 7, 0)), { far: 700, hot: () => S.st !== 'ok' }); S.lab.obj = S;
+  if (o.sub) { S.lab2 = W.label('tab', o.sub, root.position.clone().add(new THREE.Vector3(0, sr + 3, 0)), { far: 260 }); }
+  W.sys.set(key, S); return S; }
+function mkPlanet(S, key, o) { const r = o.orbit, a0 = hash(key) * Math.PI * 2, tilt = (hash(key + 't') - .5) * .5, size = o.size || 1.6;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(r - .08, r + .08, 96), new THREE.MeshBasicMaterial({ color: '#8fb4ff', transparent: true, opacity: .16, side: THREE.DoubleSide })); ring.rotation.x = Math.PI / 2 + tilt; S.root.add(ring);
+  const mat = new THREE.MeshStandardMaterial({ color: o.col || OK, emissive: o.col || OK, emissiveIntensity: .35, roughness: .6, metalness: .2 }), body = new THREE.Mesh(o.geo || new THREE.SphereGeometry(size, 20, 14), mat), g = glow(W.tex, o.col || OK, size * 5, .35);
+  const piv = new THREE.Group(); piv.rotation.x = tilt; S.root.add(piv); piv.add(body); body.add(g);
+  const P = W.add({ ref: { kind: o.kind || 'planet', id: key }, name: o.name, sys: S, body, mat, g, piv, ring, r, a: a0, w: o.w || (.35 / Math.sqrt(r)), hit: body, data: o.data, col: o.col, st: 'ok',
+    focus: () => { const p = body.getWorldPosition(new THREE.Vector3()); return { q: p, p: p.clone().add(new THREE.Vector3(0, 10 + size * 3, 18 + size * 6)) }; } });
+  P.lab = W.label('tab', o.name, new THREE.Vector3(), { far: 160 }); P.lab.obj = P; S.planets.push(P); return P; }
+function layout() {
+  W.remove(() => true); for (const S of W.sys.values()) if (S.lab2) W.dropLab(S.lab2); (W.beams || []).forEach(b => b.line.removeFromParent()); W.sys.clear(); W.tubes.clear();
+  const m = M();
+  // office network: one system per subnet
+  const nets = D() ? D().ipam() : [], LC = UNI.lan.c;
+  nets.forEach((n, i) => { const a = i / nets.length * Math.PI * 2 + .3, rr = 150, pos = LC.clone().add(new THREE.Vector3(Math.cos(a) * rr, (hash(n.net) - .5) * 40, Math.sin(a) * rr));
+    const gw = Object.entries(n.used).find(([ip, nm]) => /Vl\d|Gi\d|Lo\d/.test(nm)) || Object.entries(n.used)[0], transit = n.len >= 30;
+    const S = mkSystem('net:' + n.net + '/' + n.len, 'lan', pos, { name: `${n.net}/${n.len}`, sub: n.vlan ? `VLAN ${n.vlan} · ${vlanName(n)}` : transit ? transitName(n) : '', col: transit ? '#ffd28a' : UNI.lan.star, r: transit ? 4 : 6 + Math.log2(Math.max(2, n.usedN)), data: { net: n, gw } });
+    Object.entries(n.used).forEach(([ip, nm]) => { if (gw && ip === gw[0]) { S.gwName = nm; S.gwIp = ip; return; } const host = +ip.split('.')[3], orbit = 14 + (n.len >= 30 ? 6 : Math.log2(host + 1) * 5.5);
+      mkPlanet(S, 'ip:' + ip, { name: `${nm.replace(' (DHCP)', '')} · ${ip}`, orbit, size: /sw|wan|core/.test(nm) ? 2.2 : 1.6, data: { ip, nm, net: n }, kind: 'host' }); }); });
+  // edge: one system per anycast region
+  const EC = UNI.edge.c, regs = ['na', 'eu', 'ap'];
+  regs.forEach((rg, i) => { const a = i / 3 * Math.PI * 2 - Math.PI / 2, pos = EC.clone().add(new THREE.Vector3(Math.cos(a) * 190, 0, Math.sin(a) * 190));
+    const S = mkSystem('reg:' + rg, 'edge', pos, { name: REGN[rg], sub: 'anycast 198.51.100.0/24', col: UNI.edge.star, r: 8, data: { rg } });
+    m.pops.filter(p => p.reg === rg).forEach((p, j) => mkPlanet(S, 'pop:' + p.id, { name: `${p.id.toUpperCase()} · ${p.city}`, orbit: 18 + j * 9, size: 1.2 + p.cap / 6000, data: { pop: p.id }, kind: 'pop' }));
+    m.origins.filter(o => (o.id.startsWith('eu') ? 'eu' : o.id.startsWith('ap') ? 'ap' : 'na') === rg).forEach((o, j) => mkPlanet(S, 'origin:' + o.id, { name: `origin ${o.id} · ${o.ip}`, orbit: 52 + j * 10, size: 3.2, data: { origin: o.id }, kind: 'origin', geo: new THREE.IcosahedronGeometry(3.2, 1) })); });
+  // the scrubbing centre, a small rogue system at the edge of the edge universe
+  mkSystem('scrub', 'edge', EC.clone().add(new THREE.Vector3(0, 90, 260)), { name: 'DDoS scrubbing centre', sub: '192.0.2.200', col: '#c9b8ff', r: 3.5, data: {} });
+  mkSystem('laptops', 'lan', LC.clone().add(new THREE.Vector3(-40, 120, -250)), { name: 'On-call laptops', sub: 'WireGuard remote access', col: '#b8ffd9', r: 3, data: {} });
+  // reverse proxy station at the centre of the edge universe
+  const st = new THREE.Group(); st.position.copy(EC); W.scene.add(st); const torus = new THREE.Mesh(new THREE.TorusGeometry(16, 2.2, 16, 80), new THREE.MeshStandardMaterial({ color: '#d9e6ff', emissive: '#6cf0ff', emissiveIntensity: .4, metalness: .8, roughness: .25 }));
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 10, 20), torus.material); st.add(torus, hub, glow(W.tex, '#6cf0ff', 90, .25)); torus.rotation.x = Math.PI / 2;
+  const RPo = W.add({ ref: { kind: 'proxy', id: 'edge-proxy' }, name: 'edge-proxy (reverse proxy)', root: st, torus, hit: torus, focus: () => ({ q: EC.clone(), p: EC.clone().add(new THREE.Vector3(0, 60, 90)) }) }); RPo.lab = W.label('src', 'edge-proxy · reverse proxy', EC.clone().add(new THREE.Vector3(0, 24, 0)), { far: 700, hot: () => W.st.rpBad }); RPo.lab.obj = RPo; W.rpo = RPo;
+  // customers
+  const CC = UNI.cust.c; m.cust.forEach((c, i) => { const a = i / m.cust.length * Math.PI * 2, pos = CC.clone().add(new THREE.Vector3(Math.cos(a) * 170, (hash(c.id) - .5) * 50, Math.sin(a) * 170));
+    const S = mkSystem('cust:' + c.id, 'cust', pos, { name: c.name, sub: c.domain, col: CUSTC[c.id] || '#fff', r: 5 + Math.log10(c.rps) * 1.4, data: { cust: c.id } }); let o = 14;
+    mkPlanet(S, 'cdn:' + c.id, { name: `distribution ${c.cdn}`, orbit: o, size: 1.8, data: { cust: c.id, part: 'cdn' }, kind: 'cpart' }); o += 7;
+    mkPlanet(S, 'cert:' + c.id, { name: 'certificate', orbit: o, size: 1.3, data: { cust: c.id, part: 'cert' }, kind: 'cpart', geo: new THREE.OctahedronGeometry(1.5, 0) }); o += 7;
+    mkPlanet(S, 'waf:' + c.id, { name: 'WAF', orbit: o, size: 1.3, data: { cust: c.id, part: 'waf' }, kind: 'cpart', geo: new THREE.BoxGeometry(2, 2, 2) }); o += 7;
+    (m.rp ? m.rp.routes.filter(r => r.cust === c.id) : []).forEach(r => { mkPlanet(S, 'route:' + r.id, { name: `proxy route ${r.path}`, orbit: o, size: 1.2, data: { route: r.id }, kind: 'route', geo: new THREE.TorusGeometry(1.2, .45, 8, 20) }); o += 6; });
+    m.feeds.filter(f => f.cust === c.id).forEach(f => { mkPlanet(S, 'feed:' + f.id, { name: `${f.kind} feed ${f.id}`, orbit: o, size: 1.4, data: { feed: f.id }, kind: 'feed', geo: new THREE.TetrahedronGeometry(1.8, 0) }); o += 6; }); });
+  // proxy beams: station → each customer's route planet, and station → origins
+  W.beams = []; for (const P of W.objs.filter(x => x.ref.kind === 'route')) W.beams.push(mkBeam(EC, P, '#6cf0ff'));
+  for (const P of W.objs.filter(x => x.ref.kind === 'origin')) W.beams.push(mkBeam(EC, P, '#ffd28a'));
+  // tunnels
+  const S = k => W.sys.get(k), sysOfIp = ip => [...W.sys.values()].find(s => s.data.net && D().inNet(ip, s.data.net.net, s.data.net.len));
+  const ends = { 'mh-ipsec': [sysOfIp('10.40.20.10') || S('net:10.0.0.0/30'), S('cust:marlow')], 'wg-eu': [S('reg:na'), S('reg:eu')], 'gre-scrub': [sysOfIp('203.0.113.2'), S('scrub')], 'vxlan-ingest': [sysOfIp('10.40.20.10'), S('reg:na')], 'ops-vpn': [S('laptops'), sysOfIp('10.40.30.1')] };
+  for (const t of (m.tun || [])) { const [a, b] = ends[t.id] || []; if (a && b) mkTube(t, a, b); }
+}
+const vlanName = n => ({ 10: 'services', 20: 'ingest', 30: 'management' })[n.vlan] || 'vlan';
+const transitName = n => Object.values(n.used).some(x => /ISP/.test(x)) ? 'ISP uplink' : Object.values(n.used).some(x => /Kestrel/.test(x)) ? 'Kestrel cross-connect' : 'router ↔ core transit';
+function mkBeam(from, P, col) { const g = new THREE.BufferGeometry().setFromPoints([from.clone(), from.clone()]), line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: .22, blending: THREE.AdditiveBlending, depthWrite: false })); W.scene.add(line); return { line, P, from, col }; }
+function mkTube(t, A, B) { const a = A.root.position, b = B.root.position, d = a.distanceTo(b), mid = a.clone().lerp(b, .5).add(new THREE.Vector3(0, d * .25 + 20, 0)), curve = new THREE.QuadraticBezierCurve3(a.clone(), mid, b.clone());
+  const mat = new THREE.MeshBasicMaterial({ color: OK, transparent: true, opacity: .32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 96, 1.6 + (t.proto === 'VXLAN' ? .6 : 0), 10, false), mat); W.scene.add(tube);
+  const core = new THREE.Mesh(new THREE.TubeGeometry(curve, 96, .35, 6, false), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .5, blending: THREE.AdditiveBlending, depthWrite: false })); W.scene.add(core);
+  const pk = new Float32Array(24 * 3), pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pk, 3)); const pkts = new THREE.Points(pg, new THREE.PointsMaterial({ size: 4, map: W.tex, color: '#ffffff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); pkts.frustumCulled = false; W.scene.add(pkts);
+  const root = new THREE.Group(); root.add(tube, core, pkts); W.scene.add(root);
+  const T = W.add({ ref: { kind: 'tube', id: t.id }, name: `${t.proto} tunnel ${t.id}`, root, tube, core, mat, pkts, curve, hit: tube, A, B, ph: Array.from({ length: 24 }, (_, i) => i / 24),
+    focus: () => { const p = curve.getPoint(.5); return { q: p, p: p.clone().add(new THREE.Vector3(0, d * .25 + 30, d * .35 + 40)) }; } });
+  T.lab = W.label('agent', `${t.proto} · ${t.id}`, curve.getPoint(.5), { far: 900, hot: () => T.st === 'down' }); T.lab.obj = T; W.tubes.set(t.id, T); }
+
+// ------------------------------------------------------------ live state
+const col = s => ({ ok: OK, up: OK, warn: WARN, degraded: WARN, down: BAD, bad: BAD, standby: OFF, off: OFF })[s] || OK;
+function setSt(o, s) { o.st = s; const c = col(s); if (o.mat) { o.mat.color.set(c); if (o.mat.emissive) o.mat.emissive.set(c); } if (o.g) o.g.material.color.set(c); }
+function syncData() { const m = M(); if (!m) return; const key = (D() ? D().ipam().map(n => n.net + '/' + n.len + ':' + Object.keys(n.used).length).join() : '') + '|' + m.cust.length + '|' + (m.tun ? m.tun.length : 0);
+  if (key !== W.key) { W.key = key; layout(); }
+  let comp = null, probes = []; try { comp = D().compute(); probes = D().probes(); } catch (e) { }
+  const failing = probes.filter(p => p.r && !p.r.ok), bad = [];
+  for (const S of W.sys.values()) { if (S.data.net) { let worst = 'ok';
+      for (const P of S.planets) { const nm = P.data.nm, [dev, ifn] = nm.split(' '); let s = 'ok';
+        if (comp && ifn && comp.ifs) { const k = Object.keys(comp.ifs).find(k => k.startsWith(dev + '|') && abbr(k.split('|')[1]) === ifn); const f = k && comp.ifs[k]; if (f) s = !f.admin ? 'off' : f.proto ? 'ok' : 'down'; }
+        const host = nm.replace(' (DHCP)', ''); if (failing.some(p => p.name.includes(host) || p.dst === P.data.ip)) s = s === 'off' ? s : 'down'; setSt(P, s); P.why = failing.filter(p => p.name.includes(host) || p.dst === P.data.ip).map(p => p.name);
+        if (s === 'down') worst = 'bad'; }
+      S.st = worst; } }
+  for (const P of W.objs.filter(x => x.ref.kind === 'pop')) { const p = m.pops.find(x => x.id === P.data.pop); setSt(P, !p.announce ? 'off' : p.drained ? 'standby' : p.err > .02 ? 'down' : p.util > .85 ? 'warn' : 'ok'); P.live = p; }
+  for (const P of W.objs.filter(x => x.ref.kind === 'origin')) { const o = m.origins.find(x => x.id === P.data.origin); setSt(P, !o.up ? 'down' : o.err > .1 ? 'down' : o.err > .01 || o.util > .85 ? 'warn' : 'ok'); P.live = o; }
+  for (const S of [...W.sys.values()].filter(s => s.data.rg)) S.st = S.planets.some(p => p.st === 'down') ? 'bad' : S.planets.some(p => p.st === 'warn') ? 'warn' : 'ok';
+  for (const P of W.objs.filter(x => x.ref.kind === 'cpart')) { const c = m.cust.find(x => x.id === P.data.cust); let s = 'ok';
+    if (P.data.part === 'cdn') s = c.live.ok < .9 ? 'down' : c.live.ok < .985 ? 'warn' : 'ok'; if (P.data.part === 'cert') s = c.cert.st === 'valid' ? (c.cert.exp < 7 ? 'warn' : 'ok') : 'down'; if (P.data.part === 'waf') s = c.waf.nullroute ? 'down' : c.waf.mode === 'off' && c.atk ? 'warn' : c.atk > 0 && c.live.pass > c.rps * .2 ? 'warn' : 'ok'; setSt(P, s); }
+  for (const P of W.objs.filter(x => x.ref.kind === 'route')) { const r = m.rp.routes.find(x => x.id === P.data.route), by = m.rp.bypass[r.id]; setSt(P, by ? 'warn' : (r.path === '/ws' && !r.ws) || !r.xff || r.host_ !== 'preserve' ? 'down' : 'ok'); P.live = r; }
+  for (const P of W.objs.filter(x => x.ref.kind === 'feed')) { const f = m.feeds.find(x => x.id === P.data.feed); setSt(P, f.st === 'failing' ? 'down' : f.st === 'ok' ? 'ok' : 'warn'); P.live = f; }
+  for (const S of [...W.sys.values()].filter(s => s.data.cust)) { const c = m.cust.find(x => x.id === S.data.cust); S.st = S.planets.some(p => p.st === 'down') || c.live.ok < .9 ? 'bad' : S.planets.some(p => p.st === 'warn') ? 'warn' : 'ok'; S.live = c; }
+  for (const [id, T] of W.tubes) { const t = m.tun.find(x => x.id === id); T.t = t; T.st = t.bypass ? 'warn' : t.st; T.mat.color.set(col(T.st)); }
+  W.st.rpBad = m.rp && m.rp.routes.some(r => (r.path === '/ws' && !r.ws) || !r.xff || r.host_ !== 'preserve');
+  for (const b of W.beams) b.line.material.color.set(b.P.st === 'down' ? BAD : b.P.st === 'warn' ? WARN : b.col);
+  let n = 0; for (const S of W.sys.values()) if (S.st !== 'ok') n++; n += [...W.tubes.values()].filter(T => T.st === 'down').length + (W.st.rpBad ? 1 : 0);
+  const sc = m.scen && Net().SC[m.scen]; W.status(sc && !m.resolved ? `<b class="tr">PAGE · ${esc(sc.name)}</b> ${n} thing${n === 1 ? '' : 's'} glowing` : `${W.objs.filter(x => x.ref.kind === 'sys').length} systems · ${W.tubes.size} tunnels · ${n ? n + ' need attention' : 'all healthy'}`);
+  if (W.sel) W.card(); }
+function frame(dt, t, now) { if (now - W.sync > 600) { W.sync = now; try { syncData(); } catch (e) { console.error(e); } }
+  const run = M() && M().running ? 1 : .4;
+  for (const S of W.sys.values()) { const pulse = S.st === 'bad' ? .5 + .5 * Math.sin(t * 5) : S.st === 'warn' ? .5 + .5 * Math.sin(t * 2.5) : 0; S.mat.color.set(S.st === 'bad' ? BAD : S.st === 'warn' ? WARN : S.col); S.halo.material.color.copy(S.mat.color); S.halo.material.opacity = .5 + pulse * .4;
+    S.star.scale.setScalar(1 + pulse * .12 + (W.sel === S || W.hover === S ? .15 : 0));
+    for (const P of S.planets) { P.a += dt * P.w * run; P.body.position.set(Math.cos(P.a) * P.r, 0, Math.sin(P.a) * P.r); P.body.rotation.y += dt; const hl = W.sel === P || W.hover === P; P.mat.emissiveIntensity = hl ? 1.2 : P.st === 'down' ? .6 + .4 * Math.sin(t * 6) : .35; P.ring.material.opacity = hl ? .5 : .16;
+      P.body.getWorldPosition(P.lab.pos); P.lab.pos.y += P.body.geometry.boundingSphere ? P.body.geometry.boundingSphere.radius + 2 : 3; } }
+  for (const T of W.tubes.values()) { const down = T.st === 'down', sb = T.st === 'standby'; T.mat.opacity = down ? .15 + .25 * Math.abs(Math.sin(t * 7)) : sb ? .12 : .3; T.core.material.opacity = down || sb ? .08 : .5;
+    const pa = T.pkts.geometry.attributes.position, v = new THREE.Vector3(), sp = down || sb ? 0 : .12 * run; T.ph.forEach((p, i) => { T.ph[i] = (p + dt * sp * (i % 2 ? 1 : -1) + 1) % 1; T.curve.getPoint(T.ph[i], v); if (down || sb) v.set(0, -1e5, 0); pa.setXYZ(i, v.x, v.y, v.z); }); pa.needsUpdate = true; T.pkts.material.color.set(T.st === 'warn' ? WARN : '#ffffff'); }
+  if (W.rpo) { W.rpo.torus.rotation.z += dt * .3; W.rpo.torus.material.emissive.set(W.st.rpBad ? BAD : '#6cf0ff'); W.rpo.torus.material.emissiveIntensity = W.st.rpBad ? .5 + .4 * Math.sin(t * 5) : .4; }
+  for (const b of W.beams) { const pa = b.line.geometry.attributes.position; const p = b.P.body.getWorldPosition(new THREE.Vector3()); pa.setXYZ(1, p.x, p.y, p.z); pa.needsUpdate = true; b.line.material.opacity = b.P.st === 'down' ? .25 + .3 * Math.abs(Math.sin(t * 6)) : .18; } }
+
+// ------------------------------------------------------------ inspector
+const pc = v => (v * 100).toFixed(1) + '%';
+const dl = rows => `<dl>${rows.filter(Boolean).map(([k, v, c]) => `<dt>${esc(k)}</dt><dd${c ? ` class="${c}"` : ''}>${v}</dd>`).join('')}</dl>`;
+const head = (c, t, s) => `<div class="dwch"><i style="background:${c}"></i><div><b>${esc(t)}</b><span>${esc(s)}</span></div></div>`;
+const btn = (act, label, o = {}) => `<button type="button" class="sm${o.cls ? ' ' + o.cls : ''}" data-act="${esc(act)}"${o.arg != null ? ` data-arg="${esc(o.arg)}"` : ''}${o.dis ? ' disabled' : ''}${o.title ? ` title="${esc(o.title)}"` : ''}>${esc(label)}</button>`;
+const go = (tab, label) => `<button type="button" class="sm" data-wgo="${tab}">${esc(label)}</button>`;
+const stc = s => s === 'ok' || s === 'up' ? 'st-ok' : s === 'down' || s === 'bad' ? 'st-bad' : 'st-warn';
+function tip(o) { const k = o.ref.kind; if (k === 'tube') return `<b>${esc(o.name)}</b><span>${esc(o.st)} · ${esc(o.t ? o.t.peer : '')}</span>`;
+  if (k === 'sys') return `<b>${esc(o.name)}</b><span>${esc(o.sub || '')}${o.planets.length ? ` · ${o.planets.length} in orbit` : ''}</span>`; return `<b>${esc(o.name)}</b><span>${esc(o.st)}</span>`; }
+function card(o) { const m = M(), k = o.ref.kind;
+  if (k === 'tube') { const t = o.t; if (!t) return ''; return head(col(o.st), `${t.proto} tunnel · ${t.id}`, `${t.mode} · ${t.peer}`) + dl([['State', `${esc(t.st)}${t.bypass ? ' · bypassed over the internet' : ''}`, stc(t.st)], t.why && ['Why', esc(t.why), 'st-bad'], ['Local end', `<code>${esc(t.a)}</code>`], ['Remote end', `<code>${esc(t.b)}</code>`], ['Inner', `<code>${esc(t.inner)}</code>`], ['Crypto', esc(t.cipher)], ['Overhead', `${t.overhead} bytes → inner MTU ${Tn().mtu(t)}`], t.keepalive && ['Keepalive', `${t.keepalive} s`], t.key && ['Our public key', `<code>${esc(t.key)}</code>`], t.key && ['Peer expects', `<code>${esc(t.peerHas)}</code>`, t.peerHas === t.key ? '' : 'st-bad'], t.peers && ['Peers', String(t.peers)], ['Carries', esc(t.use)], ['Joins', `<button type="button" class="lnk" data-wsel="sys:${esc(o.A.ref.id)}">${esc(o.A.name)}</button> ↔ <button type="button" class="lnk" data-wsel="sys:${esc(o.B.ref.id)}">${esc(o.B.name)}</button>`]])
+      + `<div class="dwca">${t.id === 'gre-scrub' ? btn('tun:scrub', m.scrub ? 'Stop diverting' : 'Divert to scrubbing') : btn('tun:restart:' + t.id, 'Restart')}${t.key ? btn('tun:pushkey:' + t.id, 'Push our key to peer', { dis: t.peerHas === t.key }) + btn('tun:rollback:' + t.id, 'Roll back key', { dis: !t.prevKey }) : ''}${t.feed ? btn('vpn:proposal', 'Offer both IKE proposals', { arg: 'both' }) : ''}${t.id === 'wg-eu' || t.feed ? btn('tun:bypass:' + t.id, t.bypass ? 'Remove bypass' : 'Bypass over internet', { title: 'Unencrypted, over the public internet' }) : ''}${go('tun', 'Open Tunnels & proxy')}</div>`; }
+  if (k === 'proxy') { const P = m.rp; return head(W.st.rpBad ? BAD : '#6cf0ff', 'edge-proxy · reverse proxy', `${P.nodes} nodes · ${P.ver}`) + `<p>${esc(P.tls)}. Each beam is a route from a customer's host to an upstream pool.</p>`
+      + `<table class="dwtbl">${P.routes.map(r => `<tr><td><button type="button" class="lnk" data-wsel="route:route:${esc(r.id)}">${esc(r.host.split('.')[1] || r.host)}${esc(r.path)}</button></td><td>${r.xff ? 'XFF' : '<span class="st-bad">no XFF</span>'}</td><td>${r.path === '/ws' ? (r.ws ? 'WS' : '<span class="st-bad">no WS</span>') : ''}</td><td>${r.timeout}s</td></tr>`).join('')}</table><div class="dwca">${btn('rp:reload', 'Reload config')}${go('tun', 'Open Tunnels & proxy')}</div>`; }
+  if (k === 'route') { const r = o.live; if (!r) return ''; const by = m.rp.bypass[r.id]; return head(col(o.st), `Proxy route ${r.host}${r.path}`, `→ ${r.up}`) + dl([['Host header', r.host_ === 'preserve' ? 'client\'s host' : 'upstream pool name', r.host_ === 'preserve' ? '' : 'st-bad'], ['Client IP', r.xff ? 'forwarded (X-Forwarded-For, X-Real-IP)' : 'not forwarded: upstream sees the proxy\'s IP', r.xff ? '' : 'st-bad'], ['WebSocket', r.ws ? 'Upgrade and Connection forwarded' : 'hop-by-hop headers dropped', r.path === '/ws' && !r.ws ? 'st-bad' : ''], ['Read timeout', r.timeout + ' s'], by && ['Bypass', 'DNS points straight at the origin: no proxy, no WAF', 'st-bad']])
+      + `<div class="dwca">${btn('rp:ws:' + r.id, r.ws ? 'Turn WebSocket off' : 'Forward WebSocket upgrade')}${btn('rp:xff:' + r.id, r.xff ? 'Stop forwarding client IP' : 'Forward client IP')}${btn('rp:host:' + r.id, r.host_ === 'preserve' ? 'Host → upstream name' : 'Host → client host', { arg: r.host_ === 'preserve' ? 'upstream' : 'preserve' })}${btn('rp:bypass:' + r.id, by ? 'Back behind proxy' : 'Bypass proxy')}${go('con', 'Console')}</div>`; }
+  if (k === 'sys' && o.data.net) { const n = o.data.net; return head(o.st === 'ok' ? OK : BAD, `Subnet ${n.net}/${n.len}`, o.sub || '') + dl([['Gateway', `${esc(o.gwName || '—')} · ${esc(o.gwIp || '')}`], ['VLAN', n.vlan ?? '—'], ['In use', `${n.usedN} of ${n.size}`], n.pool && ['DHCP pool', esc(JSON.stringify(n.pool))], n.next && ['Next free', `<code>${esc(n.next)}</code>`], ['Interfaces', esc(n.ifs.join(', '))]])
+      + `<table class="dwtbl">${o.planets.map(P => `<tr><td><button type="button" class="lnk" data-wsel="host:${esc(P.ref.id)}">${esc(P.data.nm)}</button></td><td>${esc(P.data.ip)}</td><td class="${stc(P.st)}">${esc(P.st)}</td></tr>`).join('')}</table><div class="dwca">${go('net', 'Open Network')}${go('con', 'Console')}</div>`; }
+  if (k === 'host') { const d = o.data, h = D() && D().W.hosts && D().W.hosts[d.nm.replace(' (DHCP)', '')]; return head(col(o.st), d.nm, `${d.ip}/${d.net.len} on ${d.net.net}`) + dl([['State', esc(o.st), stc(o.st)], h && ['Role', esc(h.role)], h && ['Gateway', esc(h.gw)], h && ['DNS', esc(h.dns)], h && h.svc && ['Services', esc(h.svc.join(', '))], o.why && o.why.length && ['Failing probes', esc(o.why.join('; ')), 'st-bad']]) + `<div class="dwca">${go('net', 'Open Network')}</div>`; }
+  if (k === 'sys' && o.data.rg) { const pops = m.pops.filter(p => p.reg === o.data.rg); return head(col(o.st === 'bad' ? 'down' : o.st), REGN[o.data.rg], 'anycast 198.51.100.0/24') + dl([['POPs', pops.map(p => p.id).join(', ')], ['Load', Math.round(pops.reduce((a, p) => a + p.load, 0)).toLocaleString('en-US') + ' req/s']]) + `<div class="dwca">${go('edge', 'Open Edge & BGP')}</div>`; }
+  if (k === 'pop') { const p = o.live; if (!p) return ''; return head(col(o.st), `POP ${p.id.toUpperCase()} · ${p.city}`, REGN[p.reg]) + dl([['Announcing', p.announce ? 'yes' : 'no', p.announce ? '' : 'st-bad'], ['Load', `${Math.round(p.load).toLocaleString('en-US')} of ${p.cap.toLocaleString('en-US')} req/s (${pc(p.util)})`, p.util > .85 ? 'st-warn' : ''], ['Errors', pc(p.err), p.err > .02 ? 'st-bad' : ''], ['Config', 'v' + p.cfg]]) + `<div class="dwca">${btn('pop:drain:' + p.id, p.drained ? 'Undrain' : 'Drain')}${go('edge', 'Open Edge & BGP')}</div>`; }
+  if (k === 'origin') { const x = o.live; if (!x) return ''; return head(col(o.st), `Origin ${x.id}`, x.ip) + dl([['Up', x.up ? 'yes' : 'no', x.up ? '' : 'st-bad'], ['Health check', x.hc ? 'on' : 'PAUSED', x.hc ? '' : 'st-warn'], ['Load', `${Math.round(x.load).toLocaleString('en-US')} of ${x.cap.toLocaleString('en-US')} req/s`], ['Errors', pc(x.err), x.err > .05 ? 'st-bad' : ''], ['Added latency', Math.round(x.lat) + ' ms']]) + `<div class="dwca">${btn('origin:hc:' + x.id, x.hc ? 'Pause health check' : 'Resume health check')}${btn('origin:scale:' + x.id, 'Scale out')}${go('edge', 'Open Edge & BGP')}</div>`; }
+  if (k === 'sys' && o.data.cust) { const c = o.live || m.cust.find(x => x.id === o.data.cust); return head(CUSTC[c.id], c.name, c.kind) + dl([['Domain', `<code>${esc(c.domain)}</code>`], ['Served OK', pc(c.live.ok), c.live.ok < .985 ? 'st-warn' : ''], ['p95', Math.round(c.live.p95) + ' ms'], ['Requests', Math.round(c.live.rps).toLocaleString('en-US') + '/s'], ['Cache hit', pc(c.live.hit)], ['Plan', esc(c.plan)]]) + `<div class="dwca">${go('cust', 'Open Customers & CDNs')}${go('sec', 'Security')}</div>`; }
+  if (k === 'cpart') { const c = m.cust.find(x => x.id === o.data.cust), p = o.data.part;
+    const rows = p === 'cdn' ? [['Distribution', `<code>${esc(c.cdn)}</code>`], ['Cache TTL', c.cache.ttl + ' s'], ['Hit ratio', pc(c.live.hit)], ['Shield', c.cache.shield ? 'on' : 'off']] : p === 'cert' ? [['Status', esc(c.cert.st), stc(c.cert.st === 'valid' ? 'ok' : 'down')], ['Issuer', esc(c.cert.issuer)], ['Expires in', Math.round(c.cert.exp) + ' days'], ['Auto-renew', c.cert.auto ? 'yes' : 'no'], c.cert.err && ['Error', esc(c.cert.err), 'st-bad']] : [['Mode', esc(c.waf.mode)], ['Rate limit', c.waf.rl ? c.waf.rl + '/min per IP' : 'off'], ['Bots', esc(c.waf.bot)], ['Attack', Math.round(c.atk).toLocaleString('en-US') + ' req/s'], ['Blocked', Math.round(c.live.blocked || 0).toLocaleString('en-US') + ' req/s']];
+    return head(col(o.st), `${c.name} · ${o.name}`, c.domain) + dl(rows) + `<div class="dwca">${p === 'cert' ? btn('cert:renew:' + c.id, 'Renew') : ''}${p === 'cdn' ? btn('cache:purge:' + c.id, 'Purge cache') : ''}${go(p === 'waf' || p === 'cert' ? 'sec' : 'cust', p === 'waf' || p === 'cert' ? 'Security' : 'Customers & CDNs')}</div>`; }
+  if (k === 'feed') { const f = o.live; if (!f) return ''; return head(col(o.st), `${f.kind} feed · ${f.id}`, f.ep) + dl([['Status', esc(f.st), stc(f.st === 'ok' ? 'ok' : f.st === 'failing' ? 'down' : 'warn')], f.why && ['Why', esc(f.why), 'st-bad'], ['Auth', esc(f.auth)], ['Backlog', Math.round(f.backlog).toLocaleString('en-US')], ['Lands in', `<code>${esc(f.land)}</code>`]]) + `<div class="dwca">${go('ingest', 'Open Customer data')}</div>`; }
+  if (k === 'sys') return head(o.col, o.name, o.sub || '') + `<div class="dwca">${go('tun', 'Open Tunnels & proxy')}</div>`;
+  return ''; }
+function fn(f, arg) { if (f === 'uni') { W.stopTour(); const v = uniView(arg); W.flyTo(v.p, v.q, 1800); } }
+
+export function mount(container, deck) { if (!W) build(); W.mount(container, deck); W.sync = 0; }
+window.NetWorld = { mount, W: () => W, get state() { return W && { sys: W.sys.size, tubes: [...W.tubes.values()].map(t => t.ref.id + ':' + t.st), planets: W.objs.filter(x => x.sys).length, sel: W.sel && W.sel.ref }; }, select: (k, id) => W && W.select({ kind: k, id }, true) };

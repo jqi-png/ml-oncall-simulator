@@ -3,11 +3,12 @@
  * Built on the ML deck's kit; state lives in window.DataSim (world), window.DataMount (your files) and window.DataAgents.
  */
 (() => {
-  let K, root, pane, tab = 'overview', view = { src: 'x-stream', feed: null, file: null, zone: 'all' }, lastHtml = '', lastT = 0, fadeNext = true, down = false, started = false, prevSpeed = 1, mountInit = false;
+  let K, root, pane, tab = 'world', view = { src: 'x-stream', feed: null, file: null, zone: 'all' }, lastHtml = '', lastT = 0, fadeNext = true, down = false, started = false, prevSpeed = 1, mountInit = false;
   const S = () => window.DataSim, DM = () => window.DataMount;
   const GC = { Social: '#6cf0ff', Documents: '#ffc46b', Media: '#ff9bd2', Support: '#9b8cff', Business: '#7ee0a1', Web: '#58d6c9', Mounted: '#e9f27a' };
   const MC = { social_post: '#6cf0ff', document: '#ffc46b', media_asset: '#ff9bd2', transcript: '#ff9bd2', ticket: '#9b8cff', event: '#7ee0a1', record: '#58d6c9' };
   const TABS = [
+    ['world', 'World', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9M12 3c-2.5 2.5-3.8 5.5-3.8 9s1.3 6.5 3.8 9'],
     ['overview', 'Overview', 'M3 12h4l3-8 4 16 3-8h4'],
     ['src', 'Sources', 'M4 6h16M4 12h16M4 18h16M8 3v18'],
     ['mount', 'Mount your data', 'M12 3v12M7 8l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4'],
@@ -168,7 +169,10 @@
   const agentsTab = () => window.DataAgents ? `<div class="mlh"><h2>Agent loops</h2><p>Eight agents keep formats consistent across platforms, the lake clean and the production feature set honest. Each one reads what the checks measure on real sampled records, proposes a change with the reason, and in <b>auto</b> applies it, waits for the next batches and undoes it if conformance did not recover. Purging data from gold always waits for a human; dropping tables, relaxing contracts and adding API keys are never automated.</p></div>${DataAgents.loops.render(K)}` : '<p class="msub">Loading…</p>';
   const simTab = () => window.DataAgents ? `<div class="mlh"><h2>Simulate</h2><p>Break the sources the way real platforms break: renamed fields, new timestamp units, compact numbers, encoding changes, scanned PDFs, new video codecs, retry storms, surges, backfills, redaction switched off. Inject now or later, stack them, or run a game day. Nothing here is graded.</p></div>${DataAgents.sim.render(K)}` : '<p class="msub">Loading…</p>';
   const FU = () => window.DataFeatUI, wait = '<p class="msub">Loading…</p>';
-  const R = { overview, src: sources, mount: mountTab, fmt: fmtTab, cons: consTab, lake: lakeTab, qual: qualTab, explore: M => FU() ? FU().explore(K, M) : wait, feat: M => FU() ? FU().features(K, M) : wait, lab: M => FU() ? FU().lab(K, M) : wait, agents: agentsTab, sim: simTab };
+  let worldP = null; const worldTab = () => '<div class="dworld" id="dworld"><p class="dwload">Loading the data world…</p></div>';
+  function mountWorld() { const host = pane.querySelector('#dworld'); if (!host || host.dataset.on) return; host.dataset.on = 1;
+    worldP = worldP || import('./world.js'); worldP.then(m => { if (host.isConnected) m.mount(host); }).catch(e => { host.innerHTML = `<p class="dwload">The 3D world could not start here (${esc(e.message || e)}). The other tabs work without it.</p>`; }); }
+  const R = { world: worldTab, overview, src: sources, mount: mountTab, fmt: fmtTab, cons: consTab, lake: lakeTab, qual: qualTab, explore: M => FU() ? FU().explore(K, M) : wait, feat: M => FU() ? FU().features(K, M) : wait, lab: M => FU() ? FU().lab(K, M) : wait, agents: agentsTab, sim: simTab };
   function badge(M, t) {
     if (t === 'src') return M.sources.some(s => stOf(s) !== 'ok');
     if (t === 'qual') return M.findings.some(f => f.sev === 'high');
@@ -194,6 +198,7 @@
     const t = performance.now(); if (!force && t - lastT < (tab === 'fmt' || tab === 'mount' ? 1500 : /^(explore|feat|lab)$/.test(tab) ? 2000 : 300)) return; lastT = t;
     const html = R[tab](M); if (html === lastHtml) return; lastHtml = html;
     const sc = pane.scrollTop, keep = window.Loops ? Loops.keep(pane) : () => {}; pane.innerHTML = `<div class="mpi${fadeNext ? ' fade' : ''}">${html}</div>`; fadeNext = false; keep(); pane.scrollTop = sc;
+    pane.classList.toggle('isworld', tab === 'world'); if (tab === 'world') mountWorld();
   }
   function go(t) { tab = t; fadeNext = true; lastHtml = ''; root.querySelectorAll('.mlnav [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t))); if (t === 'mount') initMount(); render(true); pane.scrollTop = 0; requestAnimationFrame(() => { pane.scrollTop = 0; }); }
   function initMount() { if (mountInit || !DM()) return; mountInit = true; DM().scanServer(); DM().setWatch(true); }
