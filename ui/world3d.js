@@ -47,7 +47,7 @@ export function createWorld(o) {
   // input
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(); let down = null; ray.params.Points = { threshold: 1 }; ray.params.Line = { threshold: 1.2 };
   const el = renderer.domElement; el.tabIndex = 0; el.setAttribute('aria-label', o.aria || '3D world: drag to orbit, scroll to zoom, click an object to inspect it');
-  const hitAt = () => { ray.setFromCamera(ndc, camera); const h = ray.intersectObjects(W.hits, false).find(x => x.object.visible !== false && x.object.userData.obj && !x.object.userData.obj.dead); return h ? h.object.userData.obj : null; };
+  const hitAt = () => { ray.setFromCamera(ndc, camera); const of = x => x.object.userData.objs ? x.object.userData.objs[x.instanceId] : x.object.userData.obj, h = ray.intersectObjects(W.hits, false).find(x => x.object.visible !== false && of(x) && !of(x).dead); return h ? of(h) : null; };
   el.addEventListener('pointermove', e => { const r = el.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); W.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, dirty: true }; });
   el.addEventListener('pointerleave', () => { W.mouse = null; setHover(null); });
   el.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; W.stopTour(); W.fly = null; });
