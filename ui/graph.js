@@ -671,7 +671,7 @@
   function setFocus(i) { focus = i; if (i >= 0) moved = 'fly'; status(); if (onSel) onSel(i >= 0 ? G.N[i].id : null); }
   function setView(v) {
     // 3D is a three.js world (asteroid belts you fly through with W A S D) on the same force layout; 2D and Layers stay on the canvas
-    const gx = root.closest('.gx') || root; belts3d = v === '3d'; gx.classList.toggle('wmode', belts3d); if (belts3d) { const host = root.querySelector('#gworld'); if (host && !host.dataset.on) { host.dataset.on = 1; import('./sreworld.js').then(m => m.mount(host, () => window.__S && window.__S())); } }
+    const gx = root.closest('.gx') || root; belts3d = v === '3d'; gx.classList.toggle('wmode', belts3d); if (belts3d) { const host = root.querySelector('#gworld'); if (host && !host.dataset.on) { host.dataset.on = 1; import('./sreworld.js').then(m => m.mount(host, () => window.__S && window.__S())); } else if (window.SreWorld) setTimeout(SreWorld.grab, 50); }
     view = v; send({ t: 'view', v }); moved = false;
     if (v === '2d') { cam.yaw = 0; cam.pitch = 0; } else if (v === 'layers') { cam.yaw = -.6; cam.pitch = .3; } else { cam.yaw = -.5; cam.pitch = .32; }
     for (const b of root.querySelectorAll('#gview button')) b.setAttribute('aria-pressed', b.dataset.v === v);
