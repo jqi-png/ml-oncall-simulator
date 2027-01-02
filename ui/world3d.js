@@ -50,11 +50,11 @@ export function createWorld(o) {
   const hitAt = () => { ray.setFromCamera(ndc, camera); const of = x => x.object.userData.objs ? x.object.userData.objs[x.instanceId] : x.object.userData.obj, h = ray.intersectObjects(W.hits, false).find(x => x.object.visible !== false && of(x) && !of(x).dead); return h ? of(h) : null; };
   el.addEventListener('pointermove', e => { const r = el.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); W.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, dirty: true }; });
   el.addEventListener('pointerleave', () => { W.mouse = null; setHover(null); });
-  el.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; W.stopTour(); W.fly = null; });
+  el.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; W.stopTour(); W.fly = null; if (document.activeElement && document.activeElement !== el && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) document.activeElement.blur(); el.focus({ preventScroll: true }); });
   el.addEventListener('pointerup', e => { if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return; const h = hitAt(); W.select(h, true); if (o.onPick) o.onPick(h); });
   controls.addEventListener('start', () => { controls.autoRotate = false; });
   addEventListener('keydown', e => { if (!W.container || !W.container.isConnected || !W.container.offsetParent || /INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return; const k = e.key.toLowerCase();
-    if ('wasd'.includes(k) || k.startsWith('arrow')) { W.keys[k] = true; controls.autoRotate = false; W.stopTour(); e.preventDefault(); } if (k === 'escape') W.select(null); });
+    if ('wasdqe'.includes(k) && k.length === 1 || k.startsWith('arrow')) { W.keys[k] = true; controls.autoRotate = false; W.stopTour(); e.preventDefault(); } if (k === 'escape') W.select(null); });
   addEventListener('keyup', e => { W.keys[e.key.toLowerCase()] = false; });
   function setHover(h) { if (h === W.hover) { tip(); return; } W.hover = h; el.style.cursor = h ? 'pointer' : ''; tip(); }
   function tip() { const T = W.tipEl; if (!T) return; const h = W.hover; if (!h || !W.mouse) { T.hidden = true; return; } T.hidden = false; const s = o.tip(h); if (T.dataset.h !== s) { T.innerHTML = s; T.dataset.h = s; }
@@ -66,10 +66,10 @@ export function createWorld(o) {
     const now = performance.now(), dt = Math.min(.05, (now - W.last) / 1000 || .016), t = (now - W.t0) / 1000; W.last = now;
     for (const f of W.frames) f(dt, t, now);
     if (Object.values(W.keys).some(Boolean)) { const f = new THREE.Vector3(); camera.getWorldDirection(f); if (!o.freeFly) f.y = 0; f.normalize(); const r = new THREE.Vector3().crossVectors(f, camera.up).normalize(), m = new THREE.Vector3(), s = dt * (o.moveSpeed || 45) * Math.max(.3, camera.position.distanceTo(controls.target) / 80);
-      if (W.keys.w || W.keys.arrowup) m.add(f); if (W.keys.s || W.keys.arrowdown) m.sub(f); if (W.keys.d || W.keys.arrowright) m.add(r); if (W.keys.a || W.keys.arrowleft) m.sub(r); m.multiplyScalar(s); camera.position.add(m); controls.target.add(m); }
+      if (W.keys.w || W.keys.arrowup) m.add(f); if (W.keys.s || W.keys.arrowdown) m.sub(f); if (W.keys.d || W.keys.arrowright) m.add(r); if (W.keys.a || W.keys.arrowleft) m.sub(r); if (W.keys.e) m.y += 1; if (W.keys.q) m.y -= 1; m.multiplyScalar(s); camera.position.add(m); controls.target.add(m); }
     if (W.tour) tourStep(now);
     if (W.fly) { const F = W.fly, k = Math.min(1, (now - F.t0) / F.dur), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; camera.position.lerpVectors(F.p0, F.p1, e); controls.target.lerpVectors(F.q0, F.q1, e); if (k >= 1) W.fly = null; }
-    controls.update(); if (W.game) W.game.frame(dt); if (W.mouse && W.mouse.dirty) { W.mouse.dirty = false; setHover(hitAt()); }
+    controls.update(); if (W.game) W.game.frame(dt); if (W.ui) W.ui.querySelectorAll('.dwpad [data-k]').forEach(b => b.classList.toggle('on', !!W.keys[b.dataset.k])); if (W.mouse && W.mouse.dirty) { W.mouse.dirty = false; setHover(hitAt()); }
     if (composer) composer.render(); else renderer.render(scene, camera);
     const w = W.container.clientWidth, h = W.container.clientHeight;
     for (const L of W.labs) { const hot = L.hot(), force = L.obj && (L.obj === W.hover || L.obj === W.sel), on = (force || L.when() || hot) && !(L.occ && L.occ());
@@ -83,8 +83,10 @@ export function createWorld(o) {
     W.container = container; W.deck = deck; container.replaceChildren();
     const ui = document.createElement('div'); ui.className = 'dwui';
     ui.innerHTML = `<div class="dwhud"><div class="dwt"><b>${esc(o.title)}</b><span class="dwst"></span></div><div class="dwb">${o.buttons || ''}<button type="button" class="sm" data-wui="home">Overview</button>${o.tour ? '<button type="button" class="sm" data-wui="tour">Tour</button>' : ''}<button type="button" class="sm mtog" data-wui="labels" aria-pressed="${W.showLabels}"><i></i>Labels</button>${o.find ? `<input type="search" class="dwq" list="${o.id}-list" placeholder="${esc(o.find)}" aria-label="${esc(o.find)}"><datalist id="${o.id}-list"></datalist>` : ''}</div><p class="dwh">${esc(o.help || 'Drag to orbit · scroll or pinch to zoom · W A S D to fly your ship · E inspect · F scan · click anything')}</p></div>
-      ${o.panel ? '<div class="dwpanel"></div>' : ''}<div class="dwtour" hidden></div><aside class="dwcard" hidden></aside><div class="dwtip" hidden></div>${o.legend ? `<div class="dwleg">${o.legend}</div>` : ''}`;
+      ${o.panel ? '<div class="dwpanel"></div>' : ''}<div class="dwtour" hidden></div><aside class="dwcard" hidden></aside><div class="dwtip" hidden></div>${o.legend ? `<div class="dwleg">${o.legend}</div>` : ''}${o.pad ? '<div class="dwpad" aria-label="Fly"><button type="button" data-k="q" title="Down (Q)">Q</button><button type="button" data-k="w" title="Forward (W)">W</button><button type="button" data-k="e" title="Up (E)">E</button><button type="button" data-k="a" title="Left (A)">A</button><button type="button" data-k="s" title="Back (S)">S</button><button type="button" data-k="d" title="Right (D)">D</button></div>' : ''}`;
     container.append(renderer.domElement, labels, ui);
+    ui.querySelectorAll('.dwpad [data-k]').forEach(b => { const on = v => e => { e.preventDefault(); W.keys[b.dataset.k] = v; if (v) { controls.autoRotate = false; W.stopTour(); b.setPointerCapture && e.pointerId != null && b.setPointerCapture(e.pointerId); } };
+      b.addEventListener('pointerdown', on(true)); b.addEventListener('pointerup', on(false)); b.addEventListener('pointercancel', on(false)); b.addEventListener('lostpointercapture', on(false)); });
     Object.assign(W, { ui, cardEl: ui.querySelector('.dwcard'), tipEl: ui.querySelector('.dwtip'), stEl: ui.querySelector('.dwst'), tourEl: ui.querySelector('.dwtour'), panelEl: ui.querySelector('.dwpanel') });
     const q = ui.querySelector('.dwq'); if (q) { const fill = () => { ui.querySelector('datalist').innerHTML = W.objs.filter(x => x.name).map(x => `<option value="${esc(x.name)}">`).join(''); }; q.addEventListener('focus', fill); fill();
       q.addEventListener('change', () => { const s = q.value.trim().toLowerCase(), x = W.objs.find(x => x.name && x.name.toLowerCase() === s) || W.objs.find(x => x.name && x.name.toLowerCase().includes(s)); if (x) W.select(x, true); q.blur(); }); }

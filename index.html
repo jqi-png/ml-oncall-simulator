@@ -1169,7 +1169,7 @@ let SIZE='fleet';const maxN=S=>8*S.K;
 const cap=b=>16*b**0.7, baseL=b=>35+2.2*b, memOf=p=>22+0.35*p.b+p.leak;
 const rnd=(a,b)=>a+Math.random()*(b-a);
 const clock=t=>{const m=540+t,d=Math.floor(m/1440);return (d?`+${d}d `:'')+String(Math.floor(m%1440/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
-let S;window.__S=()=>S;
+let S;window.__S=()=>S;window.__SC=()=>SC;window.__hint=()=>{if(!S.scen||S.pm)return'';const h=scText(S,SC[S.scen]).hints;if(S.shown<h.length){S.shown++;S.hints++;render();}return h[Math.max(0,Math.min(S.shown,h.length)-1)]||'';};
 
 function log(S,src,lvl,msg){if(S.K>1&&S.dom&&/gpu-node-\d/.test(msg))msg=msg.replace(/gpu-node-(\d)/g,(a,d)=>{const D=S.dom[d-1];return D&&D.length?S.nodes[D[Math.floor(Math.random()*D.length)]].id:a;});S.log.push({t:S.t,src,lvl,msg});if(S.log.length>400)S.log.shift();}
 function pname(S){S.seq++;return 'score-'+((S.seq*2654435761)>>>0).toString(36).slice(-5);}
